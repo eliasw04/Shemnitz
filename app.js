@@ -302,7 +302,7 @@ const I = {
  clap:'<path d="M4 10h16v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 10l-.6-3.2a1 1 0 0 1 .8-1.2l13.6-2.5a1 1 0 0 1 1.2.8L19.6 7z"/><path d="M8.5 5l2.2 3.2M13.4 4.1l2.2 3.2"/>', search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
  list:'<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
  chat:'<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
- check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>', plus:'<path d="M12 5v14M5 12h14"/>',
+ check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>', plus:'<path d="M12 5v14M5 12h14"/>', minus:'<path d="M5 12h14"/>',
  eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
  book:'<path d="M6 3h12v18l-6-4-6 4z"/>', send:'<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>',
  up:'<path d="M7 10v11H3V10zM7 10l5-8a2.5 2.5 0 0 1 3 3l-1 5h6a2 2 0 0 1 2 2.3l-1.4 7A2 2 0 0 1 18.6 21H7"/>',
@@ -688,12 +688,71 @@ async function openChat(id) {
 const chatName = c => c.dm ? (c.members.find(m => m != ACC?.name) || "Chat") : c.n;
 const chatAv = (c, size = 40) => c.dm ? av(chatName(c), size) : c.img && /^data:image\//.test(c.img) ? `<img class="av" src="${esc(c.img)}" alt="" style="width:${size}px;height:${size}px;object-fit:cover">` : av(c.n, size);
 let NCIMG = "";
-// Bild auswählen und klein rechnen (256 px, JPEG), damit es schnell lädt
-function pickImage(file) {
+/* ---------- Bildausschnitt wählen (Profilbild, Gruppenbild): verschieben und zoomen, Ergebnis 256 px ---------- */
+// Liefert das fertige Bild als data-URL oder null, wenn abgebrochen wurde.
+function cropImage(file) {
   return new Promise((res, rej) => {
     const url = URL.createObjectURL(file), im = new Image();
-    im.onload = () => { const s = 256, cv = document.createElement("canvas"); cv.width = cv.height = s; const x = cv.getContext("2d"), k = Math.max(s / im.width, s / im.height), w = im.width * k, h = im.height * k; x.drawImage(im, (s - w) / 2, (s - h) / 2, w, h); URL.revokeObjectURL(url); res(cv.toDataURL("image/jpeg", .82)); };
-    im.onerror = () => rej(new Error("Das Bild konnte nicht gelesen werden"));
+    im.onerror = () => { URL.revokeObjectURL(url); rej(new Error("Das Bild konnte nicht gelesen werden")); };
+    im.onload = () => {
+      const iw = im.naturalWidth, ih = im.naturalHeight, ret = document.activeElement, el = document.createElement("div");
+      el.className = "crop"; el.id = "crop"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-labelledby", "croph");
+      el.innerHTML = `<div class="cropbox"><h2 id="croph">Ausschnitt wählen</h2><p class="note" id="cropd" style="margin:0">Verschiebe das Bild und zoome, bis es im Kreis passt.</p>
+        <div class="cropst" id="cropst" tabindex="0" role="group" aria-label="Bildausschnitt: Pfeiltasten verschieben, Plus und Minus zoomen" aria-describedby="cropd"><img src="${url}" alt="" draggable="false"><span class="cropring" aria-hidden="true"></span></div>
+        <div class="cropz"><button type="button" id="cropm" aria-label="Kleiner">${ic("minus",18)}</button><input type="range" id="cropz" min="1" max="4" step="0.01" value="1" aria-label="Zoom"><button type="button" id="cropp" aria-label="Größer">${ic("plus",18)}</button></div>
+        <div class="btns"><button type="button" class="btn" id="cropok">Übernehmen</button><button type="button" class="btn g" id="cropno">Abbrechen</button></div></div>`;
+      document.body.appendChild(el);
+      const st = el.querySelector("#cropst"), img = st.querySelector("img"), zr = el.querySelector("#cropz");
+      let z = 1, ox = 0, oy = 0;   // Zoom und Verschiebung der Bildmitte gegenüber der Kreismitte (in Bildschirmpunkten)
+      const size = () => st.clientWidth || 1, k0 = () => size() / Math.min(iw, ih);
+      const draw = () => {
+        const k = k0() * z, mx = Math.max(0, (iw * k - size()) / 2), my = Math.max(0, (ih * k - size()) / 2);
+        ox = Math.max(-mx, Math.min(mx, ox)); oy = Math.max(-my, Math.min(my, oy));   // das Bild füllt den Kreis immer ganz aus
+        img.style.width = iw * k + "px"; img.style.height = ih * k + "px"; img.style.transform = `translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px))`; zr.value = z;
+      };
+      // Zoomen um einen Punkt (cx, cy ab Kreismitte): Was dort liegt, bleibt dort.
+      const zoom = (nz, cx = 0, cy = 0) => { nz = Math.max(1, Math.min(4, nz)); const f = nz / z; ox = cx - (cx - ox) * f; oy = cy - (cy - oy) * f; z = nz; draw(); };
+      const pts = new Map(); let pd = 0;
+      st.addEventListener("pointerdown", e => { try { st.setPointerCapture(e.pointerId); } catch (er) {} pts.set(e.pointerId, {x:e.clientX, y:e.clientY}); pd = 0; });
+      st.addEventListener("pointermove", e => {
+        const p = pts.get(e.pointerId); if (!p) return;
+        const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+        if (pts.size == 1) { ox += dx; oy += dy; return draw(); }
+        const [a, b] = [...pts.values()], dd = Math.hypot(a.x - b.x, a.y - b.y), r = st.getBoundingClientRect();
+        ox += dx / 2; oy += dy / 2;
+        if (pd > 0) zoom(z * dd / pd, (a.x + b.x) / 2 - r.left - r.width / 2, (a.y + b.y) / 2 - r.top - r.height / 2); else draw();
+        pd = dd;
+      });
+      const up = e => { pts.delete(e.pointerId); pd = 0; };
+      st.addEventListener("pointerup", up); st.addEventListener("pointercancel", up);
+      st.addEventListener("wheel", e => { e.preventDefault(); const r = st.getBoundingClientRect(); zoom(z * Math.exp(-Math.max(-240, Math.min(240, e.deltaY)) / 400), e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2); }, {passive:false});
+      zr.addEventListener("input", () => zoom(+zr.value));
+      el.querySelector("#cropm").onclick = () => zoom(z / 1.25); el.querySelector("#cropp").onclick = () => zoom(z * 1.25);
+      const done = out => { document.removeEventListener("keydown", key, true); removeEventListener("resize", draw); el.remove(); URL.revokeObjectURL(url); $("sheet").inert = false; if (ret && document.contains(ret)) ret.focus?.({preventScroll:true}); res(out); };
+      const key = e => {
+        if (e.key == "Escape") { e.preventDefault(); e.stopPropagation(); return done(null); }
+        if (e.key == "Tab") {   // Fokus bleibt im Dialog
+          e.stopPropagation(); const f = [...el.querySelectorAll("#cropst,button,input")], i = f.indexOf(document.activeElement);
+          if (i < 0 || (e.shiftKey && i == 0) || (!e.shiftKey && i == f.length - 1)) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
+          return;
+        }
+        if (document.activeElement != st) return;
+        const mv = {ArrowLeft:[-16, 0], ArrowRight:[16, 0], ArrowUp:[0, -16], ArrowDown:[0, 16]}[e.key];
+        if (mv) { e.preventDefault(); ox += mv[0]; oy += mv[1]; draw(); }
+        else if (e.key == "+" || e.key == "=") { e.preventDefault(); zoom(z * 1.15); }
+        else if (e.key == "-") { e.preventDefault(); zoom(z / 1.15); }
+      };
+      el.querySelector("#cropno").onclick = () => done(null);
+      el.querySelector("#cropok").onclick = () => {
+        const s = 256, k = k0() * z, vis = size() / k, cv = document.createElement("canvas"), x = cv.getContext("2d");
+        cv.width = cv.height = s; x.fillStyle = "#fff"; x.fillRect(0, 0, s, s);
+        x.drawImage(im, iw / 2 - ox / k - vis / 2, ih / 2 - oy / k - vis / 2, vis, vis, 0, 0, s, s);
+        let out = cv.toDataURL("image/jpeg", .82); for (const q of [.7, .55, .4]) if (out.length > 88000) out = cv.toDataURL("image/jpeg", q);   // Obergrenze des Servers
+        done(out);
+      };
+      document.addEventListener("keydown", key, true); addEventListener("resize", draw);
+      $("sheet").inert = true; draw(); st.focus({preventScroll:true});
+    };
     im.src = url;
   });
 }
@@ -1615,11 +1674,11 @@ document.addEventListener("input", e => {
 });
 document.addEventListener("change", async e => {
   if (e.target.id == "avimg" && e.target.files[0]) {
-    try { const img = await pickImage(e.target.files[0]); await srv("setAvatar", {img}); AVV = String(Date.now()); try { localStorage.setItem("shemflix_avv", AVV); } catch (er) {} AVOFF.delete(ACC.name); toast("Profilbild gespeichert"); refreshSheet(); render(); } catch (err) { toast(err.message); }
+    try { const file = e.target.files[0]; e.target.value = ""; const img = await cropImage(file); if (!img) return; await srv("setAvatar", {img}); AVV = String(Date.now()); try { localStorage.setItem("shemflix_avv", AVV); } catch (er) {} AVOFF.delete(ACC.name); toast("Profilbild gespeichert"); refreshSheet(); render(); } catch (err) { toast(err.message); }
     return;
   }
   if (e.target.id == "grpimg" && e.target.files[0]) {
-    try { NCIMG = await pickImage(e.target.files[0]); if ($("ncn")) NCNAME = $("ncn").value; if ($("egn")) NCNAME = $("egn").value; refreshSheet(); } catch (err) { toast(err.message); }
+    try { const file = e.target.files[0]; e.target.value = ""; const img = await cropImage(file); if (!img) return; NCIMG = img; if ($("ncn")) NCNAME = $("ncn").value; if ($("egn")) NCNAME = $("egn").value; refreshSheet(); } catch (err) { toast(err.message); }
   }
   if (e.target.id == "lbfile" && e.target.files.length) readFiles([...e.target.files]);
   if (e.target.id == "cc") { S.cc = e.target.value; save(); refreshSheet(); $("cc")?.focus(); }
