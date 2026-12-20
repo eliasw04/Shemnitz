@@ -4,6 +4,7 @@
     "api/ai.js": { "maxDuration": 120 },
     "api/import.js": { "maxDuration": 300 },
     "api/fix.js": { "maxDuration": 60 },
+    "api/oscars.js": { "maxDuration": 30 },
     "api/page.js": { "includeFiles": "{shell.html,404.html}" }
   },
   "rewrites": [

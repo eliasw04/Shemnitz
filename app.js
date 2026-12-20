@@ -201,14 +201,14 @@ async function loadHome() {
 const PERS = () => Object.keys(S.r).length >= 5;
 
 /* ---------- Oscar-Gewinner ---------- */
-// /oscars.json enthält Filme, die laut OMDb mindestens einen Oscar gewonnen haben (n = Anzahl). Sie wird erst nach dem ersten Seitenaufbau geladen.
+// /api/oscars liefert Filme, die laut OMDb mindestens einen Oscar gewonnen haben (n = Anzahl). Die Liste wird erst nach dem ersten Seitenaufbau geladen.
 // Das Abzeichen ist ein eigenes goldenes Schild mit dem Wort „Oscar“, kein Logo der Academy.
 let OSCL = null, OSCJOB = null, OSCWAIT = false;
 const OSCN = {}, AWD = {};   // id → Anzahl gewonnener Oscars (aus der Liste oder beim Öffnen eines Titels von OMDb); id → {won, nom}
 const oscTxt = n => n > 1 ? n + " Oscars" : "1 Oscar";
 const oscBadge = n => `<span class="osc">${ic("award",12)}${n > 1 ? n + " Oscars" : "Oscar"}</span>`;
 function loadOscars() {
-  return OSCJOB || (OSCJOB = fetch("/oscars.json").then(r => r.ok ? r.json() : {films:[]}).then(d => {
+  return OSCJOB || (OSCJOB = fetch("/api/oscars").then(r => r.ok ? r.json() : {films:[]}).then(d => {
     OSCL = (d.films || []).filter(m => m && m.id && m.t && m.n > 0);
     for (const m of OSCL) { OSCN[m.id] = m.n; if (!SEEN[m.id]) DETmeta(m); }
     render(); return OSCL;
