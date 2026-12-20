@@ -329,7 +329,7 @@ main{touch-action:pan-y pinch-zoom}.row,.chips{touch-action:pan-x pan-y pinch-zo
 .seab .ic{flex:none}
 .seab.ld{background:none;box-shadow:none;min-width:120px}
 /* Freunde: Anfrage senden und eingehende Anfragen (luftig, Feld und Knopf untereinander) */
-.addf{display:grid;gap:14px;padding:16px;margin-bottom:14px}
+.addf{display:grid;gap:14px;padding:16px;margin-bottom:14px}.addf.end{margin:14px 0 0}
 .addf h3{font-size:19px}.addf h3+.note{margin:6px 0 0;font-size:14px;line-height:1.45}
 .addf form{display:grid;gap:10px}
 .addf .search{background:var(--bg);min-height:52px;padding:0 14px;gap:10px;cursor:text}

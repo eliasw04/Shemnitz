@@ -488,16 +488,16 @@ function pFriends() {
   const askPush = !PUSHON && "Notification" in window && Notification.permission == "default" && (STANDALONE || !IOS);
   return head() + `<h1 class="sr">Freunde</h1>` + (askPush ? `<div style="margin-bottom:6px">${pushRow()}</div>` : "") +
    (inc.length ? `<div class="sec"><h2>Freundschaftsanfragen</h2><p>${inc.length}</p></div><div class="list">${inc.map(f => `<div class="card reqc"><div class="li">${av(f)}<div class="m"><b>${esc(f)}</b><span>möchte mit dir befreundet sein</span></div></div><div class="reqb"><button class="btn" data-accept="${esc(f)}">${ic("check",18)} Annehmen</button><button class="btn g" data-decline="${esc(f)}">Ablehnen</button></div></div>`).join("")}</div>` : "") +
+   `<div class="sec"><h2>Gruppen</h2><button class="chip" data-newchat>${ic("plus",14)} Neue Gruppe</button></div>` +
+   (CHATL == null ? `<p class="empty">Lädt …</p>` : CHATL.filter(c => !c.dm).length ? `<div class="list">${CHATL.filter(c => !c.dm).map(c => `<button class="card li" data-chat="${esc(c.id)}">${chatAv(c)}<div class="m"><b>${esc(chatName(c))}</b><span>${esc(lastTxt(c.last))}</span></div></button>`).join("")}</div>` : `<p class="empty">Noch keine Gruppen. Erstelle eine für euren nächsten Filmabend.</p>`) +
    `<div class="sec"><h2>Freunde</h2><p>${FRIENDS?.length || 0}</p></div>
-   <div class="card addf">
+    ${FRIENDS && !FRIENDS.length ? `<p class="empty">Noch keine Freunde. Füge unten jemanden hinzu.</p>` : `<div class="list">${(FRIENDS || []).map(f => { const l = FEED?.find(it => it.f == f), dm = CHATL?.find(c => c.dm && c.members.includes(f)); return `<button class="card li" data-dm="${esc(f)}">${av(f)}<div class="m"><b>${esc(f)}</b><span>${dm?.last ? esc(lastTxt(dm.last)) : l ? "Zuletzt geliebt: " + esc(l.m.t) + " · " + l.r + "★" : "Tippen zum Schreiben"}</span></div>${ic("send",18)}</button>`; }).join("")}</div>`}
+   <div class="card addf end">
     <div><h3 id="af-h">Freund hinzufügen</h3>${FRIENDS && !FRIENDS.length ? `<p class="note">Gib den Benutzernamen deines Freundes ein. Sobald er die Anfrage annimmt, seid ihr befreundet.</p>` : ""}</div>
     <form id="af" aria-labelledby="af-h"><label class="search" for="afn">${ic("user",20)}<span class="sr">Benutzername deines Freundes</span><input id="afn" placeholder="Benutzername" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="send" maxlength="20"></label><button class="btn">${ic("send",18)} Anfrage senden</button></form>
     ${sent.length ? `<div class="addf-w"><p class="note">Wartet auf Antwort</p><div class="chips">${sent.map(f => `<button class="chip" data-cancelreq="${esc(f)}" aria-label="Anfrage an ${esc(f)} zurückziehen">${esc(f)} ${ic("x",12)}</button>`).join("")}</div></div>` : ""}
     <p class="note addf-me">Dein Benutzername zum Weitergeben: <b>${esc(ACC.name)}</b></p>
-   </div>
-   <div class="list">${(FRIENDS || []).map(f => { const l = FEED?.find(it => it.f == f), dm = CHATL?.find(c => c.dm && c.members.includes(f)); return `<button class="card li" data-dm="${esc(f)}">${av(f)}<div class="m"><b>${esc(f)}</b><span>${dm?.last ? esc(lastTxt(dm.last)) : l ? "Zuletzt geliebt: " + esc(l.m.t) + " · " + l.r + "★" : "Tippen zum Schreiben"}</span></div>${ic("send",18)}</button>`; }).join("")}</div>
-   <div class="sec"><h2>Gruppen</h2><button class="chip" data-newchat>${ic("plus",14)} Neue Gruppe</button></div>` +
-   (CHATL == null ? `<p class="empty">Lädt …</p>` : CHATL.filter(c => !c.dm).length ? `<div class="list">${CHATL.filter(c => !c.dm).map(c => `<button class="card li" data-chat="${esc(c.id)}">${chatAv(c)}<div class="m"><b>${esc(chatName(c))}</b><span>${esc(lastTxt(c.last))}</span></div></button>`).join("")}</div>` : `<p class="empty">Noch keine Gruppen. Erstelle eine für euren nächsten Filmabend.</p>`) +
+   </div>` +
    credit;
 }
 
