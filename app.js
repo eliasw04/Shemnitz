@@ -504,10 +504,10 @@ async function loadAI(fresh, cachedOnly) {
 function aiSection() {
   if (!ACC) return "";
   const d = AIR.data;
-  return `<div class="sec"><h2>KI-Tipps für dich</h2>${d?.items?.length ? `<button class="chip" data-ai="fresh">Neue Tipps</button>` : ""}</div>` +
+  return `<div class="sec"><h2>Tipps für dich</h2>${d?.items?.length ? `<button class="chip" data-ai="fresh">Neue Tipps</button>` : ""}</div>` +
    (AIR.busy ? `<div class="card"><b>Die KI schaut sich deinen Geschmack an …</b><p class="note" style="margin:4px 0 0">Das dauert etwa 20 bis 40 Sekunden.</p></div>${skel(4)}`
    : d?.items?.length ? `${d.intro ? `<p class="aiintro">${esc(d.intro)}</p>` : ""}<div class="row">${d.items.map(x => `<button class="tile wide" data-open="${esc(x.m.id)}">${poster(x.m)}<div class="t">${esc(x.m.t)}</div><div class="why">${esc(x.why)}</div></button>`).join("")}</div>`
-   : `<div class="card" style="display:grid;gap:10px"><span class="note">Eine KI schaut sich an, was du gesehen und bewertet hast, und schlägt dir passende Filme und Serien mit persönlicher Begründung vor.${Object.keys(S.r).length < 3 ? " Tipp: Bewerte vorher ein paar Titel." : ""}</span>${AIR.err ? `<span style="color:var(--acc)">${esc(AIR.err)}</span>` : ""}<div><button class="btn" data-ai="go">KI-Tipps holen</button></div></div>`);
+   : `<div class="card" style="display:grid;gap:10px"><span class="note">Eine KI schaut sich an, was du gesehen und bewertet hast, und schlägt dir passende Filme und Serien mit persönlicher Begründung vor.${Object.keys(S.r).length < 3 ? " Tipp: Bewerte vorher ein paar Titel." : ""}</span>${AIR.err ? `<span style="color:var(--acc)">${esc(AIR.err)}</span>` : ""}<div><button class="btn" data-ai="go">Tipps holen</button></div></div>`);
 }
 
 /* ---------- Rendern ---------- */
