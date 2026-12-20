@@ -442,16 +442,18 @@ function groupList(c) {
   return l;
 }
 
+const isFav = l => /liebling|favorit/i.test(l.n);
 function dProfile() {
   const p = PROF;
   if (!p) return `<div class="db"><p class="empty">Lädt …</p></div>`;
   return `<div style="display:flex;align-items:center;gap:12px;padding:16px;border-bottom:1px solid var(--line)"><button data-close aria-label="Zurück" style="width:40px;height:40px;display:grid;place-items:center">${ic("back")}</button>${av(p.name, 48)}<div class="m" style="flex:1"><b style="font-size:20px">${esc(p.name)}</b><div class="note">${p.seen} Titel gesehen</div></div></div>
   <div class="db">
+  ${p.lists.filter(isFav).map(l => `<div><h3>${esc(l.n)}</h3>${l.items.length ? `<div class="row">${l.items.map(m => tile(m)).join("")}</div>` : `<p class="note">Noch leer</p>`}</div>`).join("")}
+  <div><h3>Am besten bewertet</h3>${p.top.length ? `<div class="row">${p.top.map(m => tile(m, stars(m.r))).join("")}</div>` : `<p class="note">Noch nichts bewertet.</p>`}</div>
   ${p.match != null ? `<div class="card" style="display:flex;gap:16px;align-items:center"><b class="big">${p.match}%</b><div><b>Geschmacks-Match</b><div class="note">${p.common >= 3 ? `Berechnet aus ${p.common} Titeln, die ihr beide bewertet habt.` : "Geschätzt aus euren Lieblingsgenres. Je mehr ihr bewertet, desto genauer."}</div></div></div>` : ""}
   ${p.forMe?.length ? `<div><h3>Tipps von ${esc(p.name)} für dich</h3><div class="row">${p.forMe.map(m => tile(m, stars(m.r))).join("")}</div></div>` : ""}
   ${p.both?.length ? `<div><h3>Wollt ihr beide sehen</h3><div class="row">${p.both.map(m => tile(m)).join("")}</div></div>` : ""}
-  <div><h3>Am besten bewertet</h3>${p.top.length ? `<div class="row">${p.top.map(m => tile(m, stars(m.r))).join("")}</div>` : `<p class="note">Noch nichts bewertet.</p>`}</div>
-  ${p.lists.map(l => `<div><h3>${esc(l.n)}</h3>${l.items.length ? `<div class="row">${l.items.map(m => tile(m)).join("")}</div>` : `<p class="note">Leer</p>`}</div>`).join("")}
+  ${p.lists.filter(l => !isFav(l)).map(l => `<div><h3>${esc(l.n)}</h3>${l.items.length ? `<div class="row">${l.items.map(m => tile(m)).join("")}</div>` : `<p class="note">Leer</p>`}</div>`).join("")}
   ${p.name != ACC.name ? `<div><button class="chip" data-unfriend="${esc(p.name)}">Als Freund entfernen</button></div>` : ""}
   </div>`;
 }
