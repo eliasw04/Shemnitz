@@ -652,7 +652,21 @@ const dAccount = () => `<div class="db" style="padding-top:22px"><button class="
   <button class="btn g" data-import>Filme importieren</button>
   <button class="btn g" data-subs>Meine Abos</button>
   ${STANDALONE ? "" : `<button class="btn g" data-home>Als App auf den Home-Bildschirm</button>`}
-  <button class="btn g" data-logout>Abmelden</button></div>`;
+  <button class="btn g" data-logout>Abmelden</button>
+  <button class="dangerl" data-delacc>Konto löschen</button></div>`;
+let DELERR = "", DELBUSY = false;
+const dDelete = () => `<div class="db" style="padding-top:22px"><button class="x" data-close aria-label="Schließen" style="background:var(--card2);color:var(--ink)">${ic("x",20)}</button>
+  <h2 style="font-size:28px">Konto löschen</h2>
+  <p style="margin:0">Damit wird dein Konto <b>${esc(ACC?.name || "")}</b> endgültig gelöscht. Das lässt sich nicht rückgängig machen.</p>
+  <div><p style="margin:0 0 4px">Gelöscht werden:</p><ul class="dellist"><li>deine Bewertungen, Kurzkritiken, Listen und die Merkliste</li><li>deine Freunde, Anfragen und Einzelchats</li><li>deine Nachrichten, Stimmen und Bewertungen in Gruppen</li><li>dein Profilbild und deine Mitteilungen</li></ul></div>
+  <p class="note" style="margin:0">Auch die Daten auf diesem Gerät werden entfernt. Dein Benutzername kann danach ein halbes Jahr lang nicht neu vergeben werden.</p>
+  <form id="delf" style="display:grid;gap:10px">
+   <label for="dp"><b>Zur Bestätigung dein Passwort</b></label>
+   <input class="field" id="dp" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+   ${DELERR ? `<p class="errt" role="alert">${ic("info",18)} ${esc(DELERR)}</p>` : ""}
+   <button class="btn danger" ${DELBUSY ? "disabled" : ""}>${DELBUSY ? "Wird gelöscht …" : "Konto endgültig löschen"}</button>
+  </form>
+  <button class="btn g" data-acc>Abbrechen</button></div>`;
 function dList(lid) {
   const l = S.lists.find(l => l.id == lid);
   return `<div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)"><button data-close aria-label="Zurück" style="width:40px;height:40px;display:grid;place-items:center">${ic("back")}</button><b style="flex:1">Liste</b><button class="chip" data-dellist="${lid}">Löschen</button></div>
@@ -1097,13 +1111,13 @@ const keep = id => { const m = meta(id); if (m) remember(m); };
 const upd = () => { save(); render(); refreshSheet(); };
 
 // Tab wechseln (mit eigener Adresse)
-function goTab(t) {
+function goTab(t, quiet) {
   if (!PAGES[t] || t == "all") t = "start";
   doClose(); tab = t;
   if (location.pathname != curPath()) history.pushState(null, "", curPath());
   if (t == "friends") loadSocial();
   scrollTo(0, 0); render();
-  if (t == "search") setTimeout(() => $("q")?.focus(), 30); else $("app").focus({preventScroll:true});
+  if (t == "search" && !quiet) setTimeout(() => $("q")?.focus(), 30); else $("app").focus({preventScroll:true});
 }
 // Detail öffnen: eigene Adresse /film/123-titel bzw. /serie/…
 let WHERE = null;
@@ -1190,6 +1204,7 @@ document.addEventListener("click", e => {
   if ("pwshow" in d) { const p = $("ap"), u = $("au"), v = p.value, uv = u.value, f = document.activeElement == p; PWSHOW = !PWSHOW; refreshSheet(); $("ap").value = v; $("au").value = uv; if (f) $("ap").focus(); return; }
   if ("authmode" in d) { authMode = authMode == "register" ? "login" : "register"; authErr = ""; return refreshSheet(); }
   if ("acc" in d) return open(dAccount);
+  if ("delacc" in d) { DELERR = ""; DELBUSY = false; open(dDelete); return setTimeout(() => $("dp")?.focus(), 60); }
   if ("logout" in d) { srv("logout").catch(() => {}); setAcc(null); S = JSON.parse(JSON.stringify(EMPTY)); save(); close(); toast("Abgemeldet"); return; }
   if (d.prof) { PROF = null; open(dProfile); srv("profile", {name:d.prof}).then(r => { PROF = r; r.top.forEach(DETmeta); r.lists.forEach(l => l.items.forEach(DETmeta)); refreshSheet(); }).catch(e => toast(e.message)); return; }
   if (d.unfriend) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich entfernen?"; return; } srv("removeFriend", {name:d.unfriend}).then(() => { close(); loadSocial(); }); return; }
@@ -1248,6 +1263,17 @@ document.addEventListener("submit", e => {
   if (e.target.id == "af") {
     const n = $("afn").value.trim(); if (!n) return;
     srv("addFriend", {name:n}).then(r => { toast(r.status == "friends" ? "Ihr seid jetzt befreundet" : "Anfrage an " + r.name + " gesendet"); loadSocial(); }).catch(e => toast(e.message));
+  }
+  if (e.target.id == "delf") {
+    if (DELBUSY) return;
+    const pw = $("dp").value; DELBUSY = true; DELERR = ""; refreshSheet();
+    srv("deleteAccount", {pw}).then(async () => {
+      DELBUSY = false;
+      try { const sub = await SWREG?.pushManager?.getSubscription(); await sub?.unsubscribe(); } catch (er) {}
+      PUSHON = false;
+      try { localStorage.removeItem("shemflix_avv"); } catch (er) {}
+      setAcc(null); S = JSON.parse(JSON.stringify(EMPTY)); save(); close(); toast("Dein Konto wurde gelöscht");
+    }).catch(err => { DELBUSY = false; DELERR = err.message; refreshSheet(); $("dp")?.focus(); });
   }
   if (e.target.id == "authf") {
     if (authBusy) return;
@@ -1329,6 +1355,52 @@ navigator.serviceWorker?.addEventListener("message", e => { if (e.data?.open) op
     else { pane.style.transform = ""; setTimeout(() => pane.style.transition = "", 200); }
     g = null;
   });
+}
+
+/* ---------- Wischen zwischen den Reitern (Handy) ---------- */
+// Nach links oder rechts wischen wechselt zum nächsten Reiter. Die Seite folgt dabei dem Finger.
+// Ausgenommen: Film-Reihen und Chips (die scrollen selbst seitlich), Eingabefelder und der äußerste Bildschirmrand (Zurück-Geste des Handys).
+{
+  const app = $("app"), order = TABS.map(t => t[0]); let s = null;
+  const idx = () => order.indexOf(tab == "movies" || tab == "series" || tab == "all" ? "start" : tab);
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const reset = () => { app.style.transition = app.style.transform = app.style.opacity = app.style.willChange = ""; };
+  app.addEventListener("touchstart", e => {
+    s = null;
+    if (sheetFn || e.touches.length != 1 || innerWidth >= 900) return;
+    const t = e.touches[0];
+    if (t.clientX < 24 || t.clientX > innerWidth - 24 || e.target.closest(".row,.chips,input,textarea,select")) return;
+    s = {x:t.clientX, y:t.clientY, t:Date.now(), on:false, dx:0};
+  }, {passive:true});
+  app.addEventListener("touchmove", e => {
+    if (!s) return;
+    const t = e.touches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
+    if (!s.on) {
+      if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.6) { s.on = true; app.style.transition = "none"; app.style.willChange = "transform"; }
+      else if (Math.abs(dy) > 14) { s = null; return; } else return;
+    }
+    const i = idx(), edge = (dx > 0 && i <= 0) || (dx < 0 && i == order.length - 1);
+    s.dx = edge ? dx * .2 : dx;   // am ersten und letzten Reiter nur leicht nachgeben
+    app.style.transform = `translateX(${s.dx}px)`; app.style.opacity = String(1 - Math.min(.45, Math.abs(s.dx) / innerWidth));
+    if (e.cancelable) e.preventDefault();
+  }, {passive:false});
+  const end = () => {
+    if (!s?.on) { s = null; return; }
+    const dx = s.dx, dir = dx < 0 ? 1 : -1, to = order[idx() + dir];
+    const fast = Math.abs(dx) > 30 && Math.abs(dx) / Math.max(1, Date.now() - s.t) > .5, far = Math.abs(dx) > innerWidth * .28;
+    s = null;
+    if (to && (far || fast)) {
+      if (calm.matches) { reset(); return goTab(to, true); }
+      app.style.transition = "transform .12s ease-in, opacity .12s ease-in"; app.style.transform = `translateX(${-dir * 45}%)`; app.style.opacity = "0";
+      setTimeout(() => {
+        goTab(to, true);
+        app.style.transition = "none"; app.style.transform = `translateX(${dir * 30}%)`; app.offsetWidth;
+        app.style.transition = "transform .22s cubic-bezier(.2,.8,.2,1), opacity .22s ease-out"; app.style.transform = "translateX(0)"; app.style.opacity = "1";
+        setTimeout(reset, 240);
+      }, 120);
+    } else { app.style.transition = "transform .18s ease, opacity .18s ease"; app.style.transform = "translateX(0)"; app.style.opacity = "1"; setTimeout(reset, 200); }
+  };
+  app.addEventListener("touchend", end); app.addEventListener("touchcancel", end);
 }
 
 /* ---------- Automatisch auf die neueste Version aktualisieren ---------- */

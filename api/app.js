@@ -35,6 +35,7 @@ const A = {
     const name = String(b.name || "").trim().toLowerCase(), pw = String(b.pw || "");
     if (!NAME.test(name)) throw new Fail("Benutzername: 3 bis 20 Zeichen, nur Buchstaben, Zahlen, _ und Punkt.");
     if (pw.length < 8) throw new Fail("Das Passwort braucht mindestens 8 Zeichen.");
+    if (await one("EXISTS", "gone:" + name)) throw new Fail("Diesen Benutzernamen gibt es schon.");
     const salt = crypto.randomBytes(16).toString("hex");
     const ok = await one("SET", "user:" + name, JSON.stringify({ name, salt, hash: hash(pw, salt), created: Date.now() }), "NX");
     if (!ok) throw new Fail("Diesen Benutzernamen gibt es schon.");
@@ -244,6 +245,55 @@ const A = {
     c.members = c.members.filter(m => m != u);
     await redis(["SET", "chat:" + c.id, JSON.stringify(c)], ["SREM", "chats:" + u, c.id]);
     return {};
+  },
+  // Konto endgültig löschen: braucht das Passwort. Entfernt alles, was zu diesem Konto gespeichert ist.
+  async deleteAccount(req, b) {
+    const u = await who(req);
+    await limit(req, "del", 10);
+    const rec = await getJSON("user:" + u);
+    const ok = rec && crypto.timingSafeEqual(Buffer.from(hash(String(b.pw || ""), rec.salt), "hex"), Buffer.from(rec.hash, "hex"));
+    if (!ok) throw new Fail("Das Passwort stimmt nicht.", 403);
+    const [friends, inc, sent, chatIds] = await redis(["SMEMBERS", "friends:" + u], ["SMEMBERS", "req:" + u], ["SMEMBERS", "sent:" + u], ["SMEMBERS", "chats:" + u]);
+    const cmds = [
+      ...(friends || []).map(f => ["SREM", "friends:" + f, u]),
+      ...(inc || []).map(f => ["SREM", "sent:" + f, u]),
+      ...(sent || []).map(f => ["SREM", "req:" + f, u]),
+    ];
+    // Chats: Einzelchats ganz löschen; in Gruppen austreten und eigene Nachrichten, Stimmen und Bewertungen entfernen.
+    const raw = (chatIds || []).length ? await redis(...chatIds.map(id => ["GET", "chat:" + id])) : [];
+    raw.forEach((v, i) => {
+      const id = chatIds[i], c = v ? JSON.parse(v) : null;
+      if (!c) return;
+      const rest = c.members.filter(m => m != u);
+      if (c.dm || !rest.length) {
+        cmds.push(["DEL", "chat:" + id], ...rest.map(m => ["SREM", "chats:" + m, id]));
+        if (c.dm) for (const m of rest) cmds.push(["DEL", "dm:" + [u, m].sort().join(":")]);
+        return;
+      }
+      c.members = rest;
+      if (c.owner == u) c.owner = rest[0];
+      c.msgs = c.msgs.filter(m => m.f != u);
+      for (const m of c.msgs) { if (m.v) delete m.v[u]; if (m.gr) delete m.gr[u]; }
+      cmds.push(["SET", "chat:" + id, JSON.stringify(c)]);
+    });
+    const day = new Date().toISOString().slice(0, 10);
+    cmds.push(["DEL", "friends:" + u, "req:" + u, "sent:" + u, "chats:" + u, "state:" + u, "push:" + u, "avatar:" + u, "ai:" + u, `ailimit:${u}:${day}`, `implimit:${u}:${day}`],
+      ["SREM", "users", u], ["DEL", "user:" + u],
+      // Der Name bleibt ein halbes Jahr gesperrt, damit sich niemand als das gelöschte Konto ausgeben kann.
+      ["SET", "gone:" + u, "1", "EX", 180 * DAY]);
+    await redis(...cmds);
+    // Alle Anmeldungen dieses Kontos beenden (auch auf anderen Geräten)
+    let cur = "0";
+    do {
+      const [next, keys] = await one("SCAN", cur, "MATCH", "session:*", "COUNT", 500);
+      cur = String(next);
+      if (keys.length) {
+        const vals = await redis(...keys.map(k => ["GET", k]));
+        const mine = keys.filter((k, i) => vals[i] == u);
+        if (mine.length) await one("DEL", ...mine);
+      }
+    } while (cur != "0");
+    return { ok: true };
   },
 };
 
