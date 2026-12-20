@@ -38,6 +38,14 @@ async function inviteInto(c, u, names) {
   c.inv = inv;
   return add;
 }
+// GIF aus dem Chat: nur Adressen vom GIF-Dienst (GIPHY), nichts Eigenes
+const GIFURL = /^https:\/\/(?:media\d?|i)\.giphy\.com\/[A-Za-z0-9_\-\/.]{5,240}\.(?:webp|gif)(?:\?[A-Za-z0-9_\-=&.%]{0,300})?$/;
+const cleanGif = g => {
+  if (!g || typeof g != "object" || !/^[A-Za-z0-9]{5,40}$/.test(String(g.id || "")) || !GIFURL.test(String(g.u || ""))) return null;
+  const w = Math.round(+g.w), h = Math.round(+g.h);
+  if (!(w >= 20 && w <= 1000 && h >= 20 && h <= 2000)) return null;
+  return { id: String(g.id), u: String(g.u), w, h, t: cleanText(g.t, 120), ...(GIFURL.test(String(g.s || "")) ? { s: String(g.s) } : {}) };
+};
 const cleanImg = v => typeof v == "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v) && v.length < 90000 ? v : "";
 // Kürzen, ohne ein Emoji in der Mitte zu zerschneiden (ein halbes Zeichenpaar wäre kein gültiger Text mehr)
 const cut = (s, n) => { s = s.slice(0, n); return /[\ud800-\udbff]$/.test(s) ? s.slice(0, -1) : s; };
@@ -276,15 +284,18 @@ const A = {
   },
   async send(req, b) {
     const u = await who(req), c = await chatOf(String(b.id), u);
-    const meta = cleanMeta(b.film), x = cleanText(b.x, 1000);
+    const meta = cleanMeta(b.film), gif = meta ? null : cleanGif(b.gif), x = gif ? "GIF" : cleanText(b.x, 1000);
+    if (b.gif && !gif && !meta) throw new Fail("Dieses GIF kann nicht geschickt werden.");
     if (!meta && !x) throw new Fail("Leere Nachricht");
-    c.msgs.push(meta ? { f: u, film: meta.id, m: meta, v: {}, t: Date.now() } : { f: u, x, t: Date.now() });
+    c.msgs.push(meta ? { f: u, film: meta.id, m: meta, v: {}, t: Date.now() } : gif ? { f: u, gif, x, t: Date.now() } : { f: u, x, t: Date.now() });
     if (c.msgs.length > 500) c.msgs = c.msgs.slice(-500);
     c.t = Date.now();
     await one("SET", "chat:" + c.id, JSON.stringify(c));
     await notify(c.members.filter(m => m != u), { title: c.dm ? u : `${u} in „${c.n}“`, body: meta ? `schlägt „${meta.t}“ vor` : cut(x, 140), url: "/?chat=" + c.id, tag: "chat-" + c.id });
     return { chat: c };
   },
+  // Schlüssel für die GIF-Suche. Der GIF-Dienst verlangt, dass die App direkt bei ihm sucht (nicht über unseren Server); nur Angemeldete bekommen ihn.
+  async gifKey(req) { await who(req); return { key: /^[A-Za-z0-9]{16,64}$/.test(process.env.GIPHY_KEY || "") ? process.env.GIPHY_KEY : "" }; },
   async vote(req, b) {
     const u = await who(req), c = await chatOf(String(b.id), u), m = c.msgs[+b.i];
     if (!m || !m.film) throw new Fail("Vorschlag nicht gefunden");

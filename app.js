@@ -629,6 +629,11 @@ function chatBody(c) {
   <div class="chat">${!c.dm && Object.keys(c.inv || {}).length ? `<div class="sysm">Eingeladen: ${esc(Object.keys(c.inv).join(", "))}. Wer annimmt, ist dabei.</div>` : ""}${c.msgs.length ? "" : `<p class="empty">Schick den ersten Filmvorschlag: Tippe unten links auf die Filmklappe und such einen Titel aus.</p>`}${c.msgs.map((x, i) => {
     const me = x.f == ACC.name;
     if (x.sys) return `<div class="sysm">${esc(sysTxt(x))}</div>`;
+    if (x.gif && GIFOK.test(x.gif.u || "")) {
+      // Wer „Bewegung reduzieren“ eingestellt hat, sieht zuerst ein Standbild und startet das GIF selbst.
+      const g = x.gif, still = g.s && GIFOK.test(g.s) && !GIFON.has(g.id + x.t) && matchMedia("(prefers-reduced-motion: reduce)").matches;
+      return `<div class="msg${me ? " me" : ""}">${me ? "" : `<div class="who">${esc(x.f)}</div>`}<div class="gifb" style="aspect-ratio:${+g.w || 1}/${+g.h || 1};width:min(${Math.max(120, Math.min(240, Math.round((+g.w || 200) * 1.2)))}px,62vw)">${still ? `<button type="button" data-gifplay="${esc(g.id + x.t)}" aria-label="GIF abspielen${g.t ? ": " + esc(g.t) : ""}"><img src="${esc(g.s)}" alt=""><span>GIF</span></button>` : `<img src="${esc(g.u)}" alt="${esc(g.t || "GIF")}" loading="lazy" decoding="async">`}</div></div>`;
+    }
     if (!x.film) return `<div class="msg${me ? " me" : ""}">${me ? "" : `<div class="who">${esc(x.f)}</div>`}<div class="bub${bigEmo(x.x) ? " big" : ""}">${esc(x.x)}</div></div>`;
     const m = meta(x.film) || x.m || {id:x.film, k:kindOf(x.film), t:"…", y:"", g:[], p:""}, v = x.v || {}, my = v[ACC.name] || 0;
     const yes = Object.entries(v).filter(a => a[1] > 0).map(a => a[0]), no = Object.entries(v).filter(a => a[1] < 0).map(a => a[0]), st = me ? "color:#fff;opacity:.85" : "";
@@ -661,7 +666,44 @@ function emoHtml() {
   const grid = (a, l) => `<div class="emog" role="group" aria-label="${l}">${a.map(e => `<button type="button" data-emo="${e}">${e}</button>`).join("")}</div>`, rec = emoRecent();
   return (rec.length ? `<div class="note">Zuletzt benutzt</div>${grid(rec, "Zuletzt benutzt")}` : "") + EMO.map(([n, e]) => `<div class="note">${n}</div>${grid(e.split(" "), n)}`).join("");
 }
-const emoShow = on => { const p = $("chemo"); if (!p) return; p.hidden = !on; if (on) { if ($("chfind") && !$("chfind").hidden) { $("chfind").hidden = true; $("chq").value = ""; CHF = []; } p.innerHTML = emoHtml(); p.scrollTop = 0; } document.querySelector(".cemo")?.setAttribute("aria-expanded", !!on); };
+/* ---------- GIFs im Chat (GIPHY): Der Dienst verlangt, dass die App direkt bei ihm sucht und „Powered by GIPHY“ zeigt. ----------
+   Den Schlüssel gibt unser Server nur Angemeldeten. Ohne Schlüssel bleibt der Reiter „GIFs“ einfach weg. Es werden keine Nutzerkennungen mitgeschickt. */
+const GIFOK = /^https:\/\/(?:media\d?|i)\.giphy\.com\/[A-Za-z0-9_\-\/.]{5,240}\.(?:webp|gif)(?:\?[A-Za-z0-9_\-=&.%]{0,300})?$/;
+let EMOTAB = "emo", GIFKEY = null, GIFS = [], GIFQ = "", GIFERR = "", GIFBUSY = false, GIFN = 0, gifT = null;
+const GIFMEMO = new Map(), GIFON = new Set();   // Treffer dieser Sitzung (spart Abfragen beim Hin- und Hertippen); von Hand gestartete GIFs
+const gifResHtml = () => GIFERR ? `<p class="note" role="alert" style="margin:8px 4px">${esc(GIFERR)}</p>` : GIFBUSY && !GIFS.length ? `<p class="note" style="margin:8px 4px">Sucht …</p>` : !GIFS.length ? `<p class="note" style="margin:8px 4px">Keine GIFs gefunden.</p>`
+  : `<div class="gifgrid">${GIFS.map((g, i) => `<button type="button" class="gifi" data-gif="${i}" aria-label="GIF senden${g.t ? ": " + esc(g.t) : ""}" style="aspect-ratio:${g.w}/${g.h}"><img src="${esc(g.u)}" alt="" loading="lazy" decoding="async"></button>`).join("")}</div>`;
+const gifHtml = () => `<div class="gifs"><label class="search">${ic("search",18)}<span class="sr">GIFs suchen</span><input id="gifq" type="text" placeholder="GIFs suchen" autocomplete="off" autocapitalize="none" enterkeyhint="search" maxlength="50" value="${esc(GIFQ)}"></label><p class="note gifby">Powered by GIPHY</p><div id="gifres" aria-live="polite">${gifResHtml()}</div></div>`;
+const gifPaint = () => { const r = $("gifres"); if (r) r.innerHTML = gifResHtml(); };
+async function gifLoad(q) {
+  const my = ++GIFN, key = q.toLowerCase();
+  if (GIFMEMO.has(key)) { GIFS = GIFMEMO.get(key); GIFERR = ""; GIFBUSY = false; return gifPaint(); }
+  GIFBUSY = true; GIFERR = ""; if (!q) GIFS = []; gifPaint();
+  try {
+    const u = new URL("https://api.giphy.com/v1/gifs/" + (q ? "search" : "trending"));
+    u.search = new URLSearchParams({api_key:GIFKEY, limit:"24", rating:"pg-13", bundle:"messaging_non_clips", ...(q ? {q, lang:"de"} : {})});
+    const r = await fetch(u, {referrerPolicy:"no-referrer"}); if (my != GIFN) return;
+    if (r.status == 429) { GIFS = []; GIFERR = "Gerade wurden zu viele GIFs gesucht. Versuch es in ein paar Minuten noch einmal."; }
+    else if (!r.ok) { GIFS = []; GIFERR = "Die GIF-Suche ist gerade nicht erreichbar."; }
+    else {
+      const j = await r.json(); if (my != GIFN) return;
+      GIFS = (j.data || []).map(g => { const f = g.images?.fixed_width, st = g.images?.fixed_width_still?.url, u = f?.webp || f?.url, w = +f?.width, h = +f?.height; return /^[A-Za-z0-9]{5,40}$/.test(g.id || "") && GIFOK.test(u || "") && w >= 20 && h >= 20 ? {id:g.id, u, w, h, t:String(g.alt_text || g.title || "").slice(0, 120), ...(GIFOK.test(st || "") ? {s:st} : {})} : null; }).filter(Boolean);
+      if (GIFMEMO.size > 30) GIFMEMO.clear(); GIFMEMO.set(key, GIFS);
+    }
+  } catch (e) { if (my != GIFN) return; GIFS = []; GIFERR = "Die GIF-Suche ist gerade nicht erreichbar."; }
+  GIFBUSY = false; gifPaint();
+}
+const panelHtml = () => (GIFKEY ? `<div class="emotabs" role="tablist" aria-label="Emojis oder GIFs">${[["emo", "Emojis"], ["gif", "GIFs"]].map(([k, n]) => `<button type="button" role="tab" aria-selected="${EMOTAB == k}" data-emotab="${k}"${EMOTAB == k ? ' class="a"' : ""}>${n}</button>`).join("")}</div>` : "") + (GIFKEY && EMOTAB == "gif" ? gifHtml() : emoHtml());
+const panelDraw = () => { const p = $("chemo"); if (!p) return; p.innerHTML = panelHtml(); p.scrollTop = 0; if (GIFKEY && EMOTAB == "gif" && !GIFS.length && !GIFERR) gifLoad(GIFQ); };
+const emoShow = on => {
+  const p = $("chemo"); if (!p) return; p.hidden = !on;
+  if (on) {
+    if ($("chfind") && !$("chfind").hidden) { $("chfind").hidden = true; $("chq").value = ""; CHF = []; }
+    panelDraw();
+    if (GIFKEY === null && ACC) { GIFKEY = ""; srv("gifKey").then(r => { GIFKEY = r.key || ""; if (GIFKEY && $("chemo") && !$("chemo").hidden) panelDraw(); }).catch(() => { GIFKEY = null; }); }
+  }
+  document.querySelector(".cemo")?.setAttribute("aria-expanded", !!on);
+};
 const finePointer = () => matchMedia("(hover:hover) and (pointer:fine)").matches;
 // Nachricht nur aus bis zu drei Emojis: größer und ohne Blase, wie man es von Chats kennt
 const SEG = typeof Intl != "undefined" && Intl.Segmenter ? new Intl.Segmenter() : null;
@@ -1580,6 +1622,14 @@ document.addEventListener("click", e => {
   if ("home" in d) return open(dHome);
   if ("push" in d) { (PUSHON ? pushOff() : pushOn()).then(() => { toast(PUSHON ? "Mitteilungen sind an" : "Mitteilungen sind aus"); refreshSheet(); render(); }).catch(e => { toast(e.message); }); return; }
   if ("chemo" in d) return emoShow($("chemo").hidden);
+  if (d.emotab) { EMOTAB = d.emotab == "gif" ? "gif" : "emo"; panelDraw(); if (EMOTAB == "gif" && finePointer()) $("gifq")?.focus(); return; }
+  if (d.gif && CHAT) {
+    const g = GIFS[+d.gif]; if (!g) return;
+    CHAT.msgs.push({f:ACC.name, gif:g, x:"GIF", t:Date.now()}); emoShow(false); refreshSheet(); $("pane").scrollTop = 1e6;
+    srv("send", {id:CHAT.id, gif:g}).then(r => { CHAT = r.chat; }).catch(e => toast(e.message));
+    return;
+  }
+  if (d.gifplay) { GIFON.add(d.gifplay); return refreshSheet(); }
   if (d.emo) {
     const i = $("cm"); if (!i || i.value.length + d.emo.length > 1000) return;
     const st = i.selectionStart ?? i.value.length, en = i.selectionEnd ?? st; i.setRangeText(d.emo, st, en, "end");
@@ -1694,6 +1744,7 @@ document.addEventListener("input", e => {
     return;
   }
   if (e.target.id == "chq") return chSearch();
+  if (e.target.id == "gifq") { GIFQ = e.target.value.trim(); clearTimeout(gifT); if (GIFQ.length == 1) return; gifT = setTimeout(() => gifLoad(GIFQ), 450); return; }
   if (e.target.id == "tnq") return tnSearch(e.target.value);
   if (e.target.id == "impt") { IMP.text = e.target.value; return; }
   if (e.target.id == "q") { q = e.target.value; const ch = $("gfchips"); if (ch) ch.hidden = !!q.trim(); clearTimeout(srT); srT = setTimeout(() => { if ($("res")) { loadSearch(); renderSearch(); } }, 250); }
