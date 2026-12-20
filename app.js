@@ -139,7 +139,7 @@ async function loadRecs() {
   if (!liked.length && !top.length) jobs.push(...[1, 2].map(p => api("movie/top_rated", {page:p}).then(d => list(d, "movie").filter(m => m.vc >= 3000).map(m => ({m, bonus:0, why:"Top bewertet"})))));
   const useSubs = S.subs?.length && S.onlySubs;
   if (useSubs) {
-    const sp = {with_watch_providers:S.subs.join("|"), watch_region:"DE", with_watch_monetization_types:"flatrate|free|ads", sort_by:"popularity.desc", "vote_average.gte":6.8, "vote_count.gte":300};
+    const sp = {with_watch_providers:subIds().join("|"), watch_region:"DE", with_watch_monetization_types:"flatrate|free|ads", sort_by:"popularity.desc", "vote_average.gte":6.8, "vote_count.gte":300};
     if (top.length) sp.with_genres = top.slice(0, 2).join("|");
     jobs.push(api("discover/movie", sp).then(d => list(d, "movie").map(m => ({m, bonus:1, sub:true}))));
     jobs.push(api("discover/tv", {...sp, "vote_count.gte":150}).then(d => list(d, "tv").map(m => ({m, bonus:1, sub:true}))));
@@ -350,7 +350,7 @@ function dFilm(id) {
   const len = d ? (m.k == "tv" ? (d.number_of_seasons ? d.number_of_seasons + (d.number_of_seasons == 1 ? " Staffel" : " Staffeln") : "") : d.runtime ? `${Math.floor(d.runtime / 60)} Std ${d.runtime % 60} Min` : "") : "";
   const gen = d?.genres ? d.genres.map(g => g.name) : m.g.map(g => GN[g]).filter(Boolean);
   const pv = d?.["watch/providers"]?.results?.DE;
-  const prov = (arr, lab) => arr?.length ? `<div class="note" style="margin:6px 0 4px">${lab}</div><div class="prov">${arr.map(p => `<span${S.subs?.includes(p.provider_id) ? ' class="mine"' : ""}><img src="${IMG}w92${esc(p.logo_path)}" alt="">${esc(p.provider_name)}${S.subs?.includes(p.provider_id) ? " · dein Abo" : ""}</span>`).join("")}</div>` : "";
+  const prov = (arr, lab) => arr?.length ? `<div class="note" style="margin:6px 0 4px">${lab}</div><div class="prov">${arr.map(p => `<span${S.subs?.includes(PV_ALIAS[p.provider_id] || p.provider_id) ? ' class="mine"' : ""}><img src="${IMG}w92${esc(p.logo_path)}" alt="">${esc(p.provider_name)}${S.subs?.includes(p.provider_id) ? " · dein Abo" : ""}</span>`).join("")}</div>` : "";
   const vids = (d?.videos?.results || []).filter(v => v.site == "YouTube" && /Trailer|Teaser/.test(v.type) && /^[\w-]{6,20}$/.test(v.key));
   const tr = vids.find(v => v.iso_639_1 == "de") || vids[0];
   const rat = RAT[id] || [], rv = n => rat.find(x => x.Source == n)?.Value;
@@ -515,7 +515,12 @@ const dNewList = () => `<div class="db"><h2>Neue Liste</h2><input class="field" 
 /* ---------- Abos ---------- */
 const PV = {};      // Anbieter je Titel (DE): [{id, n}]
 let PROVS = null;   // Liste der Streamingdienste in DE
-const pvOf = de => [...(de?.flatrate || []), ...(de?.free || []), ...(de?.ads || [])].map(p => ({id:p.provider_id, n:p.provider_name}));
+// Varianten (mit Werbung, Amazon Channel) zählen wie das normale Abo
+const PV_ALIAS = {1796:8, 2100:9, 613:9, 1825:1899, 582:531, 2578:2750, 2412:178, 421:304, 2660:30};
+const pvOf = de => { const seen = new Set(); return [...(de?.flatrate || []), ...(de?.free || []), ...(de?.ads || [])].map(p => ({id:PV_ALIAS[p.provider_id] || p.provider_id, n:p.provider_name})).filter(p => !seen.has(p.id) && seen.add(p.id)); };
+// Die verbreitetsten Dienste in Deutschland, ungefähr nach Nutzung sortiert (HBO Max auf Wunsch an Platz 2)
+const subIds = () => [...S.subs, ...Object.keys(PV_ALIAS).filter(k => S.subs.includes(PV_ALIAS[k])).map(Number)];
+const PV_ORDER = [8, 1899, 9, 337, 2750, 350, 30, 304, 531, 29, 178, 283, 219, 537, 188, 11, 234, 300, 28, 538];
 async function subName(id) {
   if (!PV[id]) { try { PV[id] = pvOf((await api(kindOf(id) + "/" + numOf(id) + "/watch/providers")).results?.DE); } catch (e) { PV[id] = []; } }
   return PV[id].find(p => S.subs.includes(p.id))?.n || null;
@@ -523,9 +528,9 @@ async function subName(id) {
 async function loadProvs() {
   if (PROVS) return;
   try {
-    const d = await api("watch/providers/movie", {watch_region:"DE"});
-    PROVS = (d.results || []).filter(p => p.display_priorities?.DE != null).sort((a, b) => a.display_priorities.DE - b.display_priorities.DE).slice(0, 30)
-      .filter(p => !/Amazon Channel|Apple TV Channel|with Ads|Standard with Ads/i.test(p.provider_name)).slice(0, 24);
+    const all = new Map();
+    for (const k of ["movie", "tv"]) for (const p of (await api("watch/providers/" + k, {watch_region:"DE"})).results || []) all.set(p.provider_id, p);
+    PROVS = PV_ORDER.map(id => all.get(id)).filter(Boolean);
   } catch (e) { PROVS = []; }
   refreshSheet();
 }
@@ -595,7 +600,7 @@ async function rollTonight() {
       const base = {sort_by:"popularity.desc", "vote_average.gte":6.6, "vote_count.gte":k == "movie" ? 300 : 120, watch_region:"DE"};
       if (ids.length) base.with_genres = ids.join("|");
       if (t) base["with_runtime.lte"] = t;
-      const variants = useSubs ? [{...base, with_watch_providers:S.subs.join("|"), with_watch_monetization_types:"flatrate|free|ads"}, base] : [base];
+      const variants = useSubs ? [{...base, with_watch_providers:subIds().join("|"), with_watch_monetization_types:"flatrate|free|ads"}, base] : [base];
       variants.forEach((v, vi) => [1, 2].forEach(page => jobs.push(api("discover/" + k, {...v, page}).then(d => list(d, k).forEach(m => add(m, vi == 0 && useSubs ? {sub:true} : {}))).catch(() => {}))));
     }
     await Promise.all(jobs);
