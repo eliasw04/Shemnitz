@@ -14,8 +14,10 @@ Film- und Serien-App: bewerten, abhaken, Listen, Empfehlungen nach Geschmack, An
    - optional `OMDB_KEY` = Schlüssel von omdbapi.com
 3. „Deploy“ klicken.
 
+- `api/app.js` – Konten, Freunde, Chats (Speicher: Upstash Redis, in Vercel unter „Storage“ verbunden; nutzt `KV_REST_API_URL`/`KV_REST_API_TOKEN` oder `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN`)
+
 ## Stand
-- Eigene Bewertungen, Listen und Merkliste werden im Browser gespeichert (noch kein Konto).
-- Freunde und Chats sind Beispiele, bis es Konten gibt.
+- Ohne Konto: Bewertungen und Listen bleiben im Browser.
+- Mit Konto: alles auf dem Server, Freunde per Benutzername, Gruppenchats mit Abstimmung, Freunde-Favoriten.
 
 Diese App nutzt die TMDB-API, ist aber nicht von TMDB unterstützt oder zertifiziert. Streaming-Angebote von JustWatch.

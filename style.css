@@ -86,7 +86,7 @@ nav svg,.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;
 .fc{display:flex;gap:10px;align-items:center;text-align:start}
 .fc .poster{width:64px;flex:none;padding:5px;border-radius:8px}.fc .poster .pt{font-size:10px}
 .vote{display:flex;gap:8px;margin-top:10px}
-.vote button{flex:1;min-height:40px;border-radius:10px;background:var(--card2);font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:6px}
+.vote button{flex:1;min-height:40px;border-radius:10px;background:var(--card2);font-size:13px;white-space:nowrap;padding:0 8px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:6px}
 .vote button.on{background:var(--acc2);color:#04201b}.vote button.no.on{background:var(--acc);color:#fff}
 .me .vote button{background:rgba(255,255,255,.2);color:#fff}
 .compose{position:sticky;bottom:0;display:flex;gap:8px;padding:10px 16px;background:var(--bg);border-top:1px solid var(--line)}

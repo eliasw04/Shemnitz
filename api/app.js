@@ -1,0 +1,174 @@
+// Konten, Freunde und Chats. Speicher: Upstash Redis (über Vercel verbunden).
+import crypto from "node:crypto";
+
+const URL_ = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
+const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+
+async function redis(...cmds) {
+  const r = await fetch(URL_ + "/pipeline", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify(cmds),
+  });
+  if (!r.ok) throw new Error("Speicher nicht erreichbar");
+  const out = await r.json();
+  return out.map(x => { if (x.error) throw new Error(x.error); return x.result; });
+}
+const one = async (...c) => (await redis(c))[0];
+const getJSON = async k => { const v = await one("GET", k); return v ? JSON.parse(v) : null; };
+
+const hash = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString("hex");
+const NAME = /^[a-z0-9_.]{3,20}$/;
+const DAY = 86400;
+
+class Fail extends Error { constructor(msg, code = 400) { super(msg); this.code = code; } }
+
+async function who(req) {
+  const t = String(req.headers.authorization || "").replace(/^Bearer /, "");
+  if (!/^[a-f0-9]{48}$/.test(t)) throw new Fail("Bitte anmelden", 401);
+  const u = await one("GET", "session:" + t);
+  if (!u) throw new Fail("Bitte neu anmelden", 401);
+  return u;
+}
+async function newSession(u) {
+  const t = crypto.randomBytes(24).toString("hex");
+  await one("SET", "session:" + t, u, "EX", 180 * DAY);
+  return t;
+}
+async function limit(req, what, max) {
+  const ip = String(req.headers["x-forwarded-for"] || "").split(",")[0] || "?";
+  const [n] = await redis(["INCR", `rl:${what}:${ip}`], ["EXPIRE", `rl:${what}:${ip}`, 900, "NX"]);
+  if (n > max) throw new Fail("Zu viele Versuche. Bitte in 15 Minuten nochmal.", 429);
+}
+const isFriend = async (a, b) => (await one("SISMEMBER", "friends:" + a, b)) == 1;
+const chatOf = async (id, u) => {
+  const c = await getJSON("chat:" + id);
+  if (!c || !c.members.includes(u)) throw new Fail("Chat nicht gefunden", 404);
+  return c;
+};
+const cleanText = (s, n) => String(s || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, n);
+const ID = /^[mt]\d{1,9}$/;
+const cleanMeta = m => m && ID.test(m.id) ? { id: m.id, k: m.k == "tv" ? "tv" : "movie", t: cleanText(m.t, 200), y: cleanText(m.y, 4), g: (m.g || []).slice(0, 8).map(Number).filter(Number.isFinite), p: /^\/[\w.-]{1,80}$/.test(m.p || "") ? m.p : "", v: +m.v || 0 } : null;
+
+const A = {
+  async register(req, b) {
+    await limit(req, "reg", 10);
+    const name = String(b.name || "").trim().toLowerCase(), pw = String(b.pw || "");
+    if (!NAME.test(name)) throw new Fail("Benutzername: 3 bis 20 Zeichen, nur Buchstaben, Zahlen, _ und Punkt.");
+    if (pw.length < 8) throw new Fail("Das Passwort braucht mindestens 8 Zeichen.");
+    const salt = crypto.randomBytes(16).toString("hex");
+    const ok = await one("SET", "user:" + name, JSON.stringify({ name, salt, hash: hash(pw, salt), created: Date.now() }), "NX");
+    if (!ok) throw new Fail("Diesen Benutzernamen gibt es schon.");
+    return { name, token: await newSession(name) };
+  },
+  async login(req, b) {
+    await limit(req, "login", 20);
+    const name = String(b.name || "").trim().toLowerCase(), u = NAME.test(name) && await getJSON("user:" + name);
+    const ok = u && crypto.timingSafeEqual(Buffer.from(hash(String(b.pw || ""), u.salt), "hex"), Buffer.from(u.hash, "hex"));
+    if (!ok) throw new Fail("Benutzername oder Passwort stimmt nicht.");
+    return { name, token: await newSession(name) };
+  },
+  async logout(req) {
+    const t = String(req.headers.authorization || "").replace(/^Bearer /, "");
+    if (/^[a-f0-9]{48}$/.test(t)) await one("DEL", "session:" + t);
+    return {};
+  },
+  async me(req) { return { name: await who(req) }; },
+  async getState(req) { const u = await who(req); return { state: await getJSON("state:" + u) }; },
+  async putState(req, b) {
+    const u = await who(req), s = JSON.stringify(b.state || {});
+    if (s.length > 900000) throw new Fail("Zu viele Daten");
+    await one("SET", "state:" + u, s);
+    return {};
+  },
+  async friends(req) {
+    const u = await who(req);
+    return { friends: ((await one("SMEMBERS", "friends:" + u)) || []).sort() };
+  },
+  async addFriend(req, b) {
+    const u = await who(req), f = String(b.name || "").trim().toLowerCase();
+    if (f == u) throw new Fail("Das bist du selbst 🙂");
+    if (!NAME.test(f) || !(await one("EXISTS", "user:" + f))) throw new Fail("Diesen Benutzer gibt es nicht.");
+    await redis(["SADD", "friends:" + u, f], ["SADD", "friends:" + f, u]);
+    return { name: f };
+  },
+  async removeFriend(req, b) {
+    const u = await who(req), f = String(b.name || "").toLowerCase();
+    await redis(["SREM", "friends:" + u, f], ["SREM", "friends:" + f, u]);
+    return {};
+  },
+  // Was Freunde zuletzt gut bewertet haben
+  async feed(req) {
+    const u = await who(req), fr = (await one("SMEMBERS", "friends:" + u)) || [];
+    if (!fr.length) return { items: [] };
+    const states = await redis(...fr.map(f => ["GET", "state:" + f]));
+    const items = [];
+    fr.forEach((f, i) => {
+      const s = states[i] ? JSON.parse(states[i]) : null; if (!s) return;
+      for (const [id, r] of Object.entries(s.r || {})) if (r >= 4 && s.meta?.[id]) items.push({ f, id, r, t: s.rt?.[id] || s.w?.[id] || 0, m: s.meta[id] });
+    });
+    items.sort((a, b) => b.t - a.t);
+    return { items: items.slice(0, 40) };
+  },
+  async profile(req, b) {
+    const u = await who(req), f = String(b.name || "").toLowerCase();
+    if (f != u && !(await isFriend(u, f))) throw new Fail("Nur für Freunde sichtbar", 403);
+    const s = (await getJSON("state:" + f)) || {};
+    const lists = (s.lists || []).filter(l => l.pub).map(l => ({ n: l.n, items: l.items.map(id => s.meta?.[id]).filter(Boolean) }));
+    const top = Object.entries(s.r || {}).filter(e => s.meta?.[e[0]]).sort((a, b) => b[1] - a[1] || (s.rt?.[b[0]] || 0) - (s.rt?.[a[0]] || 0)).slice(0, 20).map(([id, r]) => ({ ...s.meta[id], r }));
+    return { name: f, seen: Object.keys(s.w || {}).length, lists, top };
+  },
+  async chats(req) {
+    const u = await who(req), ids = (await one("SMEMBERS", "chats:" + u)) || [];
+    if (!ids.length) return { chats: [] };
+    const raw = await redis(...ids.map(id => ["GET", "chat:" + id]));
+    const chats = raw.filter(Boolean).map(JSON.parse).filter(c => c.members.includes(u)).map(c => ({ id: c.id, n: c.n, members: c.members, last: c.msgs[c.msgs.length - 1] || null, t: c.t }));
+    chats.sort((a, b) => (b.t || 0) - (a.t || 0));
+    return { chats };
+  },
+  async chat(req, b) { const u = await who(req); return { chat: await chatOf(String(b.id), u) }; },
+  async newChat(req, b) {
+    const u = await who(req), n = cleanText(b.n, 60) || "Filmabend";
+    const fr = new Set((await one("SMEMBERS", "friends:" + u)) || []);
+    const members = [u, ...new Set((b.members || []).map(x => String(x).toLowerCase()).filter(x => fr.has(x)))].slice(0, 30);
+    if (members.length < 2) throw new Fail("Wähle mindestens einen Freund aus.");
+    const id = crypto.randomBytes(8).toString("hex"), c = { id, n, members, msgs: [], t: Date.now() };
+    await redis(["SET", "chat:" + id, JSON.stringify(c)], ...members.map(m => ["SADD", "chats:" + m, id]));
+    return { chat: c };
+  },
+  async send(req, b) {
+    const u = await who(req), c = await chatOf(String(b.id), u);
+    const meta = cleanMeta(b.film), x = cleanText(b.x, 1000);
+    if (!meta && !x) throw new Fail("Leere Nachricht");
+    c.msgs.push(meta ? { f: u, film: meta.id, m: meta, v: {}, t: Date.now() } : { f: u, x, t: Date.now() });
+    if (c.msgs.length > 500) c.msgs = c.msgs.slice(-500);
+    c.t = Date.now();
+    await one("SET", "chat:" + c.id, JSON.stringify(c));
+    return { chat: c };
+  },
+  async vote(req, b) {
+    const u = await who(req), c = await chatOf(String(b.id), u), m = c.msgs[+b.i];
+    if (!m || !m.film) throw new Fail("Vorschlag nicht gefunden");
+    m.v = m.v || {};
+    if (+b.v === 1 || +b.v === -1) m.v[u] = +b.v; else delete m.v[u];
+    await one("SET", "chat:" + c.id, JSON.stringify(c));
+    return { chat: c };
+  },
+  async leaveChat(req, b) {
+    const u = await who(req), c = await chatOf(String(b.id), u);
+    c.members = c.members.filter(m => m != u);
+    await redis(["SET", "chat:" + c.id, JSON.stringify(c)], ["SREM", "chats:" + u, c.id]);
+    return {};
+  },
+};
+
+export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+  if (req.method != "POST") return res.status(405).json({ error: "Nur POST" });
+  if (!URL_ || !TOKEN) return res.status(503).json({ error: "Konten sind noch nicht eingerichtet (Speicher fehlt).", setup: true });
+  const b = typeof req.body == "string" ? JSON.parse(req.body || "{}") : (req.body || {});
+  const fn = A[b.action];
+  if (!fn) return res.status(400).json({ error: "Unbekannte Aktion" });
+  try { res.status(200).json(await fn(req, b)); }
+  catch (e) { res.status(e.code || 500).json({ error: e instanceof Fail ? e.message : "Da ging etwas schief. Bitte nochmal versuchen." }); }
+}
