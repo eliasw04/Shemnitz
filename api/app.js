@@ -92,7 +92,23 @@ const A = {
     const s = (await getJSON("state:" + f)) || {};
     const lists = (s.lists || []).filter(l => l.pub).map(l => ({ n: l.n, items: l.items.map(id => s.meta?.[id]).filter(Boolean) }));
     const top = Object.entries(s.r || {}).filter(e => s.meta?.[e[0]]).sort((a, b) => b[1] - a[1] || (s.rt?.[b[0]] || 0) - (s.rt?.[a[0]] || 0)).slice(0, 20).map(([id, r]) => ({ ...s.meta[id], r }));
-    return { name: f, seen: Object.keys(s.w || {}).length, lists, top };
+    // Geschmacks-Match: gemeinsame Bewertungen vergleichen, sonst Genres
+    let match = null, common = 0, forMe = [], both = [];
+    if (f != u) {
+      const me = (await getJSON("state:" + u)) || {};
+      const shared = Object.keys(s.r || {}).filter(id => me.r?.[id]);
+      common = shared.length;
+      if (common >= 3) match = Math.round(100 - shared.reduce((a, id) => a + Math.abs(s.r[id] - me.r[id]), 0) / common * 25);
+      else {
+        const g = st => { const o = {}; for (const [id, r] of Object.entries(st.r || {})) for (const x of st.meta?.[id]?.g || []) o[x] = (o[x] || 0) + r - 2.5; return o; };
+        const a = g(s), b2 = g(me), keys = [...new Set([...Object.keys(a), ...Object.keys(b2)])];
+        const dot = keys.reduce((t, k) => t + (a[k] || 0) * (b2[k] || 0), 0), na = Math.hypot(...keys.map(k => a[k] || 0)), nb = Math.hypot(...keys.map(k => b2[k] || 0));
+        if (na && nb) match = Math.max(0, Math.round(50 + 50 * dot / (na * nb)));
+      }
+      forMe = Object.entries(s.r || {}).filter(([id, r]) => r >= 4 && !me.w?.[id] && s.meta?.[id]).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([id, r]) => ({ ...s.meta[id], r }));
+      both = Object.keys(s.wl || {}).filter(id => me.wl?.[id] && s.meta?.[id]).slice(0, 15).map(id => s.meta[id]);
+    }
+    return { name: f, seen: Object.keys(s.w || {}).length, lists, top, match, common, forMe, both };
   },
   async chats(req) {
     const u = await who(req), ids = (await one("SMEMBERS", "chats:" + u)) || [];

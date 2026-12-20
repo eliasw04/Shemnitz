@@ -2,7 +2,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { one, getJSON, redis, Fail, who, hasRedis, tmdb } from "./_lib.js";
 
-const PER_DAY = 8;          // KI-Anfragen pro Nutzer und Tag
+const PER_DAY = 5;          // KI-Anfragen pro Nutzer und Tag
 const CACHE_H = 12;         // Vorschläge so lange wiederverwenden, solange sich nichts ändert
 
 const SCHEMA = {
@@ -80,7 +80,9 @@ export default async function handler(req, res) {
   try {
     if (req.method != "POST") throw new Fail("Nur POST", 405);
     if (!hasRedis()) throw new Fail("Konten sind noch nicht eingerichtet.", 503);
-    if (!process.env.ANTHROPIC_API_KEY) throw new Fail("KI ist noch nicht eingerichtet (Schlüssel fehlt).", 503);
+    // Schlüssel finden, auch wenn Name und Wert bei Vercel vertauscht eingetragen wurden
+    const apiKey = (process.env.ANTHROPIC_API_KEY || Object.entries(process.env).flatMap(([n, v]) => [n, v]).find(x => /^sk-ant-api/.test(String(x).trim())) || "").trim();
+    if (!apiKey) throw new Fail("KI ist noch nicht eingerichtet (Schlüssel fehlt).", 503);
     const u = await who(req);
     const b = typeof req.body == "string" ? JSON.parse(req.body || "{}") : (req.body || {});
     const s = (await getJSON("state:" + u)) || {};
@@ -96,13 +98,14 @@ export default async function handler(req, res) {
     const prompt = profile(s, feed.slice(0, 30));
     const sig = String(prompt.length) + ":" + Object.keys(s.r || {}).length + ":" + Object.keys(s.w || {}).length;
     const cached = await getJSON("ai:" + u);
+    if (b.cachedOnly) return res.status(200).json(cached?.out || { items: null });
     if (cached && cached.sig == sig && !b.fresh) return res.status(200).json(cached.out);
 
     const day = new Date().toISOString().slice(0, 10);
     const [n] = await redis(["INCR", `ailimit:${u}:${day}`], ["EXPIRE", `ailimit:${u}:${day}`, 90000, "NX"]);
     if (n > PER_DAY) throw new Fail("Für heute sind genug KI-Vorschläge geholt. Morgen gibt's neue!", 429);
 
-    const client = new Anthropic();
+    const client = new Anthropic({ apiKey });
     const msg = await client.beta.messages.create({
       model: "claude-opus-5-5",
       max_tokens: 16000,
