@@ -80,6 +80,8 @@ async function roomDrop(r, u) {
   if (r.owner == u) { r.owner = rest[0]; cmds.push(["SET", k, roomCore(r), "EX", ROOM_TTL]); }
   return redis(...cmds);
 }
+// Was Freunde von einer Kritik sehen: Kurzreaktion, lange Rezension, Spoiler-Hinweis, „bearbeitet“
+const rvPub = v => ({ x: String(v?.x || "").slice(0, 600), l: String(v?.l || "").slice(0, 4000), sp: v?.sp ? 1 : 0, e: +v?.e || 0 });
 const cleanCand = m => { const c = cleanMeta(m); if (!c || !c.t) return null; c.fit = Math.max(0, Math.min(ROOM_MAX, Math.round(+m.fit || 0))); return c; };
 
 const A = {
@@ -191,7 +193,7 @@ const A = {
     const items = [];
     fr.forEach((f, i) => {
       const s = states[i] ? JSON.parse(states[i]) : null; if (!s) return;
-      for (const [id, r] of Object.entries(s.r || {})) if ((r >= 4 || s.rv?.[id]?.x) && s.meta?.[id]) items.push({ f, id, r, x: s.rv?.[id]?.x || "", t: s.rv?.[id]?.t || s.rt?.[id] || s.w?.[id] || 0, m: s.meta[id] });
+      for (const [id, r] of Object.entries(s.r || {})) if ((r >= 4 || s.rv?.[id]?.x || s.rv?.[id]?.l) && s.meta?.[id]) items.push({ f, id, r, ...rvPub(s.rv?.[id]), t: s.rv?.[id]?.t || s.rt?.[id] || s.w?.[id] || 0, m: s.meta[id] });
     });
     items.sort((a, b) => b.t - a.t);
     return { items: items.slice(0, 60) };
@@ -203,12 +205,12 @@ const A = {
     const lists = (s.lists || []).filter(l => l.pub).map(l => ({ n: l.n, items: l.items.map(id => s.meta?.[id]).filter(Boolean) }));
     const top = Object.entries(s.r || {}).filter(e => s.meta?.[e[0]]).sort((a, b) => b[1] - a[1] || (s.rt?.[b[0]] || 0) - (s.rt?.[a[0]] || 0)).slice(0, 20).map(([id, r]) => ({ ...s.meta[id], r }));
     // Geschmacks-Match: gemeinsame Bewertungen vergleichen, sonst Genres
-    let match = null, common = 0, forMe = [], both = [];
+    let match = null, common = 0, dev = null, forMe = [], both = [];
     if (f != u) {
       const me = (await getJSON("state:" + u)) || {};
       const shared = Object.keys(s.r || {}).filter(id => me.r?.[id]);
       common = shared.length;
-      if (common >= 3) match = Math.round(100 - shared.reduce((a, id) => a + Math.abs(s.r[id] - me.r[id]), 0) / common * 25);
+      if (common >= 3) { dev = shared.reduce((a, id) => a + Math.abs(s.r[id] - me.r[id]), 0) / common; match = Math.round(100 - dev * 25); }
       else {
         const g = st => { const o = {}; for (const [id, r] of Object.entries(st.r || {})) for (const x of st.meta?.[id]?.g || []) o[x] = (o[x] || 0) + r - 2.5; return o; };
         const a = g(s), b2 = g(me), keys = [...new Set([...Object.keys(a), ...Object.keys(b2)])];
@@ -218,8 +220,18 @@ const A = {
       forMe = Object.entries(s.r || {}).filter(([id, r]) => r >= 4 && !me.w?.[id] && s.meta?.[id]).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([id, r]) => ({ ...s.meta[id], r }));
       both = Object.keys(s.wl || {}).filter(id => me.wl?.[id] && s.meta?.[id]).slice(0, 15).map(id => s.meta[id]);
     }
-    const reviews = Object.entries(s.rv || {}).filter(([id, v]) => v?.x && s.meta?.[id]).sort((a, b) => (b[1].t || 0) - (a[1].t || 0)).slice(0, 15).map(([id, v]) => ({ ...s.meta[id], r: s.r?.[id] || 0, x: String(v.x).slice(0, 600), ts: v.t || 0 }));
-    return { name: f, seen: Object.keys(s.w || {}).length, lists, top, match, common, forMe, both, reviews };
+    const reviews = Object.entries(s.rv || {}).filter(([id, v]) => (v?.x || v?.l) && s.meta?.[id]).sort((a, b) => (b[1].t || 0) - (a[1].t || 0)).slice(0, 15).map(([id, v]) => ({ ...s.meta[id], r: s.r?.[id] || 0, ...rvPub(v), ts: v.t || 0 }));
+    // Profil: bis zu vier Lieblinge (aus der Lieblingsliste, nur wenn sie öffentlich ist), zuletzt gesehen, Verteilung der Bewertungen, häufigste Genres
+    const rated = Object.entries(s.r || {}).filter(e => s.meta?.[e[0]] && e[1] > 0);
+    const dist = Array(10).fill(0); for (const [, r] of rated) { const i = Math.round(r * 2) - 1; if (i >= 0 && i < 10) dist[i]++; }
+    const gc = {}; for (const id of new Set([...Object.keys(s.w || {}), ...Object.keys(s.r || {})])) for (const g of s.meta?.[id]?.g || []) gc[g] = (gc[g] || 0) + 1;
+    const favL = (s.lists || []).find(l => /liebling|favorit/i.test(l.n || "") && (l.pub || f == u));
+    const wl = s.wlPub || f == u ? Object.keys(s.wl || {}).filter(id => s.meta?.[id]).sort((a, b) => s.wl[b] - s.wl[a]).slice(0, 30).map(id => s.meta[id]) : null;
+    return { name: f, seen: Object.keys(s.w || {}).length, lists, top, match, common, dev, forMe, both, reviews,
+      rated: rated.length, avg: rated.length ? rated.reduce((a, e) => a + e[1], 0) / rated.length : 0, dist,
+      genres: Object.entries(gc).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([g, n]) => [+g, n]),
+      favs: (favL?.items || []).map(id => s.meta?.[id]).filter(Boolean).slice(0, 4),
+      recent: Object.keys(s.w || {}).filter(id => s.meta?.[id]).sort((a, b) => s.w[b] - s.w[a]).slice(0, 12).map(id => ({ ...s.meta[id], r: s.r?.[id] || 0 })), wl };
   },
   async chats(req) {
     const u = await who(req), ids = (await one("SMEMBERS", "chats:" + u)) || [];
