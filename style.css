@@ -374,7 +374,7 @@ nav.tabs div{grid-template-columns:repeat(5,minmax(0,1fr))}
 @media(max-width:359px){.rv{font-size:14px;gap:4px;padding:0 2px}.rv .ic{width:14px!important;height:14px!important}}
 .rwin{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 12%,var(--card));padding:14px}
 .rwin .tnr .tnp{width:110px;display:block}.rwin .tnr .m{flex:1}
-.rwin a{text-decoration:none;color:inherit}.rwin a.btn{color:var(--onacc)}
+.rwin h3{color:var(--ink);font-family:Archivo,system-ui,sans-serif;font-weight:800;line-height:1.1}.rwin a{text-decoration:none;color:inherit}.rwin a.btn{color:var(--onacc)}
 @media(max-width:359px){.rwin .tnr .tnp{width:84px}}
 .rres{margin:0;padding-left:24px;display:grid;gap:10px}.rres li>span{display:block}.rres li::marker{font-weight:700;color:var(--mute)}
 .rres li.w b{text-decoration:underline;text-decoration-color:var(--gold);text-decoration-thickness:3px;text-underline-offset:3px}
