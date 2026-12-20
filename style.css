@@ -169,3 +169,10 @@ input,textarea,select{font-size:16px}
 .chfind{padding:10px 16px;border-top:1px solid var(--line);max-height:50vh;overflow-y:auto;display:grid;gap:8px}
 .chfind .search{min-height:44px}.chfind .search button{color:var(--mute);display:grid;place-items:center;width:32px;height:32px}
 .chfind .li{padding:8px 12px}
+.sheet .pa{overscroll-behavior:contain}
+.sheet .sc{transition:opacity .17s}
+.sheet.closing{pointer-events:none}.sheet.closing .sc{opacity:0}
+.sheet.closing .pa{animation:down .17s ease forwards}
+.sheet.full.closing .pa{animation:slideout .17s ease forwards}
+@keyframes down{to{transform:translateY(60px);opacity:0}}
+@keyframes slideout{to{transform:translateX(100%)}}

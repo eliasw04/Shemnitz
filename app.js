@@ -276,7 +276,7 @@ function loadSearch() {
     SR = r; r.forEach(DETmeta);
     // Nichts wirklich Passendes? Dann nach ähnlich geschriebenen Titeln suchen
     const nn = nz(n);
-    if (n.length >= 3 && !r.slice(0, 5).some(m => simTo(n, m) >= .8 || nz(m.t).includes(nn) || nz(m.ot).includes(nn))) {
+    if (n.length >= 3 && !r.slice(0, 5).some(m => m.vc >= 150 && (simTo(n, m) >= .8 || nz(m.t).includes(nn) || nz(m.ot).includes(nn)))) {
       // erst wenn kurz nicht mehr getippt wird, nach ähnlich geschriebenen Titeln suchen
       setTimeout(() => { if (srKey != key) return; SRFIX = "…"; renderSearch();
       fuzzyHits(n).then(f => { if (srKey != key) return; const ids = new Set(r.slice(0, 3).map(m => m.id)); SRFIX = f.filter(m => !ids.has(m.id)); SRFIX.forEach(DETmeta); renderSearch(); });
@@ -875,8 +875,15 @@ function render() {
   scrollTo(0, y);
 }
 const refreshSheet = () => { if (sheetFn == dChat && CHAT && $("chatbody")) { $("chatbody").innerHTML = chatBody(CHAT); return; } if (sheetFn) { const t = $("pane").scrollTop; $("pane").innerHTML = sheetFn(); $("pane").scrollTop = t; } };
-function open(fn, id) { const full = fn == dChat, sh = $("sheet"); if (full != sh.classList.contains("full")) { sh.classList.toggle("full", full); $("pane").style.animation = "none"; $("pane").offsetHeight; $("pane").style.animation = ""; } sheetFn = fn; sheetId = id || null; $("pane").innerHTML = fn(); $("sheet").classList.add("o"); $("pane").scrollTop = 0; document.body.style.overflow = "hidden"; }
-function close() { clearInterval(pollT); sheetFn = null; sheetId = null; $("sheet").classList.remove("o", "full"); document.body.style.overflow = ""; render(); }
+function open(fn, id) { clearTimeout(closeT); $("sheet").classList.remove("closing"); const full = fn == dChat, sh = $("sheet"); if (full != sh.classList.contains("full")) { sh.classList.toggle("full", full); $("pane").style.animation = "none"; $("pane").offsetHeight; $("pane").style.animation = ""; } sheetFn = fn; sheetId = id || null; $("pane").innerHTML = fn(); $("sheet").classList.add("o"); $("pane").scrollTop = 0; document.body.style.overflow = "hidden"; }
+let closeT = null;
+function close() {
+  clearInterval(pollT); sheetFn = null; sheetId = null; document.body.style.overflow = "";
+  const sh = $("sheet"); if (!sh.classList.contains("o")) return render();
+  sh.classList.add("closing"); clearTimeout(closeT);
+  closeT = setTimeout(() => { sh.classList.remove("o", "full", "closing"); }, 170);
+  render();
+}
 const keep = id => { const m = meta(id); if (m) remember(m); };
 const upd = () => { save(); render(); refreshSheet(); };
 
