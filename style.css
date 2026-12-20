@@ -142,8 +142,8 @@ nav svg,.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;
 .grate{margin-top:8px;display:grid;gap:2px}.rate.sm button{font-size:24px;width:34px;height:34px}
 .me .rate.sm button{color:rgba(255,255,255,.45)}.me .rate.sm button.f{color:#ffd166}
 textarea.field{resize:vertical;font-size:16px;line-height:1.4}
-.imp .off{opacity:.45}.imp .li{padding:8px 12px}.imp .m>span{display:block}
-.infob{display:flex;align-items:center;gap:8px;background:none;border:1px solid var(--line,rgba(255,255,255,.15));color:var(--acc2);border-radius:999px;padding:8px 14px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;align-self:flex-start}
+.imp .off{background:transparent;border-style:dashed}.imp .off .m b,.imp .off .m span{color:var(--mute);font-weight:500}.imp .off .poster,.imp .off .stars{opacity:.5}.imp .li{padding:8px 12px}.imp .m>span{display:block}
+.infob{display:flex;align-items:center;gap:8px;background:none;border:1px solid var(--line,rgba(255,255,255,.15));color:var(--acc2);border-radius:999px;padding:8px 14px;min-height:44px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;align-self:flex-start}
 .infob.a{background:var(--card2)}
 .infobox{padding:14px 16px;font-size:14px;line-height:1.5}.infobox p{margin:0 0 10px}.infobox ul{margin:0 0 10px;padding-left:18px}.infobox li{margin-bottom:6px}
 @media(max-width:420px){header.top{gap:8px}header.top .pill{padding:6px 9px;gap:4px}header.top .chip{padding:8px 11px}}
@@ -460,4 +460,8 @@ select.field{min-height:44px;appearance:auto;font:inherit;font-size:16px;color:v
 .lfil{flex-wrap:wrap;padding:0;overflow:visible}.lfil select{flex:1 1 140px;min-width:0;width:auto;border-radius:99px;padding:0 14px;font-size:14px}
 .lrow{gap:8px}.lrow .chip{flex:none;min-width:44px;justify-content:center;padding:8px 10px}.lrow .chip[disabled]{opacity:.35}
 .lno{flex:none;width:26px;text-align:center;font-family:var(--fh,inherit);font-weight:800;font-size:18px;color:var(--mute)}
-
+/* Text-Knopf (wie ein Link); Import: Hinweis auf vorhandene Titel, letzter Import */
+.lk{display:inline-flex;align-items:center;min-height:44px;color:var(--acc2);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.expl{margin:6px 2px 0;display:grid;justify-items:start}
+.imp .dupn{color:var(--ink);font-weight:600}
+.impu{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.impu .m{flex:1 1 170px}.impu .note{display:block}

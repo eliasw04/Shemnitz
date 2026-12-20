@@ -480,7 +480,8 @@ function pLists() {
    sec("gesehen", seen.length) + (seen.length ? strip(seen) : `<div class="card emptyc"><p style="margin:0">Du hast noch nichts als gesehen markiert. Bewerte ein paar Filme, die du kennst, dann werden deine Empfehlungen persönlich.</p><a class="btn" href="/liste/top-filme" data-all="top-filme">Erste Titel bewerten</a></div>`) +
    sec("merkliste", wl.length) + strip(wl, "Hier landet alles, was du noch schauen willst. Tippe bei einem Titel auf „Merken“. Das geht auch ohne Konto.") +
    `<div class="sec"><h2>Meine Listen</h2></div><div class="list">${S.lists.map(l => `<button class="card li" data-list="${l.id}"><div style="display:flex">${l.items.slice(0, 3).map(i => S.meta[i]).filter(Boolean).map((m, k) => `<div style="width:44px;margin-left:${k ? -18 : 0}px">${poster(m)}</div>`).join("") || `<div class="av" style="background:var(--card2);color:var(--mute)">${ic("list",20)}</div>`}</div><div class="m"><b>${esc(l.n)}</b><span>${l.items.length} Titel · ${l.pub ? "öffentlich" : "privat"}</span></div>${ic(l.pub ? "globe" : "lock", 18)}</button>`).join("")}</div>` +
-   `<div style="margin-top:22px"></div>` + `<button class="card tonight" data-import><span>${ic("upload",26)}</span><span><b>Filme importieren</b><span class="note">Aus deinen Notizen oder anderen Film-Apps wie Letterboxd oder IMDb</span></span></button>`;
+   `<div style="margin-top:22px"></div>` + `<button class="card tonight" data-import><span>${ic("upload",26)}</span><span><b>Filme importieren</b><span class="note">Aus deinen Notizen oder anderen Film-Apps wie Letterboxd oder IMDb</span></span></button>` +
+   `<p class="note expl"><button class="lk" data-export>Meine Daten exportieren</button><span>Als Tabelle (CSV): Bewertungen, Rezensionen, Listen und Merkliste.</span></p>`;
 }
 const joinCard = () => `<div class="card joinc"><h3>Findet gemeinsam euren nächsten Film</h3><p class="note" style="margin:0">Erstellt eine Gruppe, bewertet Vorschläge und seht sofort, welche Titel allen gefallen.</p>
   <div class="cmp"><div><b>Ohne Konto</b><ul><li>Bewerten, abhaken, merken</li><li>Eigene Listen und Empfehlungen</li><li>Gespeichert nur auf diesem Gerät</li></ul></div><div><b>Mit kostenlosem Konto</b><ul><li>Alles auf all deinen Geräten</li><li>Freunde, Gruppen und Chats</li><li>KI-Tipps und Mitteilungen</li></ul></div></div>
@@ -918,6 +919,7 @@ const dAccount = () => `<div class="db" style="padding-top:22px"><button class="
   ${pushRow()}
   <button class="btn g" data-prof="${esc(ACC.name)}">So sehen Freunde dein Profil</button>
   <button class="btn g" data-import>Filme importieren</button>
+  <button class="btn g" data-export>Meine Daten exportieren</button>
   <button class="btn g" data-subs>Meine Abos</button>
   ${STANDALONE ? "" : `<button class="btn g" data-home>Als App auf den Home-Bildschirm</button>`}
   <button class="btn g" data-logout>Abmelden</button>
@@ -1288,7 +1290,7 @@ function dRoom() {
 }
 
 /* ---------- Import ---------- */
-let IMP = {tab:"notes", text:"", busy:"", err:"", items:null, done:0, info:false};
+let IMP = {tab:"notes", text:"", busy:"", err:"", items:null, done:0, info:false, scale:0};
 function csvRows(t, d = ",") {
   const rows = []; let row = [], f = "", q = false;
   for (let i = 0; i < t.length; i++) {
@@ -1308,7 +1310,18 @@ const IMPCOLS = {
   rating:["rating","your rating","my rating","bewertung","meine bewertung","score","stars","sterne","rating10"],
   type:["title type","type","typ","media type","kind"],
   imdb:["const","imdb id","imdb_id","imdbid","tconst"],
+  // Spalten aus dem eigenen Export (und was andere Seiten Vergleichbares liefern)
+  tmdb:["tmdb-id","tmdb id","tmdb_id","tmdbid","tmdb"],
+  status:["status"],
+  lists:["listen","lists","liste"],
+  seen:["gesehen am","watched date","date watched"],
+  rx:["kurzreaktion"],
+  rl:["rezension","review"],
+  sp:["spoiler","spoilers","contains spoilers"],
 };
+// Beim Export bekommt Text, den eine Tabellen-App als Formel lesen könnte, ein ' davor; beim Einlesen kommt es wieder weg.
+const unq = v => v.replace(/^'(?=[=+\-@])/, "");
+const impDay = v => { let m = v.match(/^(\d{4})-(\d{2})-(\d{2})/); if (!m) { const g = v.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/); if (g) m = [0, g[3], g[2], g[1]]; } if (!m) return 0; const t = new Date(+m[1], +m[2] - 1, +m[3], 12).getTime(); return t > 0 && t <= Date.now() ? t : 0; };
 const icol = (row, k) => { const hit = Object.keys(row).find(h => IMPCOLS[k].includes(h.trim().toLowerCase())); return hit ? String(row[hit]).trim() : ""; };
 async function aiRead(text) {
   if (!ACC) throw new Error("Dieses Format kann ich nur mit Konto lesen (dann hilft die KI). Erstelle oben rechts ein Konto und versuch es nochmal.");
@@ -1318,7 +1331,7 @@ async function aiRead(text) {
   return j.items.map(x => ({...x, lists:x.list ? [x.list] : []}));
 }
 async function readFiles(files) {
-  IMP.busy = "Datei wird gelesen …"; IMP.err = ""; IMP.items = null; refreshSheet();
+  IMP.busy = "Datei wird gelesen …"; IMP.err = ""; IMP.items = null; IMP.scale = 0; refreshSheet();
   try {
     const texts = [];
     for (const f of files) {
@@ -1335,7 +1348,7 @@ async function readFiles(files) {
       if (/(^|\/)lists\//i.test(path)) { // Letterboxd-Listen
         const rows = csvRows(t), at = rows.findIndex(r => r[0] == "Position"), head = tableFrom(rows.slice(1, 3))[0] || {};
         const ln = (head.Name || name.replace(/\.csv$/, "")).slice(0, 60);
-        if (at >= 0) { for (const r of tableFrom(rows.slice(at))) { const o = by.get(key(r.Name, parseInt(r.Year) || null)); put(r.Name, r.Year, {lists:[...(o?.lists || []), ln]}); } continue; }
+        if (at >= 0) { for (const r of tableFrom(rows.slice(at))) { const o = by.get(key(r.Name, parseInt(r.Year) || null)); put(r.Name, r.Year, {lists:[...(o?.lists || []), ln], ...(o ? {} : {status:"none"})}); } continue; }
       }
       if (!/\.csv$/i.test(name)) { if (/\.(json|txt)$/i.test(name) && t.trim()) rest.push(t); continue; }
       const sep = (t.split("\n")[0].match(/;/g) || []).length > (t.split("\n")[0].match(/,/g) || []).length;
@@ -1343,12 +1356,18 @@ async function readFiles(files) {
       if (!rows.length || !icol(rows[0], "title") && !icol(rows[0], "imdb")) { if (t.trim()) rest.push(t); continue; }
       const nums = rows.map(r => parseFloat(icol(r, "rating").replace(",", "."))).filter(n => n > 0), max = Math.max(0, ...nums);
       const scale = max > 10 ? 20 : max > 5 ? 2 : 1; // 100er-, 10er- oder 5er-Skala
+      if (nums.length) IMP.scale = Math.max(IMP.scale, scale);
+      const hasSt = Object.keys(rows[0]).some(h => IMPCOLS.status.includes(h.trim().toLowerCase())); // eigene Tabelle mit Spalte „Status“: leer heißt „nur in Listen“
       for (const r of rows) {
-        const tt = icol(r, "type").toLowerCase(), imdb = (icol(r, "imdb").match(/tt\d+/) || [])[0];
+        const tt = icol(r, "type").toLowerCase(), imdb = (icol(r, "imdb").match(/tt\d+/) || [])[0], tmdb = (icol(r, "tmdb").match(/^\d{1,9}$/) || [])[0];
         const rv = parseFloat(icol(r, "rating").replace(",", ".")), rating = rv > 0 ? Math.min(5, Math.max(0.5, Math.round(rv / scale * 2) / 2)) : null;
-        const n = icol(r, "title"), o = by.get(key(n, parseInt(icol(r, "year")) || null));
-        if (wl && o) continue;
-        put(n, icol(r, "year"), {...(imdb ? {imdb} : {}), ...(/tv|serie|show|episode/.test(tt) ? {type:"tv"} : /movie|film/.test(tt) ? {type:"movie"} : {}), ...(rating ? {rating} : {}), status:wl ? "watchlist" : "watched"});
+        const n = unq(icol(r, "title")), o = by.get(key(n, parseInt(icol(r, "year")) || null));
+        const isWl = wl || /merk|watchlist|want|plan/.test(icol(r, "status").toLowerCase());
+        if (isWl && o && o.status != "none") continue;
+        const seen = impDay(icol(r, "seen")), rx = unq(icol(r, "rx")).slice(0, RVMAX), rl = unq(icol(r, "rl")).slice(0, RVLMAX), sp = /^(ja|yes|true|1|x)$/i.test(icol(r, "sp"));
+        const ls = icol(r, "lists").split("|").map(x => x.trim().slice(0, 60)).filter(Boolean);
+        put(n, icol(r, "year"), {...(imdb ? {imdb} : {}), ...(tmdb ? {tmdb} : {}), ...(/tv|serie|show|episode/.test(tt) ? {type:"tv"} : /movie|film/.test(tt) ? {type:"movie"} : {}), ...(rating ? {rating} : {}), status:isWl ? "watchlist" : hasSt && !icol(r, "status") && !rating && !seen && o?.status != "watched" ? "none" : "watched",
+          ...(seen ? {seen} : {}), ...(rx ? {rx} : {}), ...(rl ? {rl} : {}), ...(sp ? {sp:1} : {}), ...(ls.length ? {lists:[...new Set([...(o?.lists || []), ...ls])]} : {})});
       }
     }
     let items = [...by.values()];
@@ -1361,7 +1380,7 @@ async function readNotes() {
   const text = ($("impt")?.value || IMP.text).trim(); IMP.text = text;
   if (!ACC) { IMP.err = "Zum Einlesen der Notizen brauchst du ein Konto."; return refreshSheet(); }
   if (text.length < 3) { IMP.err = "Füge zuerst deine Notizen ein."; return refreshSheet(); }
-  IMP.busy = "Die KI liest deine Notizen … (bei langen Listen bis zu 1–2 Minuten)"; IMP.err = ""; IMP.items = null; refreshSheet();
+  IMP.busy = "Die KI liest deine Notizen … (bei langen Listen bis zu 1–2 Minuten)"; IMP.err = ""; IMP.items = null; IMP.scale = 0; refreshSheet();
   try {
     const items = await aiRead(text);
     if (!items.length) throw new Error("In den Notizen wurden keine Filme oder Serien erkannt.");
@@ -1372,7 +1391,8 @@ async function readNotes() {
 async function resolveImport(items) {
   IMP.items = items.map(x => ({...x, m:undefined, on:true})); IMP.done = 0;
   const one = async x => {
-    if (x.imdb) { try { const f = await api("find/" + x.imdb, {external_source:"imdb_id"}); x.m = list({results:f.movie_results}, "movie")[0] || list({results:f.tv_results}, "tv")[0]; } catch (e) {} }
+    if (x.tmdb && (x.type == "movie" || x.type == "tv")) { try { x.m = norm(await api(x.type + "/" + x.tmdb), x.type) || undefined; } catch (e) {} }
+    if (!x.m && x.imdb) { try { const f = await api("find/" + x.imdb, {external_source:"imdb_id"}); x.m = list({results:f.movie_results}, "movie")[0] || list({results:f.tv_results}, "tv")[0]; } catch (e) {} }
     const tries = [];
     if (!x.m && x.type != "tv") tries.push(["search/movie", x.year ? {query:x.title, primary_release_year:x.year} : {query:x.title}, "movie"]);
     if (!x.m && x.type != "movie") tries.push(["search/tv", x.year ? {query:x.title, first_air_date_year:x.year} : {query:x.title}, "tv"]);
@@ -1391,28 +1411,92 @@ async function resolveImport(items) {
     const o = by.get(x.m.id);
     if (!o) { by.set(x.m.id, x); out.push(x); continue; }
     if (x.rating) o.rating = x.rating;
-    if (x.status == "watched") o.status = "watched";
+    if (x.status == "watched") o.status = "watched"; else if (x.status == "watchlist" && o.status == "none") o.status = "watchlist";
     o.lists = [...new Set([...(o.lists || []), ...(x.lists || [])])];
+    for (const k of ["seen", "rx", "rl", "sp"]) if (x[k] && !o[k]) o[k] = x[k];
   }
+  // Was ist schon da? Einträge, die nichts Neues bringen, sind zuerst abgewählt.
+  for (const x of out) if (x.m) { x.dup = impDiff(x); if (x.dup && !x.dup.length) x.on = false; }
   IMP.items = out;
   IMP.busy = ""; refreshSheet();
 }
+// null: Titel ist neu. Sonst die Liste dessen, was der Import an einem vorhandenen Titel ändern würde (leer = nichts).
+function impDiff(x) {
+  const id = x.m.id; if (!S.w[id] && !S.wl[id] && !S.r[id] && !S.lists.some(l => l.items.includes(id))) return null;
+  const f = r => String(r).replace(".", ","), ch = [];
+  if (x.rating && S.r[id] != x.rating) ch.push(S.r[id] ? `Bewertung ${f(S.r[id])} → ${f(x.rating)} Sterne` : `Bewertung ${f(x.rating)} Sterne kommt dazu`);
+  if (x.status == "watched" && !S.w[id]) ch.push("wird als gesehen markiert");
+  if (x.status == "watchlist" && !S.w[id] && !S.wl[id]) ch.push("kommt auf die Merkliste");
+  const nl = (x.lists || []).filter(ln => !S.lists.find(l => l.n.toLowerCase() == ln.toLowerCase())?.items.includes(id));
+  if (nl.length) ch.push("kommt in " + nl.map(n => "„" + n + "“").join(", "));
+  if ((x.rx || x.rl) && !S.rv?.[id]) ch.push("Rezension kommt dazu");
+  return ch;
+}
 function applyImport() {
-  const now = Date.now(); let n = 0;
-  for (const x of IMP.items.filter(x => x.on && x.m)) {
-    const id = x.m.id; remember(x.m); n++;
-    if (x.status == "watchlist" && !S.w[id]) S.wl[id] = S.wl[id] || now;
-    else { S.w[id] = S.w[id] || now; delete S.wl[id]; }
+  const now = Date.now(), sel = IMP.items.filter(x => x.on && x.m), u = {t:now, n:0, ids:{}, add:{}, nl:[]};
+  const snap = id => ({w:S.w[id] ?? null, wl:S.wl[id] ?? null, r:S.r[id] ?? null, rt:S.rt?.[id] ?? null});
+  for (const x of sel) {
+    const id = x.m.id, b = u.ids[id]?.b || snap(id); remember(x.m);
+    if (x.status == "none" && !x.rating) {}
+    else if (x.status == "watchlist" && !S.w[id]) S.wl[id] = S.wl[id] || now;
+    else { S.w[id] = S.w[id] || x.seen || now; delete S.wl[id]; }
     if (x.rating) { S.r[id] = x.rating; (S.rt = S.rt || {})[id] = S.rt[id] || now; }
+    let rv = u.ids[id]?.rv || 0;
+    if ((x.rx || x.rl) && !S.rv?.[id]) { (S.rv = S.rv || {})[id] = {x:x.rx || "", t:now, ...(x.rl ? {l:x.rl} : {}), ...(x.sp ? {sp:1} : {})}; rv = 1; }
     for (const ln of x.lists || []) {
       let l = S.lists.find(l => l.n.toLowerCase() == ln.toLowerCase());
-      if (!l) { l = {id:"l" + now + Math.random().toString(36).slice(2, 6), n:ln, pub:false, items:[]}; S.lists.push(l); }
-      if (!l.items.includes(id)) l.items.push(id);
+      if (!l) { l = {id:"l" + now + Math.random().toString(36).slice(2, 6), n:ln, pub:false, items:[]}; S.lists.push(l); u.nl.push(l.id); }
+      if (!l.items.includes(id)) { l.items.push(id); (u.add[l.id] = u.add[l.id] || []).push(id); }
     }
+    u.ids[id] = {b, a:snap(id), rv};
   }
-  H.recsDirty = true; save(); IMP = {tab:IMP.tab, text:"", busy:"", err:"", items:null, done:0, info:false};
-  goTab("lists"); toast(n + " Titel eingetragen");
+  u.n = Object.keys(u.ids).length;
+  // Merkzettel für „Rückgängig“ (bleibt eine Woche auf diesem Gerät)
+  try { localStorage.setItem("shemflix_impundo", JSON.stringify(u)); } catch (e) { try { localStorage.removeItem("shemflix_impundo"); } catch (e2) {} }
+  H.recsDirty = true; save(); IMP = {tab:IMP.tab, text:"", busy:"", err:"", items:null, done:0, info:false, scale:0};
+  goTab("lists"); toast(u.n + " Titel eingetragen", undoImport);
 }
+const impUndo = () => { try { const u = JSON.parse(localStorage.getItem("shemflix_impundo") || "null"); if (u && Date.now() - u.t < 7 * 864e5) return u; if (u) localStorage.removeItem("shemflix_impundo"); } catch (e) {} return null; };
+// Nimmt den letzten Import zurück. Was du seitdem selbst an einem Titel geändert hast, bleibt stehen.
+function undoImport() {
+  const u = impUndo(); if (!u) return;
+  const back = (k, id, o) => { if ((S[k]?.[id] ?? null) !== o.a[k]) return; if (o.b[k] == null) { if (S[k]) delete S[k][id]; } else (S[k] = S[k] || {})[id] = o.b[k]; };
+  for (const [id, o] of Object.entries(u.ids)) {
+    back("r", id, o); back("rt", id, o);
+    if (!(S.r[id] && o.b.w == null)) back("w", id, o);
+    if (S.w[id]) { if (S.wl[id] === o.a.wl || o.a.wl == null) delete S.wl[id]; } else back("wl", id, o);
+    if (o.rv && S.rv?.[id]?.t == u.t && !S.rv[id].e) delete S.rv[id];
+  }
+  for (const [lid, ids] of Object.entries(u.add)) { const l = S.lists.find(l => l.id == lid); if (l) l.items = l.items.filter(i => !ids.includes(i)); }
+  S.lists = S.lists.filter(l => !(u.nl.includes(l.id) && !l.items.length));
+  try { localStorage.removeItem("shemflix_impundo"); } catch (e) {}
+  H.recsDirty = true; upd(); toast("Import rückgängig gemacht");
+}
+
+/* ---------- Export ---------- */
+// Eine Tabelle (CSV) mit allem, was du eingetragen hast: Bewertungen, Rezensionen, Listen, Merkliste.
+// Semikolon als Trenner und Kennung am Anfang, damit Excel und Numbers sie direkt richtig öffnen. Der Import liest dieselbe Datei wieder ein.
+const EXPCOLS = ["Titel", "Jahr", "Typ", "Status", "Bewertung", "Gesehen am", "Kurzreaktion", "Rezension", "Spoiler", "Listen", "TMDB-ID"];
+const csvCell = v => { v = String(v ?? ""); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return /[";\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+const csvText = rows => "\uFEFF" + rows.map(r => r.map(csvCell).join(";")).join("\r\n") + "\r\n";
+function exportRows() {
+  const ids = [...new Set([...Object.keys(S.w), ...Object.keys(S.wl), ...Object.keys(S.r), ...Object.keys(S.rv || {}), ...S.lists.flatMap(l => l.items)])].filter(id => S.meta[id]);
+  return ids.sort((a, b) => S.meta[a].t.localeCompare(S.meta[b].t, "de")).map(id => { const m = S.meta[id], v = S.rv?.[id] || {};
+    return [m.t, m.y || "", m.k == "tv" ? "Serie" : "Film", S.w[id] ? "Gesehen" : S.wl[id] ? "Merkliste" : "", S.r[id] ? String(S.r[id]).replace(".", ",") : "", S.w[id] ? isoDay(S.w[id]) : "", v.x || "", v.l || "", v.sp ? "ja" : "", S.lists.filter(l => l.items.includes(id)).map(l => l.n.replace(/\|/g, "/")).join(" | "), numOf(id)]; });
+}
+// Am iPhone und iPad über „Teilen“ (dort klappt „In Dateien sichern“ auch in der Home-Bildschirm-App), sonst als normaler Download.
+async function saveFile(name, text) {
+  const file = new File([text], name, {type:"text/csv"});
+  if (IOS && navigator.canShare?.({files:[file]})) { try { await navigator.share({files:[file]}); return true; } catch (e) { if (e.name == "AbortError") return false; } }
+  const a = document.createElement("a"), url = URL.createObjectURL(file); a.href = url; a.download = name; a.style.display = "none"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000); return true;
+}
+async function exportData() {
+  const rows = exportRows();
+  if (!rows.length) return toast("Noch nichts zum Exportieren");
+  if (await saveFile("shemflix-export-" + isoDay(Date.now()) + ".csv", csvText([EXPCOLS, ...rows]))) toast(rows.length + " Titel exportiert");
+}
+// Vorlage für eine eigene Tabelle: dieselben Spalten wie der Export, mit zwei Beispielzeilen
+const exportTemplate = () => saveFile("shemflix-vorlage.csv", csvText([EXPCOLS, ["Inception", "2010", "Film", "Gesehen", "4,5", "2024-03-05", "Immer wieder gut", "", "", "Lieblingsfilme", ""], ["Dark", "2017", "Serie", "Merkliste", "", "", "", "", "", "", ""]]));
 function impInfo() {
   return `<div class="card infobox">
   <p><b>Was passiert beim Import?</b> Shemflix liest deine Filme und Serien ein, sucht jeden Titel in der Filmdatenbank und zeigt dir eine Vorschau. Erst wenn du auf „Titel eintragen“ tippst, wird etwas gespeichert. Bewertungen landen bei deinen Bewertungen, gesehene Titel bei „Gesehen“, offene bei der Merkliste und benannte Listen werden zu deinen Listen.</p>
@@ -1422,14 +1506,16 @@ function impInfo() {
    <li><b>Letterboxd:</b> letterboxd.com → Settings → Data → „Export your data“. Die ZIP-Datei direkt hier auswählen.</li>
    <li><b>IMDb:</b> „Your Ratings“ oder „Watchlist“ öffnen → Export. Du bekommst eine CSV-Datei.</li>
    <li><b>Trakt, TV Time, Serializd und andere:</b> in den Einstellungen nach „Export“ oder „Daten herunterladen“ suchen.</li>
-   <li><b>Eigene Tabelle:</b> z. B. aus Numbers oder Excel als CSV gespeichert, mit Spalten wie „Titel“, „Jahr“, „Bewertung“.</li>
+   <li><b>Eigene Tabelle:</b> z. B. aus Numbers oder Excel als CSV gespeichert, mit Spalten wie „Titel“, „Jahr“, „Bewertung“. Eine Vorlage findest du unter „Aus Datei“.</li>
+   <li><b>Shemflix selbst:</b> Die Datei aus „Meine Daten exportieren“ kannst du hier wieder einlesen, z. B. in einem neuen Konto.</li>
   </ul>
   <p>Bewertungen werden automatisch umgerechnet, egal ob 5 Sterne, 10 Punkte oder 100 Prozent. Kennt Shemflix ein Format nicht, liest die KI die Datei (mit Konto).</p>
-  <p><b>Gut zu wissen:</b> Du kannst mehrmals importieren, doppelte Titel entstehen nicht. Tippe in der Vorschau falsch erkannte Titel an, um sie auszulassen.</p>
+  <p><b>Gut zu wissen:</b> Du kannst mehrmals importieren, doppelte Titel entstehen nicht. Die Vorschau zeigt, welche Titel du schon hast und was sich bei ihnen ändern würde. Tippe einen Eintrag an, um ihn auszulassen. Einen Import kannst du danach eine Woche lang hier wieder rückgängig machen.</p>
   </div>`;
 }
 function dImport() {
   const it = IMP.items, ok = it?.filter(x => x.m).length || 0, sel = it?.filter(x => x.on && x.m).length || 0;
+  const dups = it?.filter(x => x.m && x.dup) || [], dupCh = dups.filter(x => x.dup.length), u = !it && !IMP.busy ? impUndo() : null;
   return `<div class="db" style="padding-top:22px"><button class="x" data-close aria-label="Schließen" style="background:var(--card2);color:var(--ink)">${ic("x",20)}</button>
   <h2 style="font-size:28px">Filme importieren</h2>
   ${!it ? `<button class="infob${IMP.info ? " a" : ""}" data-impinfo>${ic("info",18)} So funktioniert der Import</button>
@@ -1439,11 +1525,15 @@ function dImport() {
    <textarea class="field" id="impt" rows="9" placeholder="Hier deine Notizen einfügen …">${esc(IMP.text)}</textarea>
    <button class="btn" data-readnotes ${IMP.busy ? "disabled" : ""}>${ic("upload",18)} Notizen einlesen</button>` :
    `<p class="note" style="margin:0">Fast jede Film-Seite oder -App kann deine Daten als Datei herausgeben (meist unter Einstellungen → „Daten exportieren“ oder „Export“). Diese Datei wählst du hier aus, z. B. von Letterboxd, IMDb, Trakt, TV Time oder Serializd. Auch eigene Tabellen (CSV) gehen. Genaueres steht oben unter „So funktioniert der Import“.</p>
-   <label class="btn" style="justify-content:center">${ic("upload",18)} Datei wählen (ZIP, CSV, JSON, TXT)<input type="file" id="lbfile" accept=".zip,.csv,.json,.txt,text/csv,application/json,text/plain,application/zip" multiple hidden></label>`}` : ""}
+   <label class="btn" style="justify-content:center">${ic("upload",18)} Datei wählen (ZIP, CSV, JSON, TXT)<input type="file" id="lbfile" accept=".zip,.csv,.json,.txt,text/csv,application/json,text/plain,application/zip" multiple hidden></label>
+   <p class="note" style="margin:0">Eigene Tabelle anlegen? <button class="lk" data-imptpl>Vorlage herunterladen</button></p>`}
+  ${u ? `<div class="card impu"><div class="m"><b>Letzter Import</b><span class="note">${u.n} Titel, ${new Date(u.t).toLocaleString("de-DE", {day:"numeric", month:"long", hour:"2-digit", minute:"2-digit"})} Uhr</span></div><button class="chip" data-impundo>Rückgängig machen</button></div>` : ""}` : ""}
   ${IMP.busy ? `<p class="card">${esc(IMP.busy)}</p>` : ""}
   ${IMP.err ? `<p style="color:var(--acc);margin:0">${esc(IMP.err)}</p>` : ""}
-  ${it && !IMP.busy ? `<p style="margin:0"><b>${ok} von ${it.length} Titeln gefunden.</b> <span class="note">Prüf kurz die Liste. Tippe einen Eintrag an, um ihn abzuwählen.</span></p>
-   <div class="list imp">${it.map((x, i) => x.m ? `<button class="li card${x.on ? "" : " off"}" data-impx="${i}"><div style="width:40px;flex:none">${poster(x.m)}</div><div class="m"><b>${esc(x.m.t)}</b><span>${esc([x.m.y, kindName(x.m)].filter(Boolean).join(" · "))}${x.m.t.toLowerCase() != x.title.toLowerCase() ? ` · aus „${esc(x.title)}“` : ""}</span><span>${x.status == "watchlist" ? "Merkliste" : x.rating ? stars(x.rating) : "Gesehen"}${x.lists?.length ? " · " + esc(x.lists.join(", ")) : ""}</span></div>${x.on ? ic("check",20) : ""}</button>` : `<div class="li card off"><div class="m"><b>${esc(x.title)}</b><span>Nicht gefunden</span></div></div>`).join("")}</div>
+  ${it && !IMP.busy ? `<p style="margin:0"><b>${ok} von ${it.length} Titeln gefunden.</b>${dups.length ? ` ${dups.length == 1 ? "Einen davon hast du schon" : dups.length + " davon hast du schon"}${dupCh.length ? "" : ", der Import ändert daran nichts"}.` : ""} <span class="note">Prüf kurz die Liste. Tippe einen Eintrag an, um ihn ab- oder wieder anzuwählen.</span></p>
+   ${IMP.scale > 1 ? `<p class="note" style="margin:0">Bewertungen wurden von ${IMP.scale == 20 ? "100" : "10"} Punkten auf 5 Sterne umgerechnet.</p>` : ""}
+   ${dupCh.length ? `<div><button class="chip" data-impdup aria-pressed="${!dupCh.some(x => x.on)}">${dupCh.some(x => x.on) ? "Vorhandene auslassen" : "Vorhandene mitnehmen"}</button></div>` : ""}
+   <div class="list imp">${it.map((x, i) => x.m ? `<button class="li card${x.on ? "" : " off"}" data-impx="${i}" aria-pressed="${!!x.on}">${poster(x.m)}<div class="m"><b>${esc(x.m.t)}</b><span>${esc([x.m.y, kindName(x.m)].filter(Boolean).join(" · "))}${x.m.t.toLowerCase() != x.title.toLowerCase() ? ` · aus „${esc(x.title)}“` : ""}</span><span>${x.status == "watchlist" ? "Merkliste" : x.rating ? stars(x.rating) : x.status == "none" ? "Nur in Listen" : "Gesehen"}${x.lists?.length ? " · " + esc(x.lists.join(", ")) : ""}</span>${x.dup ? `<span class="dupn">Schon vorhanden: ${x.dup.length ? esc(x.dup.join(", ")) : "nichts Neues"}</span>` : ""}</div>${x.on ? ic("check",20) : ""}</button>` : `<div class="li card off"><div class="m"><b>${esc(x.title)}</b><span>Nicht gefunden</span></div></div>`).join("")}</div>
    <div class="btns" style="position:sticky;bottom:0;background:var(--bg);padding:8px 0"><button class="btn" data-impapply ${sel ? "" : "disabled"}>${sel} Titel eintragen</button><button class="btn g" data-impreset>Neu anfangen</button></div>` : ""}
   ${!ACC && !it ? `<p class="note">Tipp: Mit einem Konto sind deine Daten danach auf jedem Gerät da. <button class="chip" data-auth>Konto erstellen</button></p>` : ""}
   </div>`;
@@ -1688,6 +1778,10 @@ document.addEventListener("click", e => {
   if (d.impx) { const x = IMP.items[+d.impx]; x.on = !x.on; return refreshSheet(); }
   if ("impapply" in d) return applyImport();
   if ("impreset" in d) { IMP.items = null; IMP.err = ""; return refreshSheet(); }
+  if ("impdup" in d) { const ds = IMP.items.filter(x => x.m && x.dup?.length), on = !ds.some(x => x.on); ds.forEach(x => x.on = on); return refreshSheet(); }
+  if ("impundo" in d) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich rückgängig machen?"; return; } undoImport(); return refreshSheet(); }
+  if ("imptpl" in d) return exportTemplate();
+  if ("export" in d) return exportData();
   if (d.ai) return loadAI(d.ai == "fresh");
   if ("auth" in d) { authErr = ""; return open(dAuth); }
   if ("pwshow" in d) { const p = $("ap"), u = $("au"), v = p.value, uv = u.value, f = document.activeElement == p; PWSHOW = !PWSHOW; refreshSheet(); $("ap").value = v; $("au").value = uv; if (f) $("ap").focus(); return; }
