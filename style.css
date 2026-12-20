@@ -129,3 +129,5 @@ nav svg,.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;
 .months{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;height:120px;align-items:end}
 .months div{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;gap:4px}
 .months i{display:block;width:100%;min-height:2px;border-radius:4px 4px 0 0;background:var(--acc2)}.months span{font-size:11px;color:var(--mute)}
+.pw{position:relative}.pw .field{padding-right:52px}
+.pw button{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;height:44px;display:grid;place-items:center;color:var(--mute)}

@@ -158,7 +158,7 @@ const I = {
  up:'<path d="M7 10v11H3V10zM7 10l5-8a2.5 2.5 0 0 1 3 3l-1 5h6a2 2 0 0 1 2 2.3l-1.4 7A2 2 0 0 1 18.6 21H7"/>',
  down:'<path d="M17 14V3h4v11zM17 14l-5 8a2.5 2.5 0 0 1-3-3l1-5H4a2 2 0 0 1-2-2.3l1.4-7A2 2 0 0 1 5.4 3H17"/>',
  x:'<path d="M6 6l12 12M18 6L6 18"/>',
- play:'<path d="M7 4l13 8-13 8z"/>', dice:'<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/>',
+ play:'<path d="M7 4l13 8-13 8z"/>', eyeoff:'<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>', dice:'<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/>',
  chart:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', tv:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M8 2l4 3 4-3"/>', back:'<path d="M15 5l-7 7 7 7"/>',
  lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
  globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>'};
@@ -322,7 +322,7 @@ function dProfile() {
   ${p.name != ACC.name ? `<div><button class="chip" data-unfriend="${esc(p.name)}">Als Freund entfernen</button></div>` : ""}
   </div>`;
 }
-let authMode = "register", authErr = "", authBusy = false;
+let authMode = "register", authErr = "", authBusy = false, PWSHOW = false;
 function dAuth() {
   const reg = authMode == "register";
   return `<div class="db" style="padding-top:22px"><button class="x" data-close aria-label="Schließen" style="background:var(--card2);color:var(--ink)">${ic("x",20)}</button>
@@ -331,7 +331,7 @@ function dAuth() {
   ${NOSETUP ? `<p class="card note">Konten sind gleich startklar. Es fehlt noch der Speicher bei Vercel.</p>` : ""}
   <form id="authf" style="display:grid;gap:10px">
    <input class="field" id="au" placeholder="Benutzername" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
-   <input class="field" id="ap" type="password" placeholder="Passwort${reg ? " (mind. 8 Zeichen)" : ""}" autocomplete="${reg ? "new-password" : "current-password"}" required>
+   <div class="pw"><input class="field" id="ap" type="${PWSHOW ? "text" : "password"}" placeholder="Passwort${reg ? " (mind. 8 Zeichen)" : ""}" autocomplete="${reg ? "new-password" : "current-password"}" autocapitalize="none" autocorrect="off" spellcheck="false" required><button type="button" data-pwshow aria-label="${PWSHOW ? "Passwort verbergen" : "Passwort anzeigen"}">${ic(PWSHOW ? "eyeoff" : "eye", 20)}</button></div>
    ${authErr ? `<p style="color:var(--acc);margin:0">${esc(authErr)}</p>` : ""}
    <button class="btn" ${authBusy ? "disabled" : ""}>${authBusy ? "Moment …" : reg ? "Konto erstellen" : "Anmelden"}</button>
   </form>
@@ -554,6 +554,7 @@ document.addEventListener("click", e => {
   if ("year" in d) return open(dYear);
   if (d.ai) return loadAI(d.ai == "fresh");
   if ("auth" in d) { authErr = ""; return open(dAuth); }
+  if ("pwshow" in d) { const p = $("ap"), u = $("au"), v = p.value, uv = u.value, f = document.activeElement == p; PWSHOW = !PWSHOW; refreshSheet(); $("ap").value = v; $("au").value = uv; if (f) $("ap").focus(); return; }
   if ("authmode" in d) { authMode = authMode == "register" ? "login" : "register"; authErr = ""; return refreshSheet(); }
   if ("acc" in d) return open(dAccount);
   if ("logout" in d) { srv("logout").catch(() => {}); setAcc(null); S = JSON.parse(JSON.stringify(EMPTY)); save(); close(); toast("Abgemeldet"); return; }
