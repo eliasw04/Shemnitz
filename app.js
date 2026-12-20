@@ -180,7 +180,7 @@ const meta = id => S.meta[id] || SEEN[id];
 /* ---------- Bausteine ---------- */
 const I = {
  home:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
- search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
+ clap:'<path d="M4 10h16v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 10l-.6-3.2a1 1 0 0 1 .8-1.2l13.6-2.5a1 1 0 0 1 1.2.8L19.6 7z"/><path d="M8.5 5l2.2 3.2M13.4 4.1l2.2 3.2"/>', search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
  list:'<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
  chat:'<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
  check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>', plus:'<path d="M12 5v14M5 12h14"/>',
@@ -372,7 +372,7 @@ function dFilm(id) {
 }
 function chatBody(c) {
   return `${groupWatched(c)}
-  <div class="chat">${c.msgs.length ? "" : `<p class="empty">Schick den ersten Filmvorschlag: Öffne einen Film und tippe auf „An Freunde schicken“.</p>`}${c.msgs.map((x, i) => {
+  <div class="chat">${c.msgs.length ? "" : `<p class="empty">Schick den ersten Filmvorschlag: Tippe unten links auf die Filmklappe und such einen Titel aus.</p>`}${c.msgs.map((x, i) => {
     const me = x.f == ACC.name;
     if (!x.film) return `<div class="msg${me ? " me" : ""}">${me ? "" : `<div class="who">${esc(x.f)}</div>`}<div class="bub">${esc(x.x)}</div></div>`;
     const m = meta(x.film) || x.m || {id:x.film, k:kindOf(x.film), t:"…", y:"", g:[], p:""}, v = x.v || {}, my = v[ACC.name] || 0;
@@ -386,7 +386,28 @@ function dChat() {
   if (!c) return `<div class="db"><p class="empty">Lädt …</p></div>`;
   return `<div class="chathead"><button data-close aria-label="Zurück" style="width:40px;height:40px;display:grid;place-items:center">${ic("back")}</button>${chatAv(c)}<div class="m" style="flex:1"><b>${esc(chatName(c))}</b><div class="note">${c.dm ? "Einzelchat" : c.members.map(m => m == ACC.name ? "Du" : esc(m)).join(", ")}</div></div>${c.dm ? `<button class="chip" data-prof="${esc(chatName(c))}">Profil</button>` : !c.owner || c.owner == ACC.name ? `<button class="chip" data-editgrp>Bearbeiten</button>` : ""}</div>
   <div id="chatbody">${chatBody(c)}</div>
-  <form class="compose" id="cf"><input id="cm" placeholder="Nachricht schreiben …" autocomplete="off"><button class="btn" aria-label="Senden">${ic("send",18)}</button></form>`;
+  <div class="chfoot"><div id="chfind" class="chfind" hidden><div class="search">${ic("search",18)}<input id="chq" type="text" placeholder="Film oder Serie suchen und schicken" autocomplete="off" enterkeyhint="search"><button type="button" data-chfind aria-label="Schließen">${ic("x",18)}</button></div><div id="chres" class="list"></div></div>
+  <form class="compose" id="cf"><button type="button" class="cfind" data-chfind aria-label="Film suchen und schicken">${ic("clap",22)}</button><input id="cm" placeholder="Nachricht schreiben …" autocomplete="off"><button class="btn" aria-label="Senden">${ic("send",18)}</button></form></div>`;
+}
+/* ---------- Im Chat direkt einen Film suchen und schicken ---------- */
+let CHF = [], chT;
+function chResHtml() {
+  const q = $("chq")?.value.trim();
+  if (!q) return `<p class="note" style="margin:6px 2px">Tippe einen Titel ein, dann auf den Treffer, um ihn in den Chat zu schicken.</p>`;
+  if (!CHF.length) return `<p class="note" style="margin:6px 2px">Sucht …</p>`;
+  return CHF.slice(0, 8).map(m => `<button class="li card" data-chsend="${esc(m.id)}"><div style="width:40px;flex:none">${poster(m)}</div><div class="m"><b>${esc(m.t)}</b><span>${esc([m.y, kindName(m)].filter(Boolean).join(" · "))}</span></div>${ic("send",18)}</button>`).join("");
+}
+function chSearch() {
+  const q = $("chq").value.trim(); clearTimeout(chT);
+  if (!q) { CHF = []; $("chres").innerHTML = chResHtml(); return; }
+  chT = setTimeout(async () => {
+    try {
+      let r = list(await api("search/multi", {query:q, include_adult:"false"})).filter(m => m.p);
+      if ($("chq")?.value.trim() != q) return;
+      CHF = r; if (!r.length) { CHF = await fuzzyHits(q).catch(() => []); if (!CHF.length) { $("chres").innerHTML = `<p class="note" style="margin:6px 2px">Nichts gefunden.</p>`; return; } }
+      CHF.forEach(DETmeta); $("chres").innerHTML = chResHtml();
+    } catch (e) {}
+  }, 250);
 }
 async function openChat(id) {
   CHAT = CHATL?.find(c => c.id == id && c.msgs) || null;
@@ -885,6 +906,14 @@ document.addEventListener("click", e => {
   if ("year" in d) return open(dYear);
   if ("import" in d) return open(dImport);
   if ("home" in d) return open(dHome);
+  if ("chfind" in d) { const f = $("chfind"); f.hidden = !f.hidden; if (!f.hidden) { $("chres").innerHTML = chResHtml(); $("chq").focus(); } else { $("chq").value = ""; CHF = []; } return; }
+  if (d.chsend && CHAT) {
+    const m = CHF.find(x => x.id == d.chsend) || meta(d.chsend); if (!m) return;
+    keep(m.id); CHAT.msgs.push({f:ACC.name, film:m.id, m, v:{}, t:Date.now()}); $("chfind").hidden = true; $("chq").value = ""; CHF = [];
+    refreshSheet(); $("pane").scrollTop = 1e6;
+    srv("send", {id:CHAT.id, film:m}).then(r => { CHAT = r.chat; refreshSheet(); }).catch(e => toast(e.message));
+    return;
+  }
   if (d.accept) { srv("acceptFriend", {name:d.accept}).then(() => { toast("Ihr seid jetzt befreundet"); loadSocial(); }).catch(e => toast(e.message)); return; }
   if (d.decline) { srv("declineFriend", {name:d.decline}).then(loadSocial); return; }
   if (d.cancelreq) { srv("cancelRequest", {name:d.cancelreq}).then(() => { toast("Anfrage zurückgezogen"); loadSocial(); }); return; }
@@ -928,6 +957,7 @@ document.addEventListener("click", e => {
   if (d.dellist) { if (b.dataset.sure) { S.lists = S.lists.filter(l => l.id != d.dellist); close(); upd(); } else { b.dataset.sure = 1; b.textContent = "Wirklich löschen?"; } }
 });
 document.addEventListener("input", e => {
+  if (e.target.id == "chq") return chSearch();
   if (e.target.id == "tnq") return tnSearch(e.target.value);
   if (e.target.id == "impt") { IMP.text = e.target.value; return; }
   if (e.target.id == "q") { q = e.target.value; const ch = $("gfchips"); if (ch) ch.hidden = !!q.trim(); clearTimeout(srT); srT = setTimeout(() => { if ($("res")) { loadSearch(); renderSearch(); } }, 250); }

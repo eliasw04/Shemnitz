@@ -164,3 +164,8 @@ input,textarea,select{font-size:16px}
 .sheet.full .compose{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
 @keyframes slidein{from{transform:translateX(100%)}to{transform:none}}
 @media (min-width:760px){.sheet.full .pa{max-width:720px}.sheet.full .sc{background:rgba(0,0,0,.55)}}
+.cfind{width:44px;height:44px;flex:none;display:grid;place-items:center;border-radius:12px;color:var(--acc);background:var(--card);border:1px solid var(--line)}
+.chfoot{position:sticky;bottom:0;z-index:2;background:var(--bg)}.chfoot .compose{position:static}
+.chfind{padding:10px 16px;border-top:1px solid var(--line);max-height:50vh;overflow-y:auto;display:grid;gap:8px}
+.chfind .search{min-height:44px}.chfind .search button{color:var(--mute);display:grid;place-items:center;width:32px;height:32px}
+.chfind .li{padding:8px 12px}
