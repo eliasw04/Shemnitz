@@ -3,7 +3,7 @@
 Film- und Serien-App: bewerten, abhaken, Listen, Empfehlungen nach Geschmack, Angesagt, Streaming-Anbieter und Chats mit Freunden.
 
 ## Aufbau
-- `index.html`, `style.css`, `app.js` – die App (läuft im Browser, auch als „Zum Home-Bildschirm“-App auf dem iPhone)
+- `shell.html`, `style.css`, `app.js` – die App (`shell.html` ist das Grundgerüst; `api/page.js` liefert es für jede Adresse aus, die Startseite gleich mit den ersten Daten) (läuft im Browser, auch als „Zum Home-Bildschirm“-App auf dem iPhone)
 - `api/tmdb.js` – holt Filmdaten von TMDB, der Schlüssel bleibt auf dem Server
 - `api/ratings.js` – optional: Kritiken von IMDb, Rotten Tomatoes und Metacritic über OMDb
 - `api/page.js` – liefert Unterseiten (`/film/278-die-verurteilten`, `/serie/…`, `/filme`, `/liste/…`) mit eigenem Titel, Beschreibung, Canonical und strukturierten Daten; unbekannte Titel geben echtes 404

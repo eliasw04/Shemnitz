@@ -54,8 +54,12 @@ const EMPTY = {r:{}, w:{}, wl:{}, meta:{}, lists:[{id:"l1", n:"Meine Lieblingsfi
 let S = JSON.parse(JSON.stringify(EMPTY));
 try { const l = localStorage.getItem("kinoabend2"); if (l) S = Object.assign(S, JSON.parse(l)); } catch (e) {}
 let putT;
+// Merker für die Startseite: Wer persönliche Empfehlungen hat (ab 5 Bewertungen), sieht ein eigenes Titelbild. Dann lädt die Seite das allgemeine nicht vor.
+const persFlag = () => { try { Object.keys(S.r || {}).length >= 5 ? localStorage.setItem("shemflix_pers", "1") : localStorage.removeItem("shemflix_pers"); } catch (e) {} };
+persFlag();
 const save = () => {
   try { localStorage.setItem("kinoabend2", JSON.stringify(S)); } catch (e) {}
+  persFlag();
   if (ACC && synced) { clearTimeout(putT); putT = setTimeout(() => srv("putState", {state:S}).catch(() => {}), 800); }
 };
 
@@ -64,6 +68,8 @@ let tab = "start", q = "", gf = "Alle", sheetFn = null, sheetId = null;
 const TABPATH = {start:"/", search:"/suche", lists:"/meine", friends:"/freunde", movies:"/filme", series:"/serien"};
 const PATHTAB = Object.fromEntries(Object.entries(TABPATH).map(([k, v]) => [v, k]));
 let LISTK = null;   // geöffnete „Alle anzeigen“-Liste
+// Reiter, zu dem die aktuelle Ansicht gehört (Filme, Serien und Listen gehören zu Start, eigene Listen zu Meine)
+const baseTab = () => tab == "all" && MINE[LISTK] ? "lists" : tab == "movies" || tab == "series" || tab == "all" ? "start" : tab;
 const curPath = () => tab == "all" ? "/liste/" + LISTK : TABPATH[tab] || "/";
 const H = {hot:null, recs:null, tv:null, err:null};   // Startseite
 let SR = null, srKey = "";                              // Suche
@@ -72,6 +78,8 @@ let rvT = null, TRON = null, REQ = {incoming:[], sent:[]}; // Trailer, der gerad
 
 /* ---------- Daten ---------- */
 const cache = new Map();
+// Startdaten, die der Server schon in die Seite gelegt hat (spart die erste Anfrage). Ältere als 6 Stunden laden wir lieber frisch.
+try { if (Date.now() - (window.__BOOT_T || 0) < 6 * 3600e3) for (const [k, v] of Object.entries(window.__BOOT || {})) cache.set(k, Promise.resolve(v)); } catch (e) {}
 async function api(path, params = {}) {
   const qs = new URLSearchParams({path, ...params}).toString();
   if (!cache.has(qs)) cache.set(qs, (async () => {
@@ -236,6 +244,7 @@ async function loadAll(key, more) {
   A.busy = false; render();
 }
 function pAll() {
+  if (MINE[LISTK]) return pMine();
   const L = LD[LISTK]; if (!L) return head() + `<h1>Diese Liste gibt es nicht</h1><p><a class="btn" href="/" data-tab="start">Zur Startseite</a></p>`;
   const A = ALL[LISTK]; if (!A) loadAll(LISTK);
   return head() + `<div class="phead"><a class="backl" href="/" data-tab="start">${ic("back",18)} Start</a><h1>${esc(L.t)}</h1>${L.sub ? `<p class="note">${esc(L.sub)}</p>` : ""}</div>` +
@@ -295,7 +304,7 @@ const THN = {auto:"Automatisch (wie dein Gerät)", light:"Hell", dark:"Dunkel"};
 const theme = () => { try { return localStorage.getItem("shemflix_theme") || "auto"; } catch (e) { return "auto"; } };
 const thBtn = () => { const t = theme(); return `<button class="thb" data-theme-next aria-label="Darstellung: ${THN[t]}" title="Darstellung: ${THN[t]}">${ic(t == "auto" ? "auto" : t == "light" ? "sun" : "moon", 20)}</button>`; };
 const NAVL = [["start","Start"],["movies","Filme"],["series","Serien"],["search","Suche"],["lists","Meine"],["friends","Freunde"]];
-const navCur = t => t == tab || (t == "start" && tab == "all");
+const navCur = t => t == tab || (tab == "all" && t == baseTab());
 const head = sub => `<header class="top"><a class="logo" href="/" data-tab="start" aria-label="Shemflix, zur Startseite">shemflix<i></i></a><nav class="topnav" aria-label="Bereiche">${NAVL.map(([k, n]) => `<a href="${TABPATH[k]}" data-tab="${k}"${navCur(k) ? ' aria-current="page" class="a"' : ""}>${n}</a>`).join("")}</nav><div class="hact">${sub || ""}${thBtn()}${ACC ? `<button class="accb" data-acc aria-label="Mein Konto (${esc(ACC.name)})">${av(ACC.name, 36)}</button>` : `<button class="chip" data-auth>Anmelden</button>`}</div></header>`;
 const credit = "";
 const foot = () => `<footer class="foot"><nav aria-label="Rechtliches"><a href="/datenschutz">Datenschutz</a><a href="https://www.themoviedb.org" target="_blank" rel="noopener">TMDB</a><a href="https://www.justwatch.com/de" target="_blank" rel="noopener">JustWatch</a></nav><p>Filmdaten und Bilder von TMDB. Diese App nutzt die TMDB-API, ist aber nicht von TMDB unterstützt oder zertifiziert. Streaming-Angebote stammen von JustWatch (über TMDB), gelten für das gewählte Land und können sich ändern. Jahresangaben sind immer das ursprüngliche Erscheinungsjahr.</p></footer>`;
@@ -340,7 +349,7 @@ function pStart() {
   return head(seen ? `<span class="pill">${ic("eye",16)} ${seen} gesehen</span>` : "") +
    `<h1 class="sr">Shemflix: Filme und Serien gemeinsam entdecken</h1>` +
    `<a class="search sbtn" href="/suche" data-tab="search">${ic("search",20)}<span>Film, Serie oder Person suchen</span></a>` +
-   (hero ? `<section class="hero" aria-labelledby="hero-t"><div class="bg">${hero.b ? `<img src="${IMG}w1280${esc(hero.b)}" srcset="${IMG}w780${esc(hero.b)} 780w, ${IMG}w1280${esc(hero.b)} 1280w" sizes="(min-width:1100px) 1068px, 100vw" alt="" fetchpriority="high" decoding="async">` : art(hero)}</div><div class="in"><p class="tag">${pers ? "Für dich" : "Gerade angesagt"} · ${esc([hero.y, kindName(hero)].filter(Boolean).join(" · "))}${hero.v ? " · " + scoreTxt(hero.v) : ""}</p><h2 id="hero-t">${esc(hero.t)}</h2><p>${esc((hero.s || "").slice(0, 200).replace(/\s\S*$/, ""))}${(hero.s || "").length > 200 ? " …" : ""}</p><div class="btns"><a class="btn" href="${hrefOf(hero)}" data-open="${hero.id}" data-where>${ic("tv",18)} Wo ansehen?</a><button class="btn g" data-wl="${hero.id}" aria-pressed="${!!S.wl[hero.id]}">${ic("book",18)} ${S.wl[hero.id] ? "Gemerkt" : "Merken"}</button></div></div></section>`
+   (hero ? `<section class="hero" aria-labelledby="hero-t"><div class="bg${COLD && sheetFn ? " skelh" : ""}">${COLD && sheetFn ? "" : hero.b ? `<img src="${IMG}w1280${esc(hero.b)}" srcset="${IMG}w780${esc(hero.b)} 780w, ${IMG}w1280${esc(hero.b)} 1280w" sizes="(min-width:1100px) 1068px, 100vw" alt="" fetchpriority="high" decoding="async">` : art(hero)}</div><div class="in"><p class="tag">${pers ? "Für dich" : "Gerade angesagt"} · ${esc([hero.y, kindName(hero)].filter(Boolean).join(" · "))}${hero.v ? " · " + scoreTxt(hero.v) : ""}</p><h2 id="hero-t">${esc(hero.t)}</h2><p>${esc((hero.s || "").slice(0, 200).replace(/\s\S*$/, ""))}${(hero.s || "").length > 200 ? " …" : ""}</p><div class="btns"><a class="btn" href="${hrefOf(hero)}" data-open="${hero.id}" data-where>${ic("tv",18)} Wo ansehen?</a><button class="btn g" data-wl="${hero.id}" aria-pressed="${!!S.wl[hero.id]}">${ic("book",18)} ${S.wl[hero.id] ? "Gemerkt" : "Merken"}</button></div></div></section>`
      : ROWS.angesagt?.err ? "" : `<div class="hero skelh" aria-hidden="true"></div>`) +
    `<section class="cta" aria-labelledby="cta-t"><div><h2 id="cta-t">Finde in 30 Sekunden deinen nächsten Film</h2><p>Wähle Stimmung, verfügbare Zeit und Genre und erhalte drei passende Vorschläge.</p></div><button class="btn big" data-tonight>${ic("dice",20)} Empfehlungen starten</button></section>` +
    (pers ? (H.err ? errBox(H.err, "data-retry") : rowSec("fuer-dich", {items:recs?.map(r => Object.assign({}, r.m, {why:r.why})), skip, sub:`Aus deinen ${nR} Bewertungen${S.subs?.length && S.onlySubs ? ", deine Abos zuerst" : ""}`}))
@@ -405,15 +414,29 @@ function pSearch() {
    `<div class="chips" id="gfchips"${q.trim() ? " hidden" : ""}>${CH.map(c => c[0] == "Filme" ? `<a class="chip" href="/filme" data-tab="movies">Filme</a>` : c[0] == "Serien" ? `<a class="chip" href="/serien" data-tab="series">Serien</a>` : `<button class="chip${c[0] == gf ? " a" : ""}" data-gf="${esc(c[0])}" aria-pressed="${c[0] == gf}">${esc(c[0])}</button>`).join("")}</div>` +
    `<div id="res" aria-live="polite">${resHtml()}</div>`;
 }
+// Eigene Listen als ganze Seite („Alle anzeigen“ unter Meine)
+const MINE = {
+  gesehen: {t:"Gesehen", ids:() => Object.keys(S.w).filter(i => S.meta[i]).sort((a, b) => S.w[b] - S.w[a]), empty:"Du hast noch nichts als gesehen markiert."},
+  merkliste: {t:"Merkliste", ids:() => Object.keys(S.wl).filter(i => S.meta[i]), empty:"Deine Merkliste ist leer."},
+};
+let MINEN = 60;   // so viele Titel zeigt die Seite, „Mehr anzeigen“ legt nach
+function pMine() {
+  const L = MINE[LISTK], ids = L.ids(), n = Math.min(ids.length, MINEN);
+  return head() + `<div class="phead"><a class="backl" href="/meine" data-tab="lists">${ic("back",18)} Meine</a><h1>${L.t}</h1><p class="note">${ids.length} Titel</p></div>` +
+   (!ids.length ? `<p class="empty">${L.empty}</p>` : `<div class="grid">${ids.slice(0, n).map(i => tile(S.meta[i], S.r[i] ? stars(S.r[i]) : "")).join("")}</div>` +
+     (n < ids.length ? `<p style="text-align:center;margin-top:18px"><button class="btn g" data-minemore>Mehr anzeigen</button></p>` : ""));
+}
 function pLists() {
-  const seen = Object.keys(S.w).filter(i => S.meta[i]).sort((a, b) => S.w[b] - S.w[a]), wl = Object.keys(S.wl).filter(i => S.meta[i]);
-  const strip = (ids, emp) => ids.length ? `<div class="row">${ids.map(i => tile(S.meta[i], S.r[i] ? stars(S.r[i]) : "")).join("")}</div>` : `<p class="empty">${emp}</p>`;
+  const seen = MINE.gesehen.ids(), wl = MINE.merkliste.ids();
+  // Reihen zeigen höchstens 20 Titel (sonst wird die Seite bei vielen Titeln schwer und hakt), alle stehen unter „Alle anzeigen“.
+  const strip = (ids, emp) => ids.length ? `<div class="row">${ids.slice(0, 20).map(i => tile(S.meta[i], S.r[i] ? stars(S.r[i]) : "")).join("")}</div>` : `<p class="empty">${emp}</p>`;
+  const sec = (key, n) => `<div class="sec"><div><h2>${MINE[key].t}</h2><p>${n} Titel</p></div>${n > 3 ? `<a class="more" href="/liste/${key}" data-all="${key}">Alle anzeigen<span class="sr"> (${MINE[key].t})</span></a>` : ""}</div>`;
   const yr = new Date().getFullYear(), watching = Object.entries(S.ep || {}).filter(([id, e]) => S.meta[id] && !e.done);
   return head(`<button class="btn" data-newlist>${ic("plus",18)} Liste</button>`) + `<h1 class="sr">Meine Filme und Serien</h1>` +
    `<div class="btns" style="margin-top:4px"><button class="card tonight" data-year style="flex:1"><span>${ic("chart",26)}</span><span><b>Dein Jahr ${yr}</b><span class="note">Stunden, Genres, Highlights</span></span></button><button class="card tonight" data-subs style="flex:1"><span>${ic("tv",26)}</span><span><b>Meine Abos</b><span class="note">${S.subs?.length ? S.subs.length + " ausgewählt" : "Noch keine gewählt"}</span></span></button></div>` +
    (STANDALONE ? "" : `<button class="card tonight" data-home><span>${ic("phone",26)}</span><span><b>Als App speichern</b><span class="note">Shemflix auf den Home-Bildschirm legen</span></span></button>`) + (watching.length ? `<div class="sec"><h2>Serien, die du schaust</h2></div><div class="row">${watching.map(([id, e]) => tile(S.meta[id], e.e == 0 ? `Weiter mit Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`)).join("")}</div>` : "") +
-   `<div class="sec"><h2>Gesehen</h2><p>${seen.length} Titel</p></div>` + (seen.length ? strip(seen) : `<div class="card emptyc"><p style="margin:0">Du hast noch nichts als gesehen markiert. Bewerte ein paar Filme, die du kennst, dann werden deine Empfehlungen persönlich.</p><a class="btn" href="/liste/top-filme" data-all="top-filme">Erste Titel bewerten</a></div>`) +
-   `<div class="sec"><h2>Merkliste</h2><p>${wl.length} Titel</p></div>` + strip(wl, "Hier landet alles, was du noch schauen willst. Tippe bei einem Titel auf „Merken“. Das geht auch ohne Konto.") +
+   sec("gesehen", seen.length) + (seen.length ? strip(seen) : `<div class="card emptyc"><p style="margin:0">Du hast noch nichts als gesehen markiert. Bewerte ein paar Filme, die du kennst, dann werden deine Empfehlungen persönlich.</p><a class="btn" href="/liste/top-filme" data-all="top-filme">Erste Titel bewerten</a></div>`) +
+   sec("merkliste", wl.length) + strip(wl, "Hier landet alles, was du noch schauen willst. Tippe bei einem Titel auf „Merken“. Das geht auch ohne Konto.") +
    `<div class="sec"><h2>Meine Listen</h2></div><div class="list">${S.lists.map(l => `<button class="card li" data-list="${l.id}"><div style="display:flex">${l.items.slice(0, 3).map(i => S.meta[i]).filter(Boolean).map((m, k) => `<div style="width:44px;margin-left:${k ? -18 : 0}px">${poster(m)}</div>`).join("") || `<div class="av" style="background:var(--card2);color:var(--mute)">${ic("list",20)}</div>`}</div><div class="m"><b>${esc(l.n)}</b><span>${l.items.length} Titel · ${l.pub ? "öffentlich" : "privat"}</span></div>${ic(l.pub ? "globe" : "lock", 18)}</button>`).join("")}</div>` +
    `<div style="margin-top:22px"></div>` + `<button class="card tonight" data-import><span>${ic("upload",26)}</span><span><b>Filme importieren</b><span class="note">Aus deinen Notizen oder anderen Film-Apps wie Letterboxd oder IMDb</span></span></button>`;
 }
@@ -1067,21 +1090,38 @@ function setMeta(t, desc) {
   document.querySelector('link[rel=canonical]')?.setAttribute("href", "https://shemflix.vercel.app" + location.pathname);
 }
 // Neu zeichnen, aber schon geladene Bilder wiederverwenden. Sonst würden Profilbilder und Poster bei jedem Wechsel kurz neu laden (Flackern).
+let DONOR = null;   // Nachbarseite beim Wischen: Ihre fertig geladenen Bilder übernimmt die Seite, damit beim Umschalten nichts flackert
+let AFTER = null;   // läuft nach jedem Zeichnen der Seite (hält die Nachbarseite beim Wischen aktuell)
 function paint(el, html) {
   const old = new Map();
-  for (const i of el.querySelectorAll("img")) if (i.complete && i.naturalWidth) { const k = i.outerHTML; (old.get(k) || old.set(k, []).get(k)).push(i); }
+  for (const i of [...el.querySelectorAll("img"), ...(DONOR && el.id == "app" ? DONOR.querySelectorAll("img") : [])]) if (i.complete && i.naturalWidth) { const k = i.outerHTML; (old.get(k) || old.set(k, []).get(k)).push(i); }
   el.innerHTML = html;
   if (old.size) for (const i of el.querySelectorAll("img")) { const o = old.get(i.outerHTML)?.pop(); if (o) i.replaceWith(o); }
 }
+// Zeichnet die Seite. Zwei Fälle laufen gebündelt einen Moment später:
+// - beim Start, damit die mitgelieferten Startdaten schon in der ersten Darstellung stecken (statt dreimal hintereinander zu zeichnen),
+// - solange ein Fenster offen ist: Dann zählt das Fenster, die Seite dahinter folgt gleich danach (Tippen reagiert schneller).
+let renderT = null, STARTING = true;
 function render() {
+  if (STARTING || sheetFn) { if (renderT == null) renderT = setTimeout(renderPage, STARTING ? 0 : 60); return; }
+  renderPage();
+}
+let PAGEKEY = "";
+function renderPage() {
+  clearTimeout(renderT); renderT = null; STARTING = false;
   const y = scrollY, f = document.activeElement?.id == "q", keep = tab == "search" ? $("q") : null;
+  // Wird dieselbe Seite neu gezeichnet (z. B. weil Daten nachkommen), bleiben zur Seite gescrollte Reihen, wo sie waren.
+  const key = tab + "|" + (tab == "all" ? LISTK : ""), rows = key == PAGEKEY ? [...$("app").querySelectorAll(".row,.chips")].map(r => r.scrollLeft) : null;
+  PAGEKEY = key;
   paint($("app"), PAGES[tab]() + foot());
+  if (rows?.some(Boolean)) { const now = $("app").querySelectorAll(".row,.chips"); if (now.length == rows.length) now.forEach((r, i) => { if (rows[i]) r.scrollLeft = rows[i]; }); }
   if (keep && $("q") && $("q") != keep) { $("q").replaceWith(keep); if (f) keep.focus({preventScroll:true}); }
-  const bt = tab == "movies" || tab == "series" || tab == "all" ? "start" : tab;
+  const bt = baseTab();
   $("tabs").innerHTML = TABS.map(t => `<a href="${TABPATH[t[0]]}" data-tab="${t[0]}"${t[0] == bt ? ' class="a" aria-current="page"' : ""}>${ic(t[2])}<span>${t[1]}</span>${t[0] == "friends" && REQ.incoming?.length ? `<i class="badge" aria-label="${REQ.incoming.length} neue Anfragen">${REQ.incoming.length}</i>` : ""}</a>`).join("");
   if (f && $("q") && document.activeElement != $("q")) { const e = $("q"); e.focus({preventScroll:true}); e.setSelectionRange(e.value.length, e.value.length); }
-  if (!sheetFn) { const T = tab == "all" ? [(LD[LISTK]?.t || "Liste") + " - Shemflix", LD[LISTK]?.sub] : TITLES[tab] || TITLES.start; setMeta(T[0], T[1]); }
+  if (!sheetFn) { const T = tab == "all" ? [((LD[LISTK] || MINE[LISTK])?.t || "Liste") + " - Shemflix", LD[LISTK]?.sub] : TITLES[tab] || TITLES.start; setMeta(T[0], T[1]); }
   scrollTo(0, y);
+  if (AFTER && !DONOR) AFTER();
 }
 const refreshSheet = () => { if (sheetFn == dChat && CHAT && $("chatbody")) { paint($("chatbody"), chatBody(CHAT)); return; } if (sheetFn) { const p = $("pane"), t = p.scrollTop, a = document.activeElement, sel = p.contains(a) ? selOf(a) : null; paint(p, sheetFn()); p.scrollTop = t; const h = p.querySelector("h1,h2")?.textContent.trim(); if (h) p.setAttribute("aria-label", h); if (sel && !p.contains(document.activeElement)) p.querySelector(sel)?.focus({preventScroll:true}); } };
 // Fenster öffnen: eigener Eintrag im Browser-Verlauf (Zurück schließt es), Fokus ins Fenster, Rest der Seite gesperrt.
@@ -1096,12 +1136,15 @@ function open(fn, id, path, fromRoute) {
 }
 function _open(fn, id) { clearTimeout(closeT); $("sheet").classList.remove("closing"); const full = fn == dChat, sh = $("sheet"); if (full != sh.classList.contains("full")) { sh.classList.toggle("full", full); $("pane").style.animation = "none"; $("pane").offsetHeight; $("pane").style.animation = ""; } sheetFn = fn; sheetId = id || null; $("pane").innerHTML = fn(); $("sheet").classList.add("o"); $("pane").scrollTop = 0; document.body.style.overflow = "hidden"; }
 let closeT = null;
+// Seite wurde direkt auf einem Titel geöffnet (/film/…): Bis das Fenster zu ist, lädt die Startseite dahinter ihr großes Titelbild nicht (es wäre verdeckt und bremst nur).
+let COLD = /^\/(film|serie)\/\d+/.test(location.pathname);
 // Schließen per Knopf/Escape/Wischen: über den Verlauf, damit „Zurück“ und Knopf dasselbe tun
 function close() { if (sheetFn && history.state?.sheet) return history.back(); doClose(); if (location.pathname != curPath()) history.replaceState(null, "", curPath()); }
 function doClose() {
   clearInterval(pollT); const was = !!sheetFn; sheetFn = null; sheetId = null; document.body.style.overflow = "";
   $("app").inert = false; document.querySelector("nav.tabs").inert = false;
   if (was && RET) setTimeout(() => { const e = document.querySelector(RET); RET = null; e?.focus({preventScroll:true}); }, 0);
+  COLD = false;
   const sh = $("sheet"); if (!sh.classList.contains("o")) return render();
   sh.classList.add("closing"); clearTimeout(closeT);
   closeT = setTimeout(() => { sh.classList.remove("o", "full", "closing"); }, 170);
@@ -1133,7 +1176,7 @@ function route() {
   const dm = p.match(/^\/(film|serie)\/(\d+)/);
   if (dm) { if (!PAGES[tab]) tab = "start"; render(); return showDetail((dm[1] == "serie" ? "t" : "m") + dm[2], true); }
   const lm = p.match(/^\/liste\/([a-z-]+)$/);
-  if (lm && LD[lm[1]]) { tab = "all"; LISTK = lm[1]; }
+  if (lm && (LD[lm[1]] || MINE[lm[1]])) { tab = "all"; LISTK = lm[1]; }
   else tab = PATHTAB[p] || "start";
   if (sheetFn) doClose(); else render();
 }
@@ -1144,8 +1187,9 @@ document.addEventListener("click", e => {
   if ("close" in d) return close();
   if ("themeNext" in d) { const n = {auto:"light", light:"dark", dark:"auto"}[theme()]; try { n == "auto" ? localStorage.removeItem("shemflix_theme") : localStorage.setItem("shemflix_theme", n); } catch (e) {} window.applyTheme?.(); toast("Darstellung: " + THN[n]); return render(); }
   if (d.tab) return goTab(d.tab);
-  if (d.all) { doClose(); tab = "all"; LISTK = d.all; history.pushState(null, "", curPath()); scrollTo(0, 0); render(); $("app").focus({preventScroll:true}); return; }
+  if (d.all) { doClose(); tab = "all"; LISTK = d.all; MINEN = 60; history.pushState(null, "", curPath()); scrollTo(0, 0); render(); $("app").focus({preventScroll:true}); return; }
   if ("allmore" in d) return loadAll(LISTK, true);
+  if ("minemore" in d) { MINEN += 60; return render(); }
   if (d.rowretry) { delete ROWS[d.rowretry]; return render(); }
   if (d.scroll) { const r = $("row-" + d.row); r?.scrollBy({left:+d.scroll * r.clientWidth * .85, behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); return; }
   if ("undo" in d) { const u = UNDO; UNDO = null; $("toast").classList.remove("o", "act"); u?.(); return; }
@@ -1306,7 +1350,9 @@ if (ACC) syncDown();
 /* ---------- Mitteilungen (Push) ---------- */
 const PUSH_OK = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 let SWREG = null, PUSHON = false;
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").then(r => { SWREG = r; return r.pushManager?.getSubscription(); }).then(sub => { PUSHON = !!sub && Notification.permission == "granted"; if (sub && ACC) srv("pushSub", {sub:sub.toJSON()}).catch(() => {}); }).catch(() => {});
+// Erst anmelden, wenn die Seite fertig geladen ist: Sonst lädt der Service Worker seine Dateien gleichzeitig mit dem ersten Seitenaufbau und bremst ihn.
+const swStart = () => navigator.serviceWorker.register("/sw.js").then(r => { SWREG = r; return r.pushManager?.getSubscription(); }).then(sub => { PUSHON = !!sub && Notification.permission == "granted"; if (sub && ACC) srv("pushSub", {sub:sub.toJSON()}).catch(() => {}); }).catch(() => {});
+if ("serviceWorker" in navigator) { if (document.readyState == "complete") swStart(); else addEventListener("load", swStart, {once:true}); }
 const b64u = s => { const p = "=".repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(b, c => c.charCodeAt(0)); };
 async function pushOn() {
   if (!PUSH_OK) throw new Error(IOS && !STANDALONE ? "Auf dem iPhone gehen Mitteilungen nur, wenn Shemflix auf dem Home-Bildschirm liegt. Leg die App dort ab und versuch es dann nochmal." : "Dein Browser unterstützt keine Mitteilungen.");
@@ -1358,49 +1404,88 @@ navigator.serviceWorker?.addEventListener("message", e => { if (e.data?.open) op
 }
 
 /* ---------- Wischen zwischen den Reitern (Handy) ---------- */
-// Nach links oder rechts wischen wechselt zum nächsten Reiter. Die Seite folgt dabei dem Finger.
-// Ausgenommen: Film-Reihen und Chips (die scrollen selbst seitlich), Eingabefelder und der äußerste Bildschirmrand (Zurück-Geste des Handys).
+// Nach links oder rechts wischen blättert zum nächsten Reiter. Die Nachbarseite liegt dabei schon daneben und folgt dem Finger;
+// beim Loslassen gleitet sie ohne Unterbrechung an ihren Platz. Erst danach wird sie zur „echten“ Seite (ihre geladenen Bilder wandern mit).
+// Film-Reihen und Chips scrollen weiter selbst zur Seite. Geblättert wird dort nur, wenn die Reihe in diese Richtung nicht weiter scrollen kann.
 {
-  const app = $("app"), order = TABS.map(t => t[0]); let s = null;
-  const idx = () => order.indexOf(tab == "movies" || tab == "series" || tab == "all" ? "start" : tab);
-  const calm = matchMedia("(prefers-reduced-motion: reduce)");
-  const reset = () => { app.style.transition = app.style.transform = app.style.opacity = app.style.willChange = ""; };
-  app.addEventListener("touchstart", e => {
+  const app = $("app"), order = TABS.map(t => t[0]), calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const EASE = "cubic-bezier(.22,.82,.24,1)";
+  let s = null, peek = null, anim = null, frame = 0;
+  const idx = () => order.indexOf(baseTab());
+  const vw = () => document.documentElement.clientWidth;
+  const htmlOf = t => { const was = tab; tab = t; try { return PAGES[t]() + foot(); } catch (e) { return ""; } finally { tab = was; } };
+  const put = (el, x, ms) => { el.style.transition = ms ? `transform ${ms}ms ${EASE}` : "none"; el.style.transform = `translate3d(${Math.round(x * 10) / 10}px,0,0)`; };
+  const unpeek = () => { if (peek) { peek.el.remove(); peek = null; } AFTER = null; };
+  const reset = () => { app.style.transition = app.style.transform = ""; unpeek(); };
+  // Nachbarseite neben die aktuelle legen (dir 1 = nächster Reiter rechts, -1 = vorheriger links)
+  function mount(dir) {
+    unpeek();
+    const to = order[idx() + dir]; if (!to) return;
+    const el = document.createElement("div"); el.className = "peek"; el.setAttribute("aria-hidden", "true"); el.inert = true;
+    el.innerHTML = `<div class="peekin">${htmlOf(to)}</div>`;
+    put(el, dir * vw(), 0); app.after(el);
+    peek = {el, to, dir};
+    AFTER = () => { if (peek) paint(peek.el.firstChild, htmlOf(peek.to)); };   // kommen Daten nach, zieht die Nachbarseite mit
+  }
+  const mark = t => document.querySelectorAll("#tabs a").forEach(a => { const on = a.dataset.tab == t; a.classList.toggle("a", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+  // Bewegung abschließen: Nachbarseite wird zur Seite, oder alles zurück
+  function settle(to) {
+    clearTimeout(anim?.t); anim = null;
+    if (to && peek) { DONOR = peek.el; try { goTab(to, true); } finally { DONOR = null; } }
+    reset();
+  }
+  const draw = () => {
+    frame = 0; if (!s?.on) return;
+    const w = vw(), dir = s.dx < 0 ? 1 : -1, has = !!order[idx() + dir];
+    if (has && peek?.dir != dir) mount(dir); else if (!has) unpeek();
+    const x = has ? s.dx : Math.sign(s.dx) * Math.min(72, Math.abs(s.dx) * .22);   // am ersten und letzten Reiter nur leicht nachgeben
+    put(app, x, 0); if (peek) put(peek.el, x + peek.dir * w, 0);
+  };
+  // Am Dokument lauschen, nicht an der Seite: Während eines Übergangs liegt die Seite verschoben, der Finger träfe sie sonst nicht.
+  document.addEventListener("touchstart", e => {
+    if (anim) settle(anim.to);   // läuft noch ein Übergang: sofort fertig machen, dann geht das nächste Wischen direkt los
     s = null;
     if (sheetFn || e.touches.length != 1 || innerWidth >= 900) return;
     const t = e.touches[0];
-    if (t.clientX < 24 || t.clientX > innerWidth - 24 || e.target.closest(".row,.chips,input,textarea,select")) return;
-    s = {x:t.clientX, y:t.clientY, t:Date.now(), on:false, dx:0};
+    if (t.clientX < 24 || t.clientX > innerWidth - 24 || e.target.closest?.("nav.tabs,.sheet,.toast,input,textarea,select")) return;
+    const sc = e.target.closest?.(".row,.chips");
+    s = {x:t.clientX, y:t.clientY, on:false, dx:0, v:0, lx:t.clientX, lt:e.timeStamp, sc, sl:sc ? sc.scrollLeft : 0};
   }, {passive:true});
-  app.addEventListener("touchmove", e => {
+  document.addEventListener("touchmove", e => {
     if (!s) return;
+    if (e.touches.length != 1) { if (s.on) end(true); s = null; return; }
     const t = e.touches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
     if (!s.on) {
-      if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.6) { s.on = true; app.style.transition = "none"; app.style.willChange = "transform"; }
-      else if (Math.abs(dy) > 14) { s = null; return; } else return;
+      // Scrollt der Browser schon selbst (hoch/runter oder eine Reihe), mischen wir uns nicht ein, sonst ruckelt es.
+      if (!e.cancelable) { s = null; return; }
+      // Früh entscheiden (nach ca. 6 px), wohin die Bewegung geht, und sie dann sofort ganz übernehmen:
+      // Wartet man länger, fängt das Handy selbst an zu scrollen und beides kommt sich in die Quere.
+      if (dx * dx + dy * dy < 36) return;
+      if (Math.abs(dx) < Math.abs(dy) * 1.2) { s = null; return; }   // eher senkrecht: die Seite scrollt
+      if (s.sc) { const el = s.sc, max = el.scrollWidth - el.clientWidth; if (Math.abs(el.scrollLeft - s.sl) > 1 || (dx < 0 ? el.scrollLeft < max - 2 : el.scrollLeft > 2)) { s = null; return; } }   // die Reihe kann in diese Richtung noch scrollen
+      s.on = true; s.x = t.clientX - Math.sign(dx); s.lx = t.clientX; s.lt = e.timeStamp;   // ab hier zählen: so springt die Seite beim Start nicht (1 px Vorsprung zeigt die Richtung an)
     }
-    const i = idx(), edge = (dx > 0 && i <= 0) || (dx < 0 && i == order.length - 1);
-    s.dx = edge ? dx * .2 : dx;   // am ersten und letzten Reiter nur leicht nachgeben
-    app.style.transform = `translateX(${s.dx}px)`; app.style.opacity = String(1 - Math.min(.45, Math.abs(s.dx) / innerWidth));
     if (e.cancelable) e.preventDefault();
+    s.dx = t.clientX - s.x;
+    const dt = e.timeStamp - s.lt;
+    if (dt > 12) { s.v = .6 * ((t.clientX - s.lx) / dt) + .4 * s.v; s.lx = t.clientX; s.lt = e.timeStamp; }   // Tempo in px/ms, leicht geglättet
+    if (!frame) frame = requestAnimationFrame(draw);
   }, {passive:false});
-  const end = () => {
+  function end(cancelled) {
     if (!s?.on) { s = null; return; }
-    const dx = s.dx, dir = dx < 0 ? 1 : -1, to = order[idx() + dir];
-    const fast = Math.abs(dx) > 30 && Math.abs(dx) / Math.max(1, Date.now() - s.t) > .5, far = Math.abs(dx) > innerWidth * .28;
+    cancelAnimationFrame(frame); frame = 0; draw();
+    const w = vw(), dx = s.dx, v = cancelled === true ? 0 : s.v, p = peek;
     s = null;
-    if (to && (far || fast)) {
-      if (calm.matches) { reset(); return goTab(to, true); }
-      app.style.transition = "transform .12s ease-in, opacity .12s ease-in"; app.style.transform = `translateX(${-dir * 45}%)`; app.style.opacity = "0";
-      setTimeout(() => {
-        goTab(to, true);
-        app.style.transition = "none"; app.style.transform = `translateX(${dir * 30}%)`; app.offsetWidth;
-        app.style.transition = "transform .22s cubic-bezier(.2,.8,.2,1), opacity .22s ease-out"; app.style.transform = "translateX(0)"; app.style.opacity = "1";
-        setTimeout(reset, 240);
-      }, 120);
-    } else { app.style.transition = "transform .18s ease, opacity .18s ease"; app.style.transform = "translateX(0)"; app.style.opacity = "1"; setTimeout(reset, 200); }
-  };
-  app.addEventListener("touchend", end); app.addEventListener("touchcancel", end);
+    const flick = Math.abs(v) > .32 && Math.sign(v) == Math.sign(dx), back = Math.abs(v) > .32 && Math.sign(v) != Math.sign(dx);
+    const go = cancelled !== true && p && Math.abs(dx) > 12 && !back && (flick || Math.abs(dx) > w * .32);
+    if (calm.matches) return settle(go ? p.to : null);
+    const rest = go ? w - Math.abs(dx) : Math.abs(app.getBoundingClientRect().left);
+    const ms = Math.round(Math.min(340, Math.max(170, rest / Math.max(Math.abs(v), .9) * 1.5)));
+    put(app, go ? -p.dir * w : 0, ms); if (p) put(p.el, go ? 0 : p.dir * w, ms);
+    if (go) mark(p.to);
+    anim = {to:go ? p.to : null, t:setTimeout(() => settle(go ? p.to : null), ms + 40)};
+  }
+  document.addEventListener("touchend", end); document.addEventListener("touchcancel", () => end(true));
 }
 
 /* ---------- Automatisch auf die neueste Version aktualisieren ---------- */

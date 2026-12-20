@@ -4,10 +4,11 @@
     "api/ai.js": { "maxDuration": 120 },
     "api/import.js": { "maxDuration": 300 },
     "api/fix.js": { "maxDuration": 60 },
-    "api/page.js": { "includeFiles": "{index.html,404.html}" }
+    "api/page.js": { "includeFiles": "{shell.html,404.html}" }
   },
   "rewrites": [
     { "source": "/sitemap.xml", "destination": "/api/sitemap" },
+    { "source": "/", "destination": "/api/page?r=start" },
     { "source": "/:kind(film|serie)/:slug", "destination": "/api/page?kind=:kind&slug=:slug" },
     { "source": "/liste/:k", "destination": "/api/page?r=liste&k=:k" },
     { "source": "/:r(suche|meine|freunde|filme|serien)", "destination": "/api/page?r=:r" }

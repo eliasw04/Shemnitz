@@ -5,6 +5,8 @@ export const slug = t => (String(t || "").toLowerCase().replace(/ä/g, "ae").rep
 export const pathOf = (kind, id, title) => `/${kind == "tv" ? "serie" : "film"}/${id}-${slug(title)}`;
 export const escH = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // Seiten, die es als Liste gibt („Alle anzeigen“)
+// Persönliche Listen (nicht für Suchmaschinen)
+export const PRIVATE = new Set(["fuer-dich", "gesehen", "merkliste"]);
 export const LISTS = {
   "angesagt": ["Angesagt", "Filme und Serien, die gerade viele schauen. Nur bereits erschienene Titel."],
   "demnaechst": ["Demnächst", "Beliebte kommende Filme, auf die sich viele freuen."],
@@ -15,4 +17,6 @@ export const LISTS = {
   "beliebte-serien": ["Beliebte Serien", "Serien, die gerade besonders beliebt sind."],
   "laeuft-gerade": ["Serien, die gerade laufen", "Serien mit neuen Folgen in den nächsten Tagen."],
   "fuer-dich": ["Für dich", "Persönliche Empfehlungen aus deinen Bewertungen."],
+  "gesehen": ["Gesehen", "Alle Titel, die du als gesehen markiert hast."],
+  "merkliste": ["Merkliste", "Alles, was du noch schauen willst."],
 };
