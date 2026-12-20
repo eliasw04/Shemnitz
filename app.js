@@ -158,7 +158,7 @@ const I = {
  up:'<path d="M7 10v11H3V10zM7 10l5-8a2.5 2.5 0 0 1 3 3l-1 5h6a2 2 0 0 1 2 2.3l-1.4 7A2 2 0 0 1 18.6 21H7"/>',
  down:'<path d="M17 14V3h4v11zM17 14l-5 8a2.5 2.5 0 0 1-3-3l1-5H4a2 2 0 0 1-2-2.3l1.4-7A2 2 0 0 1 5.4 3H17"/>',
  x:'<path d="M6 6l12 12M18 6L6 18"/>',
- play:'<path d="M7 4l13 8-13 8z"/>', eyeoff:'<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>', dice:'<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/>',
+ info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', play:'<path d="M7 4l13 8-13 8z"/>', upload:'<path d="M12 16V4M6 10l6-6 6 6M4 20h16"/>', eyeoff:'<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>', dice:'<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/>',
  chart:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', tv:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M8 2l4 3 4-3"/>', back:'<path d="M15 5l-7 7 7 7"/>',
  lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
  globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>'};
@@ -224,6 +224,7 @@ function pLists() {
   const yr = new Date().getFullYear(), watching = Object.entries(S.ep || {}).filter(([id, e]) => S.meta[id] && !e.done);
   return head(`<button class="btn" data-newlist>${ic("plus",18)} Liste</button>`) +
    `<div class="btns" style="margin-top:4px"><button class="card tonight" data-year style="flex:1"><span>${ic("chart",26)}</span><span><b>Dein Jahr ${yr}</b><span class="note">Stunden, Genres, Highlights</span></span></button><button class="card tonight" data-subs style="flex:1"><span>${ic("tv",26)}</span><span><b>Meine Abos</b><span class="note">${S.subs?.length ? S.subs.length + " ausgewählt" : "Noch keine gewählt"}</span></span></button></div>` +
+   `<button class="card tonight" data-import><span>${ic("upload",26)}</span><span><b>Filme importieren</b><span class="note">Aus deinen Notizen oder anderen Film-Apps wie Letterboxd oder IMDb</span></span></button>` +
    (watching.length ? `<div class="sec"><h2>Serien, die du schaust</h2></div><div class="row">${watching.map(([id, e]) => tile(S.meta[id], e.e == 0 ? `Weiter mit Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`)).join("")}</div>` : "") +
    `<div class="sec"><h2>Gesehen</h2><p>${seen.length} Titel</p></div>` + strip(seen, "Noch nichts abgehakt. Öffne einen Film und tippe auf „Als gesehen abhaken“.") +
    `<div class="sec"><h2>Merkliste</h2><p>${wl.length} Titel</p></div>` + strip(wl, "Hier landet alles, was du noch schauen willst.") +
@@ -233,8 +234,8 @@ const joinCard = () => `<div class="card" style="display:grid;gap:10px"><b>Mit F
 const lastTxt = l => !l ? "Noch keine Nachrichten" : (l.f == ACC?.name ? "Du" : l.f) + (l.film ? " schlägt " + ((meta(l.film) || l.m)?.t || "einen Titel") + " vor" : ": " + l.x);
 function pFriends() {
   if (!ACC) return head() + `<div class="sec"><h2>Freunde</h2></div>` + joinCard() + credit;
-  return head() + `<div class="sec"><h2>Chats</h2><button class="chip" data-newchat>${ic("plus",14)} Neuer Chat</button></div>` +
-   (CHATL == null ? `<p class="empty">Lädt …</p>` : CHATL.length ? `<div class="list">${CHATL.map(c => `<button class="card li" data-chat="${esc(c.id)}">${av(c.n)}<div class="m"><b>${esc(c.n)}</b><span>${esc(lastTxt(c.last))}</span></div></button>`).join("")}</div>` : `<p class="empty">Noch keine Chats. Füge erst Freunde hinzu und starte dann einen Chat für euren nächsten Filmabend.</p>`) +
+  return head() + `<div class="sec"><h2>Gruppen</h2><button class="chip" data-newchat>${ic("plus",14)} Neue Gruppe</button></div>` +
+   (CHATL == null ? `<p class="empty">Lädt …</p>` : CHATL.length ? `<div class="list">${CHATL.map(c => `<button class="card li" data-chat="${esc(c.id)}">${chatAv(c)}<div class="m"><b>${esc(c.n)}</b><span>${esc(lastTxt(c.last))}</span></div></button>`).join("")}</div>` : `<p class="empty">Noch keine Gruppen. Füge erst Freunde hinzu und erstelle dann eine Gruppe für euren nächsten Filmabend.</p>`) +
    `<div class="sec"><h2>Freunde</h2><p>${FRIENDS?.length || 0}</p></div>
    <form id="af" class="search" style="margin-bottom:12px">${ic("plus",20)}<input id="afn" placeholder="Benutzername hinzufügen" autocomplete="off" autocapitalize="none" autocorrect="off"><button class="chip a">Hinzufügen</button></form>
    <div class="list">${(FRIENDS || []).map(f => { const l = FEED?.find(it => it.f == f); return `<button class="card li" data-prof="${esc(f)}">${av(f)}<div class="m"><b>${esc(f)}</b><span>${l ? "Zuletzt geliebt: " + esc(l.m.t) + " · " + l.r + "★" : "Profil ansehen"}</span></div></button>`; }).join("")}</div>
@@ -286,14 +287,15 @@ function dFilm(id) {
 function dChat() {
   const c = CHAT;
   if (!c) return `<div class="db"><p class="empty">Lädt …</p></div>`;
-  return `<div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)"><button data-close aria-label="Zurück" style="width:40px;height:40px;display:grid;place-items:center">${ic("back")}</button><div class="m" style="flex:1"><b>${esc(c.n)}</b><div class="note">${c.members.map(m => m == ACC.name ? "Du" : esc(m)).join(", ")}</div></div><button class="chip" data-leave="${esc(c.id)}">Verlassen</button></div>
+  return `<div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)"><button data-close aria-label="Zurück" style="width:40px;height:40px;display:grid;place-items:center">${ic("back")}</button>${chatAv(c)}<div class="m" style="flex:1"><b>${esc(c.n)}</b><div class="note">${c.members.map(m => m == ACC.name ? "Du" : esc(m)).join(", ")}</div></div>${!c.owner || c.owner == ACC.name ? `<button class="chip" data-editgrp>Bearbeiten</button>` : ""}</div>
+  ${groupWatched(c)}
   <div class="chat">${c.msgs.length ? "" : `<p class="empty">Schick den ersten Filmvorschlag: Öffne einen Film und tippe auf „An Freunde schicken“.</p>`}${c.msgs.map((x, i) => {
     const me = x.f == ACC.name;
     if (!x.film) return `<div class="msg${me ? " me" : ""}">${me ? "" : `<div class="who">${esc(x.f)}</div>`}<div class="bub">${esc(x.x)}</div></div>`;
     const m = meta(x.film) || x.m || {id:x.film, k:kindOf(x.film), t:"…", y:"", g:[], p:""}, v = x.v || {}, my = v[ACC.name] || 0;
     const yes = Object.entries(v).filter(a => a[1] > 0).map(a => a[0]), no = Object.entries(v).filter(a => a[1] < 0).map(a => a[0]), st = me ? "color:#fff;opacity:.85" : "";
     return `<div class="msg${me ? " me" : ""}">${me ? "" : `<div class="who">${esc(x.f)} schlägt vor</div>`}<div class="bub"><button class="fc" data-open="${esc(m.id)}">${poster(m)}<div><b>${esc(m.t)}</b><div class="note" style="${st}">${esc([m.y, kindName(m)].filter(Boolean).join(" · "))}</div><div class="note" style="${st}">${esc((m.g || []).map(g => GN[g]).filter(Boolean).slice(0, 2).join(", "))}</div></div></button>
-    <div class="vote"><button class="${my == 1 ? "on" : ""}" data-vote="${i}" data-v="1">${ic("up",16)} Dabei ${yes.length}</button><button class="no ${my == -1 ? "on" : ""}" data-vote="${i}" data-v="-1">${ic("down",16)} Lieber nicht ${no.length}</button></div>${yes.length ? `<div class="note" style="margin-top:6px;${st}">Dabei: ${yes.map(n => n == ACC.name ? "du" : esc(n)).join(", ")}</div>` : ""}</div></div>`;
+    <div class="vote"><button class="${my == 1 ? "on" : ""}" data-vote="${i}" data-v="1">${ic("up",16)} Dabei ${yes.length}</button><button class="no ${my == -1 ? "on" : ""}" data-vote="${i}" data-v="-1">${ic("down",16)} Lieber nicht ${no.length}</button></div>${yes.length ? `<div class="note" style="margin-top:6px;${st}">Dabei: ${yes.map(n => n == ACC.name ? "du" : esc(n)).join(", ")}</div>` : ""}${grateHtml(x, i, st)}</div></div>`;
   }).join("")}</div>
   <form class="compose" id="cf"><input id="cm" placeholder="Nachricht schreiben …" autocomplete="off"><button class="btn" aria-label="Senden">${ic("send",18)}</button></form>`;
 }
@@ -304,11 +306,52 @@ async function openChat(id) {
   await load(true);
   clearInterval(pollT); pollT = setInterval(() => sheetFn == dChat ? load(false) : clearInterval(pollT), 5000);
 }
-function dNewChat() {
-  return `<div class="db"><h2>Neuer Chat</h2><input class="field" id="ncn" placeholder="Name, z. B. Filmabend Freitag" autocomplete="off">
-  <div><h3>Wer ist dabei?</h3>${FRIENDS?.length ? `<div class="chips" style="flex-wrap:wrap;padding-top:0">${FRIENDS.map(f => `<button class="chip" data-pick="${esc(f)}">${esc(f)}</button>`).join("")}</div>` : `<p class="note">Füge zuerst Freunde hinzu.</p>`}</div>
-  <div class="btns"><button class="btn" data-mkchat>Chat starten</button><button class="btn g" data-close>Abbrechen</button></div></div>`;
+const chatAv = (c, size = 40) => c.img && /^data:image\//.test(c.img) ? `<img class="av" src="${esc(c.img)}" alt="" style="width:${size}px;height:${size}px;object-fit:cover">` : av(c.n, size);
+let NCIMG = "";
+// Bild auswählen und klein rechnen (256 px, JPEG), damit es schnell lädt
+function pickImage(file) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => { const s = 256, cv = document.createElement("canvas"); cv.width = cv.height = s; const x = cv.getContext("2d"), k = Math.max(s / im.width, s / im.height), w = im.width * k, h = im.height * k; x.drawImage(im, (s - w) / 2, (s - h) / 2, w, h); URL.revokeObjectURL(url); res(cv.toDataURL("image/jpeg", .82)); };
+    im.onerror = () => rej(new Error("Das Bild konnte nicht gelesen werden"));
+    im.src = url;
+  });
 }
+const imgPicker = (cur, name) => `<label class="imgpick">${cur ? `<img src="${esc(cur)}" alt="">` : `<span class="av" style="width:72px;height:72px;background:var(--card2);color:var(--mute)">${ic("plus",24)}</span>`}<span><b>Gruppenbild</b><span class="note">${cur ? "Tippen zum Ändern" : "Tippen, um ein Bild zu wählen"}</span></span><input type="file" id="grpimg" accept="image/*" hidden></label>`;
+function dNewChat() {
+  return `<div class="db"><h2>Neue Gruppe</h2>${imgPicker(NCIMG)}
+  <input class="field" id="ncn" placeholder="Gruppenname, z. B. Filmabend Freitag" autocomplete="off" value="${esc(NCNAME)}">
+  <div><h3>Wer ist dabei?</h3>${FRIENDS?.length ? `<div class="chips" style="flex-wrap:wrap;padding-top:0">${FRIENDS.map(f => `<button class="chip${NCPICK.includes(f) ? " a" : ""}" data-pick="${esc(f)}">${esc(f)}</button>`).join("")}</div>` : `<p class="note">Füge zuerst Freunde hinzu.</p>`}</div>
+  <div class="btns"><button class="btn" data-mkchat>Gruppe erstellen</button><button class="btn g" data-close>Abbrechen</button></div></div>`;
+}
+let NCNAME = "", NCPICK = [];
+function dEditGroup() {
+  const c = CHAT, others = (FRIENDS || []).filter(f => !c.members.includes(f));
+  return `<div class="db"><h2>Gruppe bearbeiten</h2>${imgPicker(NCIMG)}
+  <input class="field" id="egn" value="${esc(NCNAME)}" placeholder="Gruppenname" autocomplete="off">
+  ${others.length ? `<div><h3>Freunde dazuholen</h3><div class="chips" style="flex-wrap:wrap;padding-top:0">${others.map(f => `<button class="chip${NCPICK.includes(f) ? " a" : ""}" data-pick="${esc(f)}">${esc(f)}</button>`).join("")}</div></div>` : ""}
+  <div class="btns"><button class="btn" data-savegrp>Speichern</button><button class="btn g" data-backchat>Abbrechen</button></div>
+  <button class="chip" data-leave="${esc(c.id)}">Gruppe verlassen</button></div>`;
+}
+// Sterne zum Bewerten in der Gruppe
+function grateHtml(x, i, st) {
+  const gr = x.gr || {}, mine = gr[ACC.name] || 0, vals = Object.values(gr), avg = vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length * 10) / 10 : 0;
+  return `<div class="grate"><span class="note" style="${st}">${mine ? "Deine Bewertung:" : "Zusammen geschaut? Bewerte:"}</span><div class="rate sm">${[1,2,3,4,5].map(n => `<button data-grate="${i}" data-n="${n}" class="${mine >= n ? "f" : mine >= n - .5 ? "h" : ""}" aria-label="${n} Sterne">★</button>`).join("")}</div>
+  ${vals.length ? `<div class="note" style="${st}">Gruppe Ø ${String(avg).replace(".", ",")} · ${Object.entries(gr).map(([n, r]) => (n == ACC.name ? "du" : esc(n)) + " " + String(r).replace(".", ",")).join(", ")}</div>` : ""}</div>`;
+}
+function groupWatched(c) {
+  const w = c.msgs.filter(x => x.film && x.gr && Object.keys(x.gr).length);
+  if (!w.length) return "";
+  return `<div style="padding:10px 16px 0"><div class="note" style="margin-bottom:6px">Zusammen geschaut</div><div class="row">${w.map(x => { const m = meta(x.film) || x.m, v = Object.values(x.gr); return m ? tile(m, "Ø " + String(Math.round(v.reduce((a, b) => a + b, 0) / v.length * 10) / 10).replace(".", ",") + " ★") : ""; }).join("")}</div></div>`;
+}
+function groupList(c) {
+  const id = "grp_" + c.id;
+  let l = S.lists.find(l => l.id == id);
+  if (!l) { l = {id, n:"Mit „" + c.n + "“ geschaut", pub:false, items:[]}; S.lists.push(l); }
+  else l.n = "Mit „" + c.n + "“ geschaut";
+  return l;
+}
+
 function dProfile() {
   const p = PROF;
   if (!p) return `<div class="db"><p class="empty">Lädt …</p></div>`;
@@ -342,6 +385,7 @@ function dAuth() {
 const dAccount = () => `<div class="db" style="padding-top:22px"><button class="x" data-close aria-label="Schließen" style="background:var(--card2);color:var(--ink)">${ic("x",20)}</button>
   <div class="li">${av(ACC.name, 56)}<div class="m"><b style="font-size:22px">${esc(ACC.name)}</b><span>${Object.keys(S.w).length} gesehen · ${Object.keys(S.r).length} bewertet · ${FRIENDS?.length || 0} Freunde</span></div></div>
   <button class="btn g" data-prof="${esc(ACC.name)}">So sehen Freunde dein Profil</button>
+  <button class="btn g" data-import>Filme importieren</button>
   <button class="btn g" data-subs>Meine Abos</button>
   <button class="btn g" data-logout>Abmelden</button></div>`;
 function dList(lid) {
@@ -492,6 +536,157 @@ function dTonight() {
   </div>`;
 }
 
+/* ---------- Import ---------- */
+let IMP = {tab:"notes", text:"", busy:"", err:"", items:null, done:0, info:false};
+function csvRows(t, d = ",") {
+  const rows = []; let row = [], f = "", q = false;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (q) { if (ch == '"' && t[i + 1] == '"') { f += '"'; i++; } else if (ch == '"') q = false; else f += ch; }
+    else if (ch == '"') q = true; else if (ch == d) { row.push(f); f = ""; } else if (ch == "\n" || ch == "\r") { if (ch == "\r" && t[i + 1] == "\n") i++; row.push(f); rows.push(row); row = []; f = ""; } else f += ch;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows;
+}
+const tableFrom = rows => { const h = rows[0] || []; return rows.slice(1).filter(r => r.length > 1).map(r => Object.fromEntries(h.map((k, i) => [k.trim(), r[i] ?? ""]))); };
+async function loadScript(src) { if ([...document.scripts].some(s => s.src == src)) return; await new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("Konnte die ZIP-Datei nicht öffnen")); document.head.appendChild(s); }); }
+// Spalten in fremden Exporten erkennen (Letterboxd, IMDb, Trakt, TV Time, Serializd, eigene Tabellen …)
+const IMPCOLS = {
+  title:["name","title","titel","original title","film","movie","show","serie","series","movie name","show name"],
+  year:["year","jahr","release year","erscheinungsjahr","released"],
+  rating:["rating","your rating","my rating","bewertung","meine bewertung","score","stars","sterne","rating10"],
+  type:["title type","type","typ","media type","kind"],
+  imdb:["const","imdb id","imdb_id","imdbid","tconst"],
+};
+const icol = (row, k) => { const hit = Object.keys(row).find(h => IMPCOLS[k].includes(h.trim().toLowerCase())); return hit ? String(row[hit]).trim() : ""; };
+async function aiRead(text) {
+  if (!ACC) throw new Error("Dieses Format kann ich nur mit Konto lesen (dann hilft die KI). Erstelle oben rechts ein Konto und versuch es nochmal.");
+  const r = await fetch("/api/import", {method:"POST", headers:{"Content-Type":"application/json", Authorization:"Bearer " + ACC.token}, body:JSON.stringify({text:text.slice(0, 30000)})});
+  const j = await r.json().catch(() => ({error:"Keine Verbindung"}));
+  if (!r.ok) throw new Error(j.error || "Fehler");
+  return j.items.map(x => ({...x, lists:x.list ? [x.list] : []}));
+}
+async function readFiles(files) {
+  IMP.busy = "Datei wird gelesen …"; IMP.err = ""; IMP.items = null; refreshSheet();
+  try {
+    const texts = [];
+    for (const f of files) {
+      if (/\.zip$/i.test(f.name)) {
+        await loadScript("https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js");
+        const z = await window.JSZip.loadAsync(f);
+        for (const [path, entry] of Object.entries(z.files)) if (!entry.dir && /\.(csv|json|txt)$/i.test(path)) texts.push([path, await entry.async("string")]);
+      } else texts.push([f.name, await f.text()]);
+    }
+    const by = new Map(), key = (n, y) => n.toLowerCase() + "|" + (y || ""), rest = [];
+    const put = (n, y, patch) => { if (!n) return; y = parseInt(y) || null; const k = key(n, y), o = by.get(k) || {title:n, year:y, type:null, rating:null, lists:[], status:"watched"}; Object.assign(o, patch); by.set(k, o); };
+    for (const [path, t0] of texts) {
+      const t = t0.replace(/^\uFEFF/, ""), name = path.split("/").pop().toLowerCase(), wl = /watchlist|merkliste|to.?watch/.test(name);
+      if (/(^|\/)lists\//i.test(path)) { // Letterboxd-Listen
+        const rows = csvRows(t), at = rows.findIndex(r => r[0] == "Position"), head = tableFrom(rows.slice(1, 3))[0] || {};
+        const ln = (head.Name || name.replace(/\.csv$/, "")).slice(0, 60);
+        if (at >= 0) { for (const r of tableFrom(rows.slice(at))) { const o = by.get(key(r.Name, parseInt(r.Year) || null)); put(r.Name, r.Year, {lists:[...(o?.lists || []), ln]}); } continue; }
+      }
+      if (!/\.csv$/i.test(name)) { if (/\.(json|txt)$/i.test(name) && t.trim()) rest.push(t); continue; }
+      const sep = (t.split("\n")[0].match(/;/g) || []).length > (t.split("\n")[0].match(/,/g) || []).length;
+      const rows = tableFrom(csvRows(t, sep ? ";" : ","));
+      if (!rows.length || !icol(rows[0], "title") && !icol(rows[0], "imdb")) { if (t.trim()) rest.push(t); continue; }
+      const nums = rows.map(r => parseFloat(icol(r, "rating").replace(",", "."))).filter(n => n > 0), max = Math.max(0, ...nums);
+      const scale = max > 10 ? 20 : max > 5 ? 2 : 1; // 100er-, 10er- oder 5er-Skala
+      for (const r of rows) {
+        const tt = icol(r, "type").toLowerCase(), imdb = (icol(r, "imdb").match(/tt\d+/) || [])[0];
+        const rv = parseFloat(icol(r, "rating").replace(",", ".")), rating = rv > 0 ? Math.min(5, Math.max(0.5, Math.round(rv / scale * 2) / 2)) : null;
+        const n = icol(r, "title"), o = by.get(key(n, parseInt(icol(r, "year")) || null));
+        if (wl && o) continue;
+        put(n, icol(r, "year"), {...(imdb ? {imdb} : {}), ...(/tv|serie|show|episode/.test(tt) ? {type:"tv"} : /movie|film/.test(tt) ? {type:"movie"} : {}), ...(rating ? {rating} : {}), status:wl ? "watchlist" : "watched"});
+      }
+    }
+    let items = [...by.values()];
+    if (!items.length && rest.length) { IMP.busy = "Unbekanntes Format, die KI liest die Datei … (bis zu 1–2 Minuten)"; refreshSheet(); items = await aiRead(rest.join("\n\n")); }
+    if (!items.length) throw new Error("In der Datei wurden keine Filme oder Serien gefunden. Tipp: Bei Letterboxd die ZIP-Datei nehmen, bei IMDb die CSV-Datei.");
+    await resolveImport(items);
+  } catch (e) { IMP.busy = ""; IMP.err = e.message; refreshSheet(); }
+}
+async function readNotes() {
+  const text = ($("impt")?.value || IMP.text).trim(); IMP.text = text;
+  if (!ACC) { IMP.err = "Zum Einlesen der Notizen brauchst du ein Konto."; return refreshSheet(); }
+  if (text.length < 3) { IMP.err = "Füge zuerst deine Notizen ein."; return refreshSheet(); }
+  IMP.busy = "Die KI liest deine Notizen … (bei langen Listen bis zu 1–2 Minuten)"; IMP.err = ""; IMP.items = null; refreshSheet();
+  try {
+    const items = await aiRead(text);
+    if (!items.length) throw new Error("In den Notizen wurden keine Filme oder Serien erkannt.");
+    await resolveImport(items);
+  } catch (e) { IMP.busy = ""; IMP.err = e.message; refreshSheet(); }
+}
+// Titel bei TMDB suchen (mehrere gleichzeitig)
+async function resolveImport(items) {
+  IMP.items = items.map(x => ({...x, m:undefined, on:true})); IMP.done = 0;
+  const one = async x => {
+    if (x.imdb) { try { const f = await api("find/" + x.imdb, {external_source:"imdb_id"}); x.m = list({results:f.movie_results}, "movie")[0] || list({results:f.tv_results}, "tv")[0]; } catch (e) {} }
+    const tries = [];
+    if (!x.m && x.type != "tv") tries.push(["search/movie", x.year ? {query:x.title, primary_release_year:x.year} : {query:x.title}, "movie"]);
+    if (!x.m && x.type != "movie") tries.push(["search/tv", x.year ? {query:x.title, first_air_date_year:x.year} : {query:x.title}, "tv"]);
+    if (!x.m && x.year) tries.push(["search/multi", {query:x.title}, null]);
+    for (const [p, q, k] of tries) { try { const hit = list(await api(p, {...q, include_adult:"false"}), k)[0]; if (hit) { x.m = hit; break; } } catch (e) {} }
+    if (!x.m) { x.m = null; x.on = false; }
+    IMP.done++; if (IMP.done % 5 == 0 || IMP.done == items.length) { IMP.busy = `Titel werden gesucht … ${IMP.done} von ${items.length}`; refreshSheet(); }
+  };
+  const queue = IMP.items.slice(), workers = Array.from({length:6}, async () => { while (queue.length) await one(queue.shift()); });
+  await Promise.all(workers);
+  const seen = new Set(); IMP.items = IMP.items.filter(x => !x.m || (!seen.has(x.m.id) && seen.add(x.m.id)));
+  IMP.busy = ""; refreshSheet();
+}
+function applyImport() {
+  const now = Date.now(); let n = 0;
+  for (const x of IMP.items.filter(x => x.on && x.m)) {
+    const id = x.m.id; remember(x.m); n++;
+    if (x.status == "watchlist" && !S.w[id]) S.wl[id] = S.wl[id] || now;
+    else { S.w[id] = S.w[id] || now; delete S.wl[id]; }
+    if (x.rating) { S.r[id] = x.rating; (S.rt = S.rt || {})[id] = S.rt[id] || now; }
+    for (const ln of x.lists || []) {
+      let l = S.lists.find(l => l.n.toLowerCase() == ln.toLowerCase());
+      if (!l) { l = {id:"l" + now + Math.random().toString(36).slice(2, 6), n:ln, pub:false, items:[]}; S.lists.push(l); }
+      if (!l.items.includes(id)) l.items.push(id);
+    }
+  }
+  H.recsDirty = true; save(); IMP = {tab:IMP.tab, text:"", busy:"", err:"", items:null, done:0, info:false};
+  close(); toast(n + " Titel eingetragen"); tab = "lists"; render();
+}
+function impInfo() {
+  return `<div class="card infobox">
+  <p><b>Was passiert beim Import?</b> Shemflix liest deine Filme und Serien ein, sucht jeden Titel in der Filmdatenbank und zeigt dir eine Vorschau. Erst wenn du auf „Titel eintragen“ tippst, wird etwas gespeichert. Bewertungen landen bei deinen Bewertungen, gesehene Titel bei „Gesehen“, offene bei der Merkliste und benannte Listen werden zu deinen Listen.</p>
+  <p><b>1. Aus Notizen</b><br>Für alles, was du dir selbst aufgeschrieben hast, z. B. in der Notizen-App von iPhone oder iPad. Notiz öffnen, lange tippen → „Alles auswählen“ → „Kopieren“, dann hier einfügen. Die Schreibweise ist egal: „Inception 9/10“, „Dune ★★★★½“, „Barbie – mega“. Überschriften wie „Lieblingsfilme“ werden zu Listen, „Will ich sehen“ kommt auf die Merkliste. Das Lesen übernimmt eine KI, dafür brauchst du ein Konto. Der Text wird nur zum Auslesen verwendet und nicht gespeichert.</p>
+  <p><b>2. Aus Datei (andere Apps und Seiten)</b><br>Wenn du schon eine andere Film-App benutzt hast, kannst du dort deine Daten exportieren und die Datei hier hochladen. Beispiele:</p>
+  <ul>
+   <li><b>Letterboxd:</b> letterboxd.com → Settings → Data → „Export your data“. Die ZIP-Datei direkt hier auswählen.</li>
+   <li><b>IMDb:</b> „Your Ratings“ oder „Watchlist“ öffnen → Export. Du bekommst eine CSV-Datei.</li>
+   <li><b>Trakt, TV Time, Serializd und andere:</b> in den Einstellungen nach „Export“ oder „Daten herunterladen“ suchen.</li>
+   <li><b>Eigene Tabelle:</b> z. B. aus Numbers oder Excel als CSV gespeichert, mit Spalten wie „Titel“, „Jahr“, „Bewertung“.</li>
+  </ul>
+  <p>Bewertungen werden automatisch umgerechnet, egal ob 5 Sterne, 10 Punkte oder 100 Prozent. Kennt Shemflix ein Format nicht, liest die KI die Datei (mit Konto).</p>
+  <p><b>Gut zu wissen:</b> Du kannst mehrmals importieren, doppelte Titel entstehen nicht. Tippe in der Vorschau falsch erkannte Titel an, um sie auszulassen.</p>
+  </div>`;
+}
+function dImport() {
+  const it = IMP.items, ok = it?.filter(x => x.m).length || 0, sel = it?.filter(x => x.on && x.m).length || 0;
+  return `<div class="db" style="padding-top:22px"><button class="x" data-close aria-label="Schließen" style="background:var(--card2);color:var(--ink)">${ic("x",20)}</button>
+  <h2 style="font-size:28px">Filme importieren</h2>
+  ${!it ? `<button class="infob${IMP.info ? " a" : ""}" data-impinfo>${ic("info",18)} So funktioniert der Import</button>
+  ${IMP.info ? impInfo() : ""}
+  <div class="chips" style="padding-top:0">${[["notes","Aus Notizen"],["lb","Aus Datei (andere Apps & Seiten)"]].map(t => `<button class="chip${IMP.tab == t[0] ? " a" : ""}" data-imptab="${t[0]}">${t[1]}</button>`).join("")}</div>
+  ${IMP.tab == "notes" ? `<p class="note" style="margin:0">Öffne deine Notizen-App, markiere alles (lange tippen → „Alles auswählen“), kopiere es und füge es hier ein. Egal wie du es geschrieben hast, z. B. „Inception 9/10“, „Dune ★★★★½“ oder Überschriften wie „Lieblingsfilme“ und „Will ich sehen“. Die KI erkennt Titel, Bewertungen und Listen.</p>
+   <textarea class="field" id="impt" rows="9" placeholder="Hier deine Notizen einfügen …">${esc(IMP.text)}</textarea>
+   <button class="btn" data-readnotes ${IMP.busy ? "disabled" : ""}>${ic("upload",18)} Notizen einlesen</button>` :
+   `<p class="note" style="margin:0">Fast jede Film-Seite oder -App kann deine Daten als Datei herausgeben (meist unter Einstellungen → „Daten exportieren“ oder „Export“). Diese Datei wählst du hier aus, z. B. von Letterboxd, IMDb, Trakt, TV Time oder Serializd. Auch eigene Tabellen (CSV) gehen. Genaueres steht oben unter „So funktioniert der Import“.</p>
+   <label class="btn" style="justify-content:center">${ic("upload",18)} Datei wählen (ZIP, CSV, JSON, TXT)<input type="file" id="lbfile" accept=".zip,.csv,.json,.txt,text/csv,application/json,text/plain,application/zip" multiple hidden></label>`}` : ""}
+  ${IMP.busy ? `<p class="card">${esc(IMP.busy)}</p>` : ""}
+  ${IMP.err ? `<p style="color:var(--acc);margin:0">${esc(IMP.err)}</p>` : ""}
+  ${it && !IMP.busy ? `<p style="margin:0"><b>${ok} von ${it.length} Titeln gefunden.</b> <span class="note">Prüf kurz die Liste. Tippe einen Eintrag an, um ihn abzuwählen.</span></p>
+   <div class="list imp">${it.map((x, i) => x.m ? `<button class="li card${x.on ? "" : " off"}" data-impx="${i}"><div style="width:40px;flex:none">${poster(x.m)}</div><div class="m"><b>${esc(x.m.t)}</b><span>${esc([x.m.y, kindName(x.m)].filter(Boolean).join(" · "))}${x.m.t.toLowerCase() != x.title.toLowerCase() ? ` · aus „${esc(x.title)}“` : ""}</span><span>${x.status == "watchlist" ? "Merkliste" : x.rating ? stars(x.rating) : "Gesehen"}${x.lists?.length ? " · " + esc(x.lists.join(", ")) : ""}</span></div>${x.on ? ic("check",20) : ""}</button>` : `<div class="li card off"><div class="m"><b>${esc(x.title)}</b><span>Nicht gefunden</span></div></div>`).join("")}</div>
+   <div class="btns" style="position:sticky;bottom:0;background:var(--bg);padding:8px 0"><button class="btn" data-impapply ${sel ? "" : "disabled"}>${sel} Titel eintragen</button><button class="btn g" data-impreset>Neu anfangen</button></div>` : ""}
+  ${!ACC && !it ? `<p class="note">Tipp: Mit einem Konto sind deine Daten danach auf jedem Gerät da. <button class="chip" data-auth>Konto erstellen</button></p>` : ""}
+  </div>`;
+}
+
 /* ---------- Jahresrückblick ---------- */
 function dYear() {
   const yr = new Date().getFullYear(), start = new Date(yr, 0, 1).getTime();
@@ -580,6 +775,13 @@ document.addEventListener("click", e => {
   if ("roll" in d) { if (!TN.moods.length && !TN.genres.length && !TN.likes.length) return toast("Wähle etwas aus oder gib einen Titel ein"); return rollTonight(); }
   if (d.tnshare) { const id = d.tnshare, films = TN.res.slice(); (async () => { try { await srv("send", {id, x:"Was schauen wir heute? Stimmt ab!"}); for (const m of films) await srv("send", {id, film:m}); toast("An die Gruppe geschickt"); openChat(id); } catch (e) { toast(e.message); } })(); return; }
   if ("year" in d) return open(dYear);
+  if ("import" in d) return open(dImport);
+  if (d.imptab) { IMP.tab = d.imptab; IMP.err = ""; return refreshSheet(); }
+  if ("impinfo" in d) { IMP.info = !IMP.info; return refreshSheet(); }
+  if ("readnotes" in d) return readNotes();
+  if (d.impx) { const x = IMP.items[+d.impx]; x.on = !x.on; return refreshSheet(); }
+  if ("impapply" in d) return applyImport();
+  if ("impreset" in d) { IMP.items = null; IMP.err = ""; return refreshSheet(); }
   if (d.ai) return loadAI(d.ai == "fresh");
   if ("auth" in d) { authErr = ""; return open(dAuth); }
   if ("pwshow" in d) { const p = $("ap"), u = $("au"), v = p.value, uv = u.value, f = document.activeElement == p; PWSHOW = !PWSHOW; refreshSheet(); $("ap").value = v; $("au").value = uv; if (f) $("ap").focus(); return; }
@@ -588,9 +790,19 @@ document.addEventListener("click", e => {
   if ("logout" in d) { srv("logout").catch(() => {}); setAcc(null); S = JSON.parse(JSON.stringify(EMPTY)); save(); close(); toast("Abgemeldet"); return; }
   if (d.prof) { PROF = null; open(dProfile); srv("profile", {name:d.prof}).then(r => { PROF = r; r.top.forEach(DETmeta); r.lists.forEach(l => l.items.forEach(DETmeta)); refreshSheet(); }).catch(e => toast(e.message)); return; }
   if (d.unfriend) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich entfernen?"; return; } srv("removeFriend", {name:d.unfriend}).then(() => { close(); loadSocial(); }); return; }
-  if ("newchat" in d) { if (!FRIENDS?.length) return toast("Füge zuerst Freunde hinzu"); open(dNewChat); return; }
-  if (d.pick) { b.classList.toggle("a"); return; }
-  if ("mkchat" in d) { const members = [...document.querySelectorAll("[data-pick].a")].map(x => x.dataset.pick); srv("newChat", {n:$("ncn").value, members}).then(r => { CHATL = [r.chat, ...(CHATL || [])]; openChat(r.chat.id); }).catch(e => toast(e.message)); return; }
+  if ("newchat" in d) { if (!FRIENDS?.length) return toast("Füge zuerst Freunde hinzu"); NCIMG = ""; NCNAME = ""; NCPICK = []; open(dNewChat); return; }
+  if (d.pick) { NCPICK = tog(NCPICK, d.pick); if ($("ncn")) NCNAME = $("ncn").value; if ($("egn")) NCNAME = $("egn").value; return refreshSheet(); }
+  if ("mkchat" in d) { srv("newChat", {n:$("ncn").value, members:NCPICK, img:NCIMG}).then(r => { CHATL = [r.chat, ...(CHATL || [])]; NCIMG = ""; NCNAME = ""; NCPICK = []; openChat(r.chat.id); }).catch(e => toast(e.message)); return; }
+  if ("editgrp" in d) { NCIMG = CHAT.img || ""; NCNAME = CHAT.n; NCPICK = []; clearInterval(pollT); return open(dEditGroup); }
+  if ("backchat" in d) return openChat(CHAT.id);
+  if ("savegrp" in d) { srv("updateChat", {id:CHAT.id, n:$("egn").value, img:NCIMG, add:NCPICK}).then(r => { CHAT = r.chat; const l = S.lists.find(l => l.id == "grp_" + r.chat.id); if (l) { groupList(r.chat); save(); } toast("Gespeichert"); loadSocial(); openChat(r.chat.id); }).catch(e => toast(e.message)); return; }
+  if (d.grate) {
+    const i = +d.grate, x = CHAT.msgs[i], n = +d.n, cur = x.gr?.[ACC.name], r = cur == n ? n - .5 : n, id = x.film, m = meta(id) || x.m;
+    x.gr = {...(x.gr || {}), [ACC.name]:r}; refreshSheet();
+    if (m) { remember({b:"", ...m}); S.r[id] = r; (S.rt = S.rt || {})[id] = Date.now(); if (!S.w[id]) S.w[id] = Date.now(); delete S.wl[id]; const l = groupList(CHAT); if (!l.items.includes(id)) l.items.push(id); H.recsDirty = true; save(); }
+    srv("rateInChat", {id:CHAT.id, i, r}).then(res => { CHAT = res.chat; refreshSheet(); }).catch(e => toast(e.message));
+    return;
+  }
   if (d.leave) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich verlassen?"; return; } srv("leaveChat", {id:d.leave}).then(() => { close(); loadSocial(); }); return; }
   if (d.gf) { gf = d.gf; return render(); }
   if ("newlist" in d) { open(dNewList); setTimeout(() => $("nl")?.focus(), 50); return; }
@@ -601,8 +813,15 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("input", e => {
   if (e.target.id == "tnq") return tnSearch(e.target.value);
+  if (e.target.id == "impt") { IMP.text = e.target.value; return; }
   if (e.target.id == "q") { q = e.target.value; clearTimeout(srT); srT = setTimeout(() => { const had = !!$("res"); if (had) { loadSearch(); renderSearch(); const ch = document.querySelector(".chips"); if (!!q.trim() == !!ch) render(); } }, 300); }
   if (e.target.id == "ln") { const l = S.lists.find(l => l.id == e.target.dataset.l); l.n = e.target.value || "Ohne Namen"; save(); $("app").innerHTML = pLists(); }
+});
+document.addEventListener("change", async e => {
+  if (e.target.id == "grpimg" && e.target.files[0]) {
+    try { NCIMG = await pickImage(e.target.files[0]); if ($("ncn")) NCNAME = $("ncn").value; if ($("egn")) NCNAME = $("egn").value; refreshSheet(); } catch (err) { toast(err.message); }
+  }
+  if (e.target.id == "lbfile" && e.target.files.length) readFiles([...e.target.files]);
 });
 document.addEventListener("submit", e => {
   e.preventDefault();

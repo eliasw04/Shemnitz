@@ -1,6 +1,6 @@
 // Holt Daten von TMDB. Der Schlüssel liegt nur auf dem Server.
 import { tmdbKey, tmdb } from "./_lib.js";
-const OK = /^(trending\/(all|movie|tv)\/(day|week)|search\/multi|discover\/(movie|tv)|(movie|tv)\/\d+(\/(recommendations|similar|watch\/providers|external_ids))?|genre\/(movie|tv)\/list|watch\/providers\/(movie|tv)|(movie|tv)\/(popular|top_rated|now_playing|on_the_air|upcoming))$/;
+const OK = /^(trending\/(all|movie|tv)\/(day|week)|search\/(multi|movie|tv)|find\/tt\d+|discover\/(movie|tv)|(movie|tv)\/\d+(\/(recommendations|similar|watch\/providers|external_ids))?|genre\/(movie|tv)\/list|watch\/providers\/(movie|tv)|(movie|tv)\/(popular|top_rated|now_playing|on_the_air|upcoming))$/;
 
 export default async function handler(req, res) {
   const { path = "", ...query } = req.query;
