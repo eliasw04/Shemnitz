@@ -670,7 +670,17 @@ async function resolveImport(items) {
   };
   const queue = IMP.items.slice(), workers = Array.from({length:6}, async () => { while (queue.length) await one(queue.shift()); });
   await Promise.all(workers);
-  const seen = new Set(); IMP.items = IMP.items.filter(x => !x.m || (!seen.has(x.m.id) && seen.add(x.m.id)));
+  // Doppelte Titel zusammenführen: Bewertung schlägt Merkliste, spätere Bewertung zählt, Listen werden vereint
+  const by = new Map(), out = [];
+  for (const x of IMP.items) {
+    if (!x.m) { out.push(x); continue; }
+    const o = by.get(x.m.id);
+    if (!o) { by.set(x.m.id, x); out.push(x); continue; }
+    if (x.rating) o.rating = x.rating;
+    if (x.status == "watched") o.status = "watched";
+    o.lists = [...new Set([...(o.lists || []), ...(x.lists || [])])];
+  }
+  IMP.items = out;
   IMP.busy = ""; refreshSheet();
 }
 function applyImport() {
