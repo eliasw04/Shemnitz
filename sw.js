@@ -4,7 +4,7 @@
 // - Konto, Chats, KI usw. (/api/app, /api/ai …) werden nie zwischengespeichert.
 const V = "v2", SHELL = "shell-" + V, DATA = "data-" + V, IMGS = "img-" + V;
 const PRE = ["/", "/app.js", "/style.css", "/offline", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/fonts/archivo.woff2", "/fonts/instrument.woff2"];
-self.addEventListener("install", e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(PRE)).catch(() => {})); self.skipWaiting(); });
+self.addEventListener("install", e => { e.waitUntil(caches.open(SHELL).then(c => Promise.all(PRE.map(u => c.add(u).catch(() => {})))).catch(() => {})); self.skipWaiting(); });
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => !k.endsWith(V)).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 
 async function trim(name, max) { const c = await caches.open(name), ks = await c.keys(); for (const k of ks.slice(0, Math.max(0, ks.length - max))) await c.delete(k); }
