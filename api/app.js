@@ -1,35 +1,11 @@
 // Konten, Freunde und Chats. Speicher: Upstash Redis (über Vercel verbunden).
 import crypto from "node:crypto";
-
-const URL_ = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-
-async function redis(...cmds) {
-  const r = await fetch(URL_ + "/pipeline", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
-    body: JSON.stringify(cmds),
-  });
-  if (!r.ok) throw new Error("Speicher nicht erreichbar");
-  const out = await r.json();
-  return out.map(x => { if (x.error) throw new Error(x.error); return x.result; });
-}
-const one = async (...c) => (await redis(c))[0];
-const getJSON = async k => { const v = await one("GET", k); return v ? JSON.parse(v) : null; };
+import { redis, one, getJSON, Fail, who, hasRedis, storageNames } from "./_lib.js";
 
 const hash = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString("hex");
 const NAME = /^[a-z0-9_.]{3,20}$/;
 const DAY = 86400;
 
-class Fail extends Error { constructor(msg, code = 400) { super(msg); this.code = code; } }
-
-async function who(req) {
-  const t = String(req.headers.authorization || "").replace(/^Bearer /, "");
-  if (!/^[a-f0-9]{48}$/.test(t)) throw new Fail("Bitte anmelden", 401);
-  const u = await one("GET", "session:" + t);
-  if (!u) throw new Fail("Bitte neu anmelden", 401);
-  return u;
-}
 async function newSession(u) {
   const t = crypto.randomBytes(24).toString("hex");
   await one("SET", "session:" + t, u, "EX", 180 * DAY);
@@ -165,7 +141,7 @@ const A = {
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method != "POST") return res.status(405).json({ error: "Nur POST" });
-  if (!URL_ || !TOKEN) return res.status(503).json({ error: "Konten sind noch nicht eingerichtet (Speicher fehlt).", setup: true });
+  if (!hasRedis()) return res.status(503).json({ error: "Konten sind noch nicht eingerichtet (Speicher fehlt).", setup: true, gefunden: storageNames() });
   const b = typeof req.body == "string" ? JSON.parse(req.body || "{}") : (req.body || {});
   const fn = A[b.action];
   if (!fn) return res.status(400).json({ error: "Unbekannte Aktion" });
