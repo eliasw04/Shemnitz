@@ -19,7 +19,7 @@ async function srv(action, data = {}) {
   return j;
 }
 function setAcc(a) { ACC = a; synced = false; FRIENDS = CHATL = FEED = null; try { a ? localStorage.setItem("shemflix_auth", JSON.stringify(a)) : localStorage.removeItem("shemflix_auth"); } catch (e) {} }
-const COLS = ["#e76f51","#2a9d8f","#8338ec","#3a86ff","#f4a261","#e63946","#06a77d","#ff006e"];
+const COLS = ["#8a6f55","#6b7254","#a0826d","#5c4636","#9c8463","#7d6b5d","#7f7a5c","#6e5a4a"];
 const col = n => COLS[[...n].reduce((a, c) => a + c.charCodeAt(0), 0) % COLS.length];
 const av = (n, s = 40) => `<div class="av" style="background:${col(n)};width:${s}px;height:${s}px">${esc(n[0].toUpperCase())}</div>`;
 const agoT = t => t ? ago(Math.max(0, Math.floor((Date.now() - t) / 864e5))) : "";
