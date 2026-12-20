@@ -25,7 +25,9 @@ const chatOf = async (id, u) => {
   return c;
 };
 const cleanImg = v => typeof v == "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v) && v.length < 90000 ? v : "";
-const cleanText = (s, n) => String(s || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, n);
+// Kürzen, ohne ein Emoji in der Mitte zu zerschneiden (ein halbes Zeichenpaar wäre kein gültiger Text mehr)
+const cut = (s, n) => { s = s.slice(0, n); return /[\ud800-\udbff]$/.test(s) ? s.slice(0, -1) : s; };
+const cleanText = (s, n) => cut(String(s || "").replace(/[\u0000-\u001f]/g, " ").trim(), n);
 const ID = /^[mt]\d{1,9}$/;
 const cleanMeta = m => m && ID.test(m.id) ? { id: m.id, k: m.k == "tv" ? "tv" : "movie", t: cleanText(m.t, 200), y: cleanText(m.y, 4), g: (m.g || []).slice(0, 8).map(Number).filter(Number.isFinite), p: /^\/[\w.-]{1,80}$/.test(m.p || "") ? m.p : "", v: +m.v || 0 } : null;
 
@@ -260,7 +262,7 @@ const A = {
     if (c.msgs.length > 500) c.msgs = c.msgs.slice(-500);
     c.t = Date.now();
     await one("SET", "chat:" + c.id, JSON.stringify(c));
-    await notify(c.members.filter(m => m != u), { title: c.dm ? u : `${u} in „${c.n}“`, body: meta ? `schlägt „${meta.t}“ vor` : x.slice(0, 140), url: "/?chat=" + c.id, tag: "chat-" + c.id });
+    await notify(c.members.filter(m => m != u), { title: c.dm ? u : `${u} in „${c.n}“`, body: meta ? `schlägt „${meta.t}“ vor` : cut(x, 140), url: "/?chat=" + c.id, tag: "chat-" + c.id });
     return { chat: c };
   },
   async vote(req, b) {

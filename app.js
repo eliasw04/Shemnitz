@@ -307,7 +307,7 @@ const I = {
  book:'<path d="M6 3h12v18l-6-4-6 4z"/>', send:'<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>',
  up:'<path d="M7 10v11H3V10zM7 10l5-8a2.5 2.5 0 0 1 3 3l-1 5h6a2 2 0 0 1 2 2.3l-1.4 7A2 2 0 0 1 18.6 21H7"/>',
  down:'<path d="M17 14V3h4v11zM17 14l-5 8a2.5 2.5 0 0 1-3-3l1-5H4a2 2 0 0 1-2-2.3l1.4-7A2 2 0 0 1 5.4 3H17"/>',
- x:'<path d="M6 6l12 12M18 6L6 18"/>', heart:'<path d="M12 20.3s-7.6-4.5-7.6-10.1a4.4 4.4 0 0 1 7.6-3 4.4 4.4 0 0 1 7.6 3c0 5.6-7.6 10.1-7.6 10.1z"/>', ask:'<path d="M8.5 8.5a3.5 3.5 0 1 1 5.3 3c-1.1.7-1.8 1.4-1.8 2.8M12 18.2h.01"/>',
+ x:'<path d="M6 6l12 12M18 6L6 18"/>', smile:'<circle cx="12" cy="12" r="9"/><path d="M8.4 14.2a4.6 4.6 0 0 0 7.2 0M9 9.8h.01M15 9.8h.01"/>', heart:'<path d="M12 20.3s-7.6-4.5-7.6-10.1a4.4 4.4 0 0 1 7.6-3 4.4 4.4 0 0 1 7.6 3c0 5.6-7.6 10.1-7.6 10.1z"/>', ask:'<path d="M8.5 8.5a3.5 3.5 0 1 1 5.3 3c-1.1.7-1.8 1.4-1.8 2.8M12 18.2h.01"/>',
  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', phone:'<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>', play:'<path d="M7 4l13 8-13 8z"/>', upload:'<path d="M12 16V4M6 10l6-6 6 6M4 20h16"/>', eyeoff:'<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>', dice:'<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/>',
  chart:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', tv:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M8 2l4 3 4-3"/>', back:'<path d="M15 5l-7 7 7 7"/>',
  lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
@@ -539,7 +539,7 @@ const isoDay = t => { const d = new Date(t); return d.getFullYear() + "-" + Stri
 // Kurzreaktion (bis 140 Zeichen), optionale ausführliche Rezension, Spoiler-Hinweis. t = geschrieben, e = später bearbeitet.
 const RVMAX = 140, RVLMAX = 4000;
 const rvOf = id => { const v = S.rv?.[id] || {}, x = v.x || ""; return {...v, x:x.length > RVMAX ? "" : x, l:v.l || (x.length > RVMAX ? x : "")}; };
-let RVL = null;
+let RVL = null, RVOK = null;   // RVOK: Titel, dessen Rezension gerade bestätigt wurde (Haken ist gefüllt)
 function setRv(id, patch) {
   const o = S.rv?.[id], cur = rvOf(id), n = {...cur, ...patch}, now = Date.now();
   if (!n.x && !n.l) { if (S.rv) delete S.rv[id]; }
@@ -600,7 +600,7 @@ function dFilm(id) {
   ${S.w[id] && !soon ? `<div class="seenrow"><label for="wd">Gesehen am</label><input type="date" class="field" id="wd" data-id="${id}" value="${isoDay(S.w[id])}" max="${isoDay(Date.now())}"><button class="chip" data-again="${id}">${ic("refresh",14)} Erneut angesehen</button>${(S.wn?.[id] || 1) > 1 ? `<span class="note" aria-live="polite">${S.wn[id]}× gesehen</span>` : ""}</div>` : ""}
   ${soon ? "" : `<div><h3 id="rate-h">Deine Bewertung</h3><div class="raterow"><div class="rate" role="group" aria-labelledby="rate-h">${[1,2,3,4,5].map(n => `<button data-rate="${id}" data-n="${n}" class="${r >= n ? "f" : r >= n - .5 ? "h" : ""}" aria-label="${n} ${n == 1 ? "Stern" : "Sterne"}" aria-pressed="${r >= n - .5}">★</button>`).join("")}</div><button class="favb${fav ? " on" : ""}" data-fav="${id}" aria-pressed="${fav}">${ic("heart",18)} ${fav ? "Liebling" : "Als Liebling"}</button></div><p class="note" aria-live="polite">${r ? String(r).replace(".", ",") + " von 5 Sternen · nochmal tippen für halbe Sterne" : "Tippe auf einen Stern"}</p>
    ${r || S.w[id] ? `<label class="sr" for="rvx">Kurzreaktion</label><textarea class="field rvx" id="rvx" data-id="${id}" rows="2" maxlength="${RVMAX}" placeholder="Kurzreaktion für deine Freunde (optional)">${esc(rw.x)}</textarea>
-    <div class="rvbar"><button class="chip" data-rvlong="${id}" aria-expanded="${longOpen}">${longOpen ? "Rezension einklappen" : rw.l ? "Ausführliche Rezension bearbeiten" : "Ausführliche Rezension schreiben"}</button><span class="note" id="rvc" aria-hidden="true">${rw.x.length} / ${RVMAX}</span></div>
+    <div class="rvbar"><button class="chip" data-rvlong="${id}" aria-expanded="${longOpen}">${longOpen ? "Rezension einklappen" : rw.l ? "Ausführliche Rezension bearbeiten" : "Ausführliche Rezension schreiben"}</button><span class="rvend"><span class="note" id="rvc" aria-hidden="true">${rw.x.length} / ${RVMAX}</span><button class="rvok${RVOK == id ? " ok" : ""}" id="rvok" data-rvok="${id}" aria-label="Rezension speichern" title="Speichern"${rw.x || rw.l ? "" : " hidden"}><span>${ic("check",16)}</span></button></span></div>
     ${longOpen ? `<label class="sr" for="rvl">Ausführliche Rezension</label><textarea class="field rvx" id="rvl" data-id="${id}" rows="6" maxlength="${RVLMAX}" placeholder="Deine ausführliche Rezension (optional)">${esc(rw.l)}</textarea>` : ""}
     <label class="chkl" id="rvspl"${rw.x || rw.l ? "" : " hidden"}><input type="checkbox" id="rvsp" data-id="${id}"${rw.sp ? " checked" : ""}> Enthält Spoiler <span class="note">(Freunde müssen den Text erst aufklappen)</span></label>${rw.e ? `<p class="note" style="margin:4px 0 0">Zuletzt bearbeitet am ${fmtDate(isoDay(rw.e))}</p>` : ""}` : ""}</div>`}
   ${tr ? `<div class="trailer" id="tr">${TRON == id ? `<iframe src="https://www.youtube-nocookie.com/embed/${tr.key}?autoplay=1&playsinline=1" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen title="Trailer: ${esc(title)}"></iframe>` : `<button class="btn g" data-trailer="${id}">${ic("play",18)} Trailer ansehen${tr.iso_639_1 == "de" ? "" : " (Englisch)"}</button>`}</div>` : ""}
@@ -623,7 +623,7 @@ function chatBody(c) {
   return `${groupWatched(c)}
   <div class="chat">${c.msgs.length ? "" : `<p class="empty">Schick den ersten Filmvorschlag: Tippe unten links auf die Filmklappe und such einen Titel aus.</p>`}${c.msgs.map((x, i) => {
     const me = x.f == ACC.name;
-    if (!x.film) return `<div class="msg${me ? " me" : ""}">${me ? "" : `<div class="who">${esc(x.f)}</div>`}<div class="bub">${esc(x.x)}</div></div>`;
+    if (!x.film) return `<div class="msg${me ? " me" : ""}">${me ? "" : `<div class="who">${esc(x.f)}</div>`}<div class="bub${bigEmo(x.x) ? " big" : ""}">${esc(x.x)}</div></div>`;
     const m = meta(x.film) || x.m || {id:x.film, k:kindOf(x.film), t:"…", y:"", g:[], p:""}, v = x.v || {}, my = v[ACC.name] || 0;
     const yes = Object.entries(v).filter(a => a[1] > 0).map(a => a[0]), no = Object.entries(v).filter(a => a[1] < 0).map(a => a[0]), st = me ? "color:#fff;opacity:.85" : "";
     return `<div class="msg${me ? " me" : ""}">${me ? "" : `<div class="who">${esc(x.f)} schlägt vor</div>`}<div class="bub"><button class="fc" data-open="${esc(m.id)}">${poster(m)}<div><b>${esc(m.t)}</b><div class="note" style="${st}">${esc([m.y, kindName(m)].filter(Boolean).join(" · "))}</div><div class="note" style="${st}">${esc((m.g || []).map(g => GN[g]).filter(Boolean).slice(0, 2).join(", "))}</div></div></button>
@@ -633,11 +633,31 @@ function chatBody(c) {
 function dChat() {
   const c = CHAT;
   if (!c) return `<div class="db"><p class="empty">Lädt …</p></div>`;
-  return `<div class="chathead"><button data-close aria-label="Zurück" style="width:40px;height:40px;display:grid;place-items:center">${ic("back")}</button>${chatAv(c)}<div class="m" style="flex:1"><b>${esc(chatName(c))}</b><div class="note">${c.dm ? "Einzelchat" : c.members.map(m => m == ACC.name ? "Du" : esc(m)).join(", ")}</div></div>${c.dm ? `<button class="chip" data-prof="${esc(chatName(c))}">Profil</button>` : !c.owner || c.owner == ACC.name ? `<button class="chip" data-editgrp>Bearbeiten</button>` : ""}</div>
+  return `<div class="chathead"><button data-close aria-label="Zurück" style="width:44px;height:44px;display:grid;place-items:center;flex:none;margin-left:-6px">${ic("back")}</button>${chatAv(c)}<div class="m" style="flex:1"><b>${esc(chatName(c))}</b><div class="note">${c.dm ? "Einzelchat" : c.members.map(m => m == ACC.name ? "Du" : esc(m)).join(", ")}</div></div>${c.dm ? `<button class="chip" data-prof="${esc(chatName(c))}">Profil</button>` : !c.owner || c.owner == ACC.name ? `<button class="chip" data-editgrp>Bearbeiten</button>` : ""}</div>
   <div id="chatbody">${chatBody(c)}</div>
-  <div class="chfoot"><div id="chfind" class="chfind" hidden><div class="search">${ic("search",18)}<input id="chq" type="text" placeholder="Film oder Serie suchen und schicken" autocomplete="off" enterkeyhint="search"><button type="button" data-chfind aria-label="Schließen">${ic("x",18)}</button></div><div id="chres" class="list"></div></div>
-  <form class="compose" id="cf"><button type="button" class="cfind" data-chfind aria-label="Film suchen und schicken">${ic("clap",22)}</button><input id="cm" placeholder="Nachricht schreiben …" autocomplete="off"><button class="btn" aria-label="Senden">${ic("send",18)}</button></form></div>`;
+  <div class="chfoot"><div id="chfind" class="chfind" hidden><div class="search">${ic("search",18)}<input id="chq" type="text" placeholder="Film oder Serie suchen und schicken" autocomplete="off" enterkeyhint="search"><button type="button" data-chfind aria-label="Schließen">${ic("x",18)}</button></div><div id="chres" class="list"></div></div><div id="chemo" class="chemo" hidden></div>
+  <form class="compose" id="cf"><button type="button" class="cfind" data-chfind aria-label="Film suchen und schicken">${ic("clap",22)}</button><div class="cin"><input id="cm" placeholder="Nachricht schreiben …" autocomplete="off" maxlength="1000"><button type="button" class="cemo" data-chemo aria-label="Emojis" aria-expanded="false" aria-controls="chemo">${ic("smile",22)}</button></div><button class="btn" aria-label="Senden">${ic("send",18)}</button></form></div>`;
 }
+/* ---------- Emojis im Chat: eigene Auswahl, damit es auf jedem Gerät geht (auch ohne Emoji-Taste) ---------- */
+const EMO = [
+  ["Smileys", "😀 😃 😄 😁 😆 😅 🤣 😂 🙂 😉 😊 😇 🥰 😍 🤩 😘 😋 😛 😜 🤪 🤗 🤭 🤫 🤔 😐 😑 😶 🙄 😏 😬 😴 🤤 😮 😲 😳 🥺 😢 😭 😱 😨 😰 😥 😓 😤 😠 😡 🤬 🤯 😎 🤓 🥳 🥱 🤢 🤮 🤧 😷 😈 👻 💀 🤡 💩 🙈 🙉 🙊"],
+  ["Gesten", "👍 👎 👌 ✌️ 🤞 🤟 🤘 🤙 👋 🙌 👏 🤝 🙏 💪 👀 🤷 🤦 🙋 💁 🙅 🙆"],
+  ["Herzen und Feiern", "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 💕 💞 💓 💗 💖 💘 💝 💯 ✨ 🔥 ⭐ 🌟 💫 🎉 🎊 🥂 🍻"],
+  ["Film und Serien", "🎬 🎥 📽️ 🎞️ 🍿 📺 🎭 🎟️ 🎫 🏆 🥇 🎤 🎧 🎵 👽 🤖 🧟 🧛 🧙 🦸 🦹 🕵️ 🤠 👑 💣 🔪 🩸 🚀 🛸 🦖 🐉 ⚔️"],
+  ["Essen und Trinken", "🍕 🍔 🍟 🌭 🌮 🌯 🍣 🍜 🍝 🍦 🍩 🍪 🍫 🍬 🧁 🥤 🍺 🍷 🍸 ☕"],
+  ["Sonstiges", "🛋️ 🏠 🌙 ☀️ 🌧️ ❄️ ⏰ 📅 ✅ ❌ ❓ ❗ 💤 🎮 ⚽ 🐶 🐱 🦊 🐻 🐼"],
+];
+const EMOSET = new Set(EMO.flatMap(c => c[1].split(" ")));
+const emoRecent = () => { try { return JSON.parse(localStorage.getItem("shemflix_emo") || "[]").filter(e => EMOSET.has(e)).slice(0, 14); } catch (e) { return []; } };
+function emoHtml() {
+  const grid = (a, l) => `<div class="emog" role="group" aria-label="${l}">${a.map(e => `<button type="button" data-emo="${e}">${e}</button>`).join("")}</div>`, rec = emoRecent();
+  return (rec.length ? `<div class="note">Zuletzt benutzt</div>${grid(rec, "Zuletzt benutzt")}` : "") + EMO.map(([n, e]) => `<div class="note">${n}</div>${grid(e.split(" "), n)}`).join("");
+}
+const emoShow = on => { const p = $("chemo"); if (!p) return; p.hidden = !on; if (on) { if ($("chfind") && !$("chfind").hidden) { $("chfind").hidden = true; $("chq").value = ""; CHF = []; } p.innerHTML = emoHtml(); p.scrollTop = 0; } document.querySelector(".cemo")?.setAttribute("aria-expanded", !!on); };
+const finePointer = () => matchMedia("(hover:hover) and (pointer:fine)").matches;
+// Nachricht nur aus bis zu drei Emojis: größer und ohne Blase, wie man es von Chats kennt
+const SEG = typeof Intl != "undefined" && Intl.Segmenter ? new Intl.Segmenter() : null;
+const bigEmo = t => { if (!SEG || !t || t.length > 40 || !/^[\p{Extended_Pictographic}\p{Emoji_Component}\u200d\ufe0f\s]+$/u.test(t) || /^[\d\s#*]+$/.test(t)) return false; const n = [...SEG.segment(t.replace(/\s/g, ""))].length; return n > 0 && n <= 3; };
 /* ---------- Im Chat direkt einen Film suchen und schicken ---------- */
 let CHF = [], chT;
 function chResHtml() {
@@ -1451,6 +1471,7 @@ document.addEventListener("click", e => {
   if (d.w) { const id = d.w; keep(id); if (S.w[id]) { const old = S.w[id], on = S.wn?.[id]; delete S.w[id]; if (S.wn) delete S.wn[id]; toast("Nicht mehr als gesehen markiert", () => { S.w[id] = old; if (on) (S.wn = S.wn || {})[id] = on; upd(); }); } else { const wl = S.wl[id]; S.w[id] = Date.now(); delete S.wl[id]; toast("Abgehakt. Wie fandest du ihn?", () => { delete S.w[id]; if (wl) S.wl[id] = wl; upd(); }); } return upd(); }
   if (d.fav) { const id = d.fav; keep(id); const l = favList(true), i = l.items.indexOf(id); if (i > -1) { l.items.splice(i, 1); toast("Kein Liebling mehr", () => { if (!l.items.includes(id)) l.items.splice(i, 0, id); upd(); }); } else { l.items.unshift(id); toast("Zu deinen Lieblingen hinzugefügt"); } return upd(); }
   if (d.again) { const id = d.again, ot = S.w[id], on = S.wn?.[id]; keep(id); (S.wn = S.wn || {})[id] = (on || 1) + 1; S.w[id] = Date.now(); toast("Erneut angesehen", () => { S.w[id] = ot; if (on) S.wn[id] = on; else delete S.wn[id]; upd(); }); return upd(); }
+  if (d.rvok) { clearTimeout(rvT); save(); RVOK = d.rvok; b.classList.add("ok"); if (/^(rvx|rvl)$/.test(document.activeElement?.id || "")) document.activeElement.blur(); return toast("Rezension gespeichert"); }
   if (d.rvlong) { RVL = RVL == d.rvlong ? null : d.rvlong; refreshSheet(); if (RVL) $("rvl")?.focus(); return; }
   if (d.spoil) { SPO[d.spoil] = 1; return refreshSheet(); }
   if (d.wl) { const id = d.wl; keep(id); if (S.wl[id]) { const old = S.wl[id]; delete S.wl[id]; toast("Von der Merkliste entfernt", () => { S.wl[id] = old; upd(); }); } else { S.wl[id] = Date.now(); toast("Auf deiner Merkliste", () => { delete S.wl[id]; upd(); }); } return upd(); }
@@ -1478,7 +1499,15 @@ document.addEventListener("click", e => {
   if ("import" in d) return open(dImport);
   if ("home" in d) return open(dHome);
   if ("push" in d) { (PUSHON ? pushOff() : pushOn()).then(() => { toast(PUSHON ? "Mitteilungen sind an" : "Mitteilungen sind aus"); refreshSheet(); render(); }).catch(e => { toast(e.message); }); return; }
-  if ("chfind" in d) { const f = $("chfind"); f.hidden = !f.hidden; if (!f.hidden) { $("chres").innerHTML = chResHtml(); $("chq").focus(); } else { $("chq").value = ""; CHF = []; } return; }
+  if ("chemo" in d) return emoShow($("chemo").hidden);
+  if (d.emo) {
+    const i = $("cm"); if (!i || i.value.length + d.emo.length > 1000) return;
+    const st = i.selectionStart ?? i.value.length, en = i.selectionEnd ?? st; i.setRangeText(d.emo, st, en, "end");
+    try { localStorage.setItem("shemflix_emo", JSON.stringify([d.emo, ...emoRecent().filter(e => e != d.emo)].slice(0, 14))); } catch (e) {}
+    if (finePointer()) i.focus();   // am Handy bleibt die Tastatur zu, solange man Emojis auswählt
+    return;
+  }
+  if ("chfind" in d) { const f = $("chfind"); f.hidden = !f.hidden; if (!f.hidden) { emoShow(false); $("chres").innerHTML = chResHtml(); $("chq").focus(); } else { $("chq").value = ""; CHF = []; } return; }
   if (d.chsend && CHAT) {
     const m = CHF.find(x => x.id == d.chsend) || meta(d.chsend); if (!m) return;
     keep(m.id); CHAT.msgs.push({f:ACC.name, film:m.id, m, v:{}, t:Date.now()}); $("chfind").hidden = true; $("chq").value = ""; CHF = [];
@@ -1568,11 +1597,14 @@ document.addEventListener("click", e => {
   if (d.pub) { const l = S.lists.find(l => l.id == d.pub); l.pub = !l.pub; toast(l.pub ? "Liste ist jetzt öffentlich" : "Liste ist jetzt privat"); return upd(); }
   if (d.dellist) { if (b.dataset.sure) { S.lists = S.lists.filter(l => l.id != d.dellist); close(); upd(); } else { b.dataset.sure = 1; b.textContent = "Wirklich löschen?"; } }
 });
+// Am Handy: Tippt man ins Nachrichtenfeld, kommt die Tastatur; die Emoji-Auswahl macht dann Platz.
+document.addEventListener("focusin", e => { if (e.target.id == "cm" && !finePointer() && $("chemo") && !$("chemo").hidden) emoShow(false); });
 document.addEventListener("input", e => {
   if (e.target.id == "rvx" || e.target.id == "rvl") {
     const id = e.target.dataset.id; setRv(id, {[e.target.id == "rvx" ? "x" : "l"]:e.target.value.trim()});
     if ($("rvc") && e.target.id == "rvx") $("rvc").textContent = e.target.value.length + " / " + RVMAX;
     if ($("rvspl")) $("rvspl").hidden = !S.rv?.[id];   // Spoiler-Schalter erscheint, sobald Text da ist (ohne die Seite neu zu zeichnen)
+    RVOK = null; if ($("rvok")) { $("rvok").hidden = !S.rv?.[id]; $("rvok").classList.remove("ok"); }
     return;
   }
   if (e.target.id == "chq") return chSearch();

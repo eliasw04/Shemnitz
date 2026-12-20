@@ -397,3 +397,20 @@ nav.tabs div{grid-template-columns:repeat(5,minmax(0,1fr))}
 /* Profil: vier Lieblingsfilme nebeneinander, Verteilung der Bewertungen */
 .fav4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.fav4 .tile{width:auto}.fav4 .tile .t{font-size:12px}
 .months.dist{grid-template-columns:repeat(10,minmax(0,1fr));height:132px}.months.dist b{font-size:11px;font-weight:600;color:var(--mute);min-height:14px;line-height:14px}
+/* Rezension: kleiner Haken zum Bestätigen am Rand */
+.rvend{display:flex;align-items:center;gap:2px;margin-left:auto}
+.rvok{width:44px;height:44px;display:grid;place-items:center;flex:none;margin-right:-6px}
+.rvok[hidden]{display:none}
+.rvok span{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--card2);color:var(--mute);transition:background .2s,color .2s}
+.rvok.ok span{background:var(--acc2);color:var(--onacc2)}
+/* Chat: Emoji-Knopf im Nachrichtenfeld und Auswahl darüber */
+.cin{flex:1;min-width:0;position:relative;display:flex}
+.cin input{width:100%;min-width:0;padding-right:44px;text-overflow:ellipsis}
+.cemo{position:absolute;right:0;top:0;bottom:0;width:44px;display:grid;place-items:center;color:var(--mute);border-radius:12px}
+.cemo[aria-expanded=true]{color:var(--acc)}
+.chemo{border-top:1px solid var(--line);max-height:min(42vh,330px);overflow-y:auto;overscroll-behavior:contain;padding:4px 12px 10px}
+.chemo .note{margin:10px 4px 2px}
+.emog{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr))}
+.emog button{height:44px;font-size:26px;line-height:1;border-radius:10px;font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif}
+.emog button:hover,.emog button:active{background:var(--card2)}
+.bub.big{font-size:38px;line-height:1.15;background:none;border-color:transparent;padding:0 2px}
