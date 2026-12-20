@@ -734,7 +734,7 @@ const dDelete = () => `<div class="db" style="padding-top:22px"><button class="x
   <h2 style="font-size:28px">Konto löschen</h2>
   <p style="margin:0">Damit wird dein Konto <b>${esc(ACC?.name || "")}</b> endgültig gelöscht. Das lässt sich nicht rückgängig machen.</p>
   <div><p style="margin:0 0 4px">Gelöscht werden:</p><ul class="dellist"><li>deine Bewertungen, Kurzkritiken, Listen und die Merkliste</li><li>deine Freunde, Anfragen und Einzelchats</li><li>deine Nachrichten, Stimmen und Bewertungen in Gruppen</li><li>dein Profilbild und deine Mitteilungen</li></ul></div>
-  <p class="note" style="margin:0">Auch die Daten auf diesem Gerät werden entfernt. Dein Benutzername kann danach ein halbes Jahr lang nicht neu vergeben werden.</p>
+  <p class="note" style="margin:0">Auch die Daten auf diesem Gerät werden entfernt. Dein Benutzername wird danach wieder frei.</p>
   <form id="delf" style="display:grid;gap:10px">
    <label for="dp"><b>Zur Bestätigung dein Passwort</b></label>
    <input class="field" id="dp" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required>

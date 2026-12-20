@@ -88,7 +88,6 @@ const A = {
     const name = String(b.name || "").trim().toLowerCase(), pw = String(b.pw || "");
     if (!NAME.test(name)) throw new Fail("Benutzername: 3 bis 20 Zeichen, nur Buchstaben, Zahlen, _ und Punkt.");
     if (pw.length < 8) throw new Fail("Das Passwort braucht mindestens 8 Zeichen.");
-    if (await one("EXISTS", "gone:" + name)) throw new Fail("Diesen Benutzernamen gibt es schon.");
     const salt = crypto.randomBytes(16).toString("hex");
     const ok = await one("SET", "user:" + name, JSON.stringify({ name, salt, hash: hash(pw, salt), created: Date.now() }), "NX");
     if (!ok) throw new Fail("Diesen Benutzernamen gibt es schon.");
@@ -440,9 +439,8 @@ const A = {
     cmds.push(["DEL", "rooms:" + u]);
     const day = new Date().toISOString().slice(0, 10);
     cmds.push(["DEL", "friends:" + u, "req:" + u, "sent:" + u, "chats:" + u, "state:" + u, "push:" + u, "avatar:" + u, "ai:" + u, `ailimit:${u}:${day}`, `implimit:${u}:${day}`],
-      ["SREM", "users", u], ["DEL", "user:" + u],
-      // Der Name bleibt ein halbes Jahr gesperrt, damit sich niemand als das gelöschte Konto ausgeben kann.
-      ["SET", "gone:" + u, "1", "EX", 180 * DAY]);
+      // Der Name wird sofort wieder frei (Elias' Wunsch). Eine frühere Sperre ("gone:") wird mit aufgeräumt.
+      ["SREM", "users", u], ["DEL", "user:" + u, "gone:" + u]);
     await redis(...cmds);
     // Alle Anmeldungen dieses Kontos beenden (auch auf anderen Geräten)
     let cur = "0";
