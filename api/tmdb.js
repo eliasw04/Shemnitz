@@ -4,8 +4,10 @@ const OK = /^(trending\/(all|movie|tv)\/(day|week)|search\/multi|discover\/(movi
 export default async function handler(req, res) {
   const { path = "", ...query } = req.query;
   if (!OK.test(path)) return res.status(400).json({ error: "Pfad nicht erlaubt" });
-  if (!process.env.TMDB_TOKEN) return res.status(500).json({ error: "TMDB_TOKEN fehlt" });
-  const key = process.env.TMDB_TOKEN.trim();
+  // Den Schlüssel unter jedem Namen finden, der mit TMDB anfängt (TMDB_TOKEN, TMDB_KEY, …).
+  const names = Object.keys(process.env).filter(n => /^tmdb/i.test(n.trim()));
+  const key = (process.env.TMDB_TOKEN || names.map(n => process.env[n]).find(v => v && v.trim()) || "").trim();
+  if (!key) return res.status(500).json({ error: "TMDB-Schlüssel fehlt", gefundeneNamen: names, umgebung: process.env.VERCEL_ENV || null });
   // Kurzer API-Schlüssel (32 Zeichen) oder langer Lesezugriffs-Token – beides geht.
   const short = /^[0-9a-f]{32}$/i.test(key);
   const qs = new URLSearchParams({ language: "de-DE", region: "DE", ...query, ...(short ? { api_key: key } : {}) });
