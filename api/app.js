@@ -60,19 +60,6 @@ const A = {
     await one("SET", "state:" + u, s);
     return {};
   },
-  // Nur die Anzahl der Konten, keine Namen
-  async stats(req) {
-    await who(req);
-    let n = await one("SCARD", "users");
-    if (!(await one("EXISTS", "users:scanned"))) {
-      let cur = "0", names = [];
-      do { const [c, keys] = await one("SCAN", cur, "MATCH", "user:*", "COUNT", 500); cur = String(c); names.push(...keys.map(k => k.slice(5))); } while (cur != "0");
-      if (names.length) await one("SADD", "users", ...names);
-      await one("SET", "users:scanned", "1");
-      n = await one("SCARD", "users");
-    }
-    return { users: n };
-  },
   async friends(req) {
     const u = await who(req);
     return { friends: ((await one("SMEMBERS", "friends:" + u)) || []).sort() };
