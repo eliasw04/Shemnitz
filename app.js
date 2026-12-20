@@ -370,11 +370,8 @@ function dFilm(id) {
   <div><h3>An Freunde schicken</h3>${!ACC ? `<p class="note">Mit einem Konto kannst du Filme in eure Chats schicken. <button class="chip" data-auth>Konto erstellen</button></p>` : CHATL?.length ? `<div class="chips" style="padding-top:0;flex-wrap:wrap">${CHATL.map(c => `<button class="chip" data-share="${id}" data-c="${esc(c.id)}">${ic("send",14)} ${esc(chatName(c))}</button>`).join("")}</div>` : `<p class="note">Starte zuerst unter „Freunde“ einen Chat.</p>`}</div>
   </div>`;
 }
-function dChat() {
-  const c = CHAT;
-  if (!c) return `<div class="db"><p class="empty">Lädt …</p></div>`;
-  return `<div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)"><button data-close aria-label="Zurück" style="width:40px;height:40px;display:grid;place-items:center">${ic("back")}</button>${chatAv(c)}<div class="m" style="flex:1"><b>${esc(chatName(c))}</b><div class="note">${c.dm ? "Einzelchat" : c.members.map(m => m == ACC.name ? "Du" : esc(m)).join(", ")}</div></div>${c.dm ? `<button class="chip" data-prof="${esc(chatName(c))}">Profil</button>` : !c.owner || c.owner == ACC.name ? `<button class="chip" data-editgrp>Bearbeiten</button>` : ""}</div>
-  ${groupWatched(c)}
+function chatBody(c) {
+  return `${groupWatched(c)}
   <div class="chat">${c.msgs.length ? "" : `<p class="empty">Schick den ersten Filmvorschlag: Öffne einen Film und tippe auf „An Freunde schicken“.</p>`}${c.msgs.map((x, i) => {
     const me = x.f == ACC.name;
     if (!x.film) return `<div class="msg${me ? " me" : ""}">${me ? "" : `<div class="who">${esc(x.f)}</div>`}<div class="bub">${esc(x.x)}</div></div>`;
@@ -382,13 +379,19 @@ function dChat() {
     const yes = Object.entries(v).filter(a => a[1] > 0).map(a => a[0]), no = Object.entries(v).filter(a => a[1] < 0).map(a => a[0]), st = me ? "color:#fff;opacity:.85" : "";
     return `<div class="msg${me ? " me" : ""}">${me ? "" : `<div class="who">${esc(x.f)} schlägt vor</div>`}<div class="bub"><button class="fc" data-open="${esc(m.id)}">${poster(m)}<div><b>${esc(m.t)}</b><div class="note" style="${st}">${esc([m.y, kindName(m)].filter(Boolean).join(" · "))}</div><div class="note" style="${st}">${esc((m.g || []).map(g => GN[g]).filter(Boolean).slice(0, 2).join(", "))}</div></div></button>
     <div class="vote"><button class="${my == 1 ? "on" : ""}" data-vote="${i}" data-v="1">${ic("up",16)} Dabei ${yes.length}</button><button class="no ${my == -1 ? "on" : ""}" data-vote="${i}" data-v="-1">${ic("down",16)} Lieber nicht ${no.length}</button></div>${yes.length ? `<div class="note" style="margin-top:6px;${st}">Dabei: ${yes.map(n => n == ACC.name ? "du" : esc(n)).join(", ")}</div>` : ""}${grateHtml(x, i, st)}</div></div>`;
-  }).join("")}</div>
+  }).join("")}</div>`;
+}
+function dChat() {
+  const c = CHAT;
+  if (!c) return `<div class="db"><p class="empty">Lädt …</p></div>`;
+  return `<div class="chathead"><button data-close aria-label="Zurück" style="width:40px;height:40px;display:grid;place-items:center">${ic("back")}</button>${chatAv(c)}<div class="m" style="flex:1"><b>${esc(chatName(c))}</b><div class="note">${c.dm ? "Einzelchat" : c.members.map(m => m == ACC.name ? "Du" : esc(m)).join(", ")}</div></div>${c.dm ? `<button class="chip" data-prof="${esc(chatName(c))}">Profil</button>` : !c.owner || c.owner == ACC.name ? `<button class="chip" data-editgrp>Bearbeiten</button>` : ""}</div>
+  <div id="chatbody">${chatBody(c)}</div>
   <form class="compose" id="cf"><input id="cm" placeholder="Nachricht schreiben …" autocomplete="off"><button class="btn" aria-label="Senden">${ic("send",18)}</button></form>`;
 }
 async function openChat(id) {
   CHAT = CHATL?.find(c => c.id == id && c.msgs) || null;
   open(dChat);
-  const load = async first => { try { const {chat} = await srv("chat", {id}); const same = JSON.stringify(CHAT) == JSON.stringify(chat); CHAT = chat; if (sheetFn == dChat && !same) { const p = $("pane"), atEnd = first || p.scrollTop + p.clientHeight > p.scrollHeight - 80; { const f = document.activeElement?.id == "cm", val = $("cm")?.value; refreshSheet(); if ($("cm") && val) $("cm").value = val; if (f) $("cm")?.focus(); } if (atEnd) p.scrollTop = 1e6; } } catch (e) { toast(e.message); } };
+  const load = async first => { try { const {chat} = await srv("chat", {id}); const same = JSON.stringify(CHAT) == JSON.stringify(chat); CHAT = chat; if (sheetFn == dChat && !same) { const p = $("pane"), atEnd = first || p.scrollTop + p.clientHeight > p.scrollHeight - 80; refreshSheet(); if (atEnd) p.scrollTop = 1e6; } } catch (e) { toast(e.message); } };
   await load(true);
   clearInterval(pollT); pollT = setInterval(() => sheetFn == dChat ? load(false) : clearInterval(pollT), 5000);
 }
@@ -843,9 +846,9 @@ function render() {
   if (f && $("q") && document.activeElement != $("q")) { const e = $("q"); e.focus({preventScroll:true}); e.setSelectionRange(e.value.length, e.value.length); }
   scrollTo(0, y);
 }
-const refreshSheet = () => { if (sheetFn) { const t = $("pane").scrollTop; $("pane").innerHTML = sheetFn(); $("pane").scrollTop = t; } };
-function open(fn, id) { sheetFn = fn; sheetId = id || null; $("pane").innerHTML = fn(); $("sheet").classList.add("o"); $("pane").scrollTop = 0; document.body.style.overflow = "hidden"; }
-function close() { clearInterval(pollT); sheetFn = null; sheetId = null; $("sheet").classList.remove("o"); document.body.style.overflow = ""; render(); }
+const refreshSheet = () => { if (sheetFn == dChat && CHAT && $("chatbody")) { $("chatbody").innerHTML = chatBody(CHAT); return; } if (sheetFn) { const t = $("pane").scrollTop; $("pane").innerHTML = sheetFn(); $("pane").scrollTop = t; } };
+function open(fn, id) { const full = fn == dChat, sh = $("sheet"); if (full != sh.classList.contains("full")) { sh.classList.toggle("full", full); $("pane").style.animation = "none"; $("pane").offsetHeight; $("pane").style.animation = ""; } sheetFn = fn; sheetId = id || null; $("pane").innerHTML = fn(); $("sheet").classList.add("o"); $("pane").scrollTop = 0; document.body.style.overflow = "hidden"; }
+function close() { clearInterval(pollT); sheetFn = null; sheetId = null; $("sheet").classList.remove("o", "full"); document.body.style.overflow = ""; render(); }
 const keep = id => { const m = meta(id); if (m) remember(m); };
 const upd = () => { save(); render(); refreshSheet(); };
 
@@ -942,7 +945,7 @@ document.addEventListener("submit", e => {
   e.preventDefault();
   if (e.target.id == "cf") {
     const v = $("cm").value.trim(); if (!v || !CHAT) return; $("cm").value = "";
-    CHAT.msgs.push({f:ACC.name, x:v}); refreshSheet(); $("pane").scrollTop = 1e6; $("cm").focus();
+    CHAT.msgs.push({f:ACC.name, x:v}); refreshSheet(); $("pane").scrollTop = 1e6;
     srv("send", {id:CHAT.id, x:v}).then(r => { CHAT = r.chat; }).catch(e => toast(e.message));
   }
   if (e.target.id == "af") {
