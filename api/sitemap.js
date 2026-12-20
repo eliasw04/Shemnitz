@@ -3,7 +3,7 @@ import { tmdb, tmdbKey } from "./_lib.js";
 import { ORIGIN, pathOf, escH, LISTS, PRIVATE } from "./_seo.js";
 
 export default async function handler(req, res) {
-  const urls = ["/", "/filme", "/serien", "/suche", "/datenschutz", ...Object.keys(LISTS).filter(k => !PRIVATE.has(k)).map(k => "/liste/" + k)].map(u => ({ u }));
+  const urls = ["/", "/filme", "/serien", "/suche", "/abstimmen", "/datenschutz", ...Object.keys(LISTS).filter(k => !PRIVATE.has(k)).map(k => "/liste/" + k)].map(u => ({ u }));
   if (tmdbKey()) {
     const jobs = [];
     for (const [p, kind, pages] of [["movie/popular", "movie", 5], ["movie/top_rated", "movie", 5], ["tv/popular", "tv", 3], ["tv/top_rated", "tv", 3]])

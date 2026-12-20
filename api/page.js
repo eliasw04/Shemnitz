@@ -14,6 +14,7 @@ const ROUTES = {
   serien: ["Serien entdecken - Shemflix", "Beliebte, top bewertete und laufende Serien mit Staffeln, Bewertungen und Streaming-Anbietern.", true],
   meine: ["Meine Filme und Serien - Shemflix", "Deine Merkliste, gesehene Titel und eigenen Listen.", false],
   freunde: ["Freunde - Shemflix", "Mit Freunden Filme vorschlagen, abstimmen und gemeinsam schauen.", false],
+  abstimmen: ["Gemeinsam abstimmen - Shemflix", "Runde erstellen, Link teilen, verdeckt abstimmen: So findet ihr ohne Diskussion den Film für heute Abend.", true],
 };
 
 function notFound(res) {
@@ -153,6 +154,12 @@ export default async function handler(req, res) {
     const L = LISTS[String(k || "")];
     if (!L) return notFound(res);
     return page(res, { title: `${L[0]} - Shemflix`, desc: L[1], url: "/liste/" + k, index: !PRIVATE.has(k), body: `<h1>${escH(L[0])}</h1><p>${escH(L[1])}</p>` });
+  }
+  // Einladungslink zu einer Abstimmungsrunde: Die Seite selbst verrät nichts über die Runde (die Daten lädt die App erst nach der Anmeldung) und bleibt aus Suchmaschinen heraus.
+  if (r == "runde") {
+    if (!/^[a-f0-9]{16}$/.test(String(req.query.id || ""))) return notFound(res);
+    const t = "Du bist eingeladen: Gemeinsam abstimmen", d = "Stimm mit ab, welchen Film ihr heute schaut. Verdeckt mit Ja, Vielleicht oder Nein.";
+    return page(res, { title: t + " - Shemflix", desc: d, url: "/abstimmen", index: false, body: `<h1>${escH(t)}</h1><p>${escH(d)}</p>` });
   }
   const R = ROUTES[String(r || "")];
   if (!R) return notFound(res);

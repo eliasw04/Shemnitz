@@ -3,6 +3,7 @@ Allow: /
 Disallow: /api/
 Disallow: /meine
 Disallow: /freunde
+Disallow: /abstimmen/
 Disallow: /shell
 
 Sitemap: https://shemflix.vercel.app/sitemap.xml

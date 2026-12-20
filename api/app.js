@@ -29,6 +29,59 @@ const cleanText = (s, n) => String(s || "").replace(/[\u0000-\u001f]/g, " ").tri
 const ID = /^[mt]\d{1,9}$/;
 const cleanMeta = m => m && ID.test(m.id) ? { id: m.id, k: m.k == "tv" ? "tv" : "movie", t: cleanText(m.t, 200), y: cleanText(m.y, 4), g: (m.g || []).slice(0, 8).map(Number).filter(Number.isFinite), p: /^\/[\w.-]{1,80}$/.test(m.p || "") ? m.p : "", v: +m.v || 0 } : null;
 
+/* ---------- Gemeinsam entscheiden: Runden für den Filmabend ---------- */
+// Jede Runde liegt in fünf Schlüsseln, damit gleichzeitige Stimmen sich nicht gegenseitig überschreiben:
+// room:<id> (Kern, schreibt nur wer die Runde leitet), :m (Mitglieder), :p (Wünsche je Person), :v (Stimmen „name film“ → 0/1/2), :r (Bewertung des Gewinners).
+const ROOM_TTL = 45 * DAY, ROOM_MAX = 12, ROOM_ID = /^[a-f0-9]{16}$/;
+const RK = id => ["room:" + id, "room:" + id + ":m", "room:" + id + ":p", "room:" + id + ":v", "room:" + id + ":r"];
+const pairs = a => { const o = {}; for (let i = 0; i < (a || []).length; i += 2) o[a[i]] = a[i + 1]; return o; };
+const touch = id => RK(id).map(k => ["EXPIRE", k, ROOM_TTL]);
+async function roomLoad(id) {
+  if (!ROOM_ID.test(String(id))) return null;
+  const [k, km, kp, kv, kr] = RK(id);
+  const [core, mem, p, v, rt] = await redis(["GET", k], ["SMEMBERS", km], ["HGETALL", kp], ["HGETALL", kv], ["HGETALL", kr]);
+  if (!core) return null;
+  const r = JSON.parse(core);
+  r.members = [...(mem || [])].sort((a, b) => (b == r.owner) - (a == r.owner) || a.localeCompare(b));
+  r.prefs = {}; for (const [u, x] of Object.entries(pairs(p))) { try { r.prefs[u] = JSON.parse(x); } catch (e) {} }
+  r.votes = {}; for (const [f, x] of Object.entries(pairs(v))) { const [u, film] = f.split(" "); (r.votes[u] = r.votes[u] || {})[film] = +x; }
+  r.rate = {}; for (const [u, x] of Object.entries(pairs(rt))) r.rate[u] = +x;
+  return r;
+}
+const roomOf = async (id, u) => { const r = await roomLoad(id); if (!r || !r.members.includes(u)) throw new Fail("Diese Runde gibt es nicht (mehr).", 404); return r; };
+const roomCore = r => JSON.stringify({ id: r.id, n: r.n, owner: r.owner, phase: r.phase, kind: r.kind, cands: r.cands, winner: r.winner, how: r.how, tied: r.tied || 0, t: r.t });
+const cleanIdx = (a, max) => [...new Set((Array.isArray(a) ? a : []).map(Number).filter(n => Number.isInteger(n) && n >= 0 && n < max))];
+// Auswertung: Ja zählt 2, Vielleicht 1. Ein Nein ist ein Veto, der Titel fällt aus den Treffern.
+const tally = r => r.cands.map(m => {
+  let yes = 0, maybe = 0, no = 0;
+  for (const u of r.members) { const v = r.votes[u]?.[m.id]; if (v === 2) yes++; else if (v === 1) maybe++; else if (v === 0) no++; }
+  return { id: m.id, yes, maybe, no, score: yes * 2 + maybe };
+});
+const ranked = t => [...t].sort((a, b) => (a.no ? 1 : 0) - (b.no ? 1 : 0) || a.no - b.no || b.score - a.score || b.yes - a.yes);
+function decide(r) {
+  const t = ranked(tally(r)), free = t.filter(x => !x.no), base = free.length ? free : t;   // haben alle Titel ein Veto, gewinnt der beste Kompromiss
+  const top = base.filter(x => x.score == base[0].score && x.yes == base[0].yes && x.no == base[0].no);
+  return { winner: top[crypto.randomInt(top.length)].id, how: !free.length ? "kompromiss" : top.length > 1 ? "los" : "klar", tied: top.length };
+}
+// Was ein Mitglied sehen darf: fremde Stimmen erst, wenn man selbst alles bewertet hat oder die Runde entschieden ist. Auch dann nur Summen, keine Namen.
+function roomView(r, u) {
+  const mine = r.votes[u] || {}, done = r.phase == "done", complete = r.cands.length > 0 && r.cands.every(m => mine[m.id] != null);
+  return { id: r.id, n: r.n, owner: r.owner, members: r.members, phase: r.phase, kind: r.kind, cands: r.cands, prefs: r.prefs,
+    votes: mine, voted: Object.fromEntries(r.members.map(m => [m, r.cands.filter(c => r.votes[m]?.[c.id] != null).length])),
+    tally: done || (r.phase == "vote" && complete) ? ranked(tally(r)) : null,
+    winner: r.winner || null, how: r.how || "", tied: r.tied || 0, rate: done ? r.rate : {}, t: r.t };
+}
+// Jemand verlässt die Runde (oder löscht sein Konto): seine Wünsche, Stimmen und Bewertung verschwinden. Geht die Leitung, übernimmt der nächste; ist niemand mehr da, wird die Runde gelöscht.
+async function roomDrop(r, u) {
+  const [k, km, kp, kv, kr] = RK(r.id), rest = r.members.filter(m => m != u);
+  if (!rest.length) return redis(["DEL", k, km, kp, kv, kr], ["SREM", "rooms:" + u, r.id]);
+  const cmds = [["SREM", km, u], ["HDEL", kp, u], ["HDEL", kr, u], ["SREM", "rooms:" + u, r.id]];
+  if (r.cands.length) cmds.push(["HDEL", kv, ...r.cands.map(m => u + " " + m.id)]);
+  if (r.owner == u) { r.owner = rest[0]; cmds.push(["SET", k, roomCore(r), "EX", ROOM_TTL]); }
+  return redis(...cmds);
+}
+const cleanCand = m => { const c = cleanMeta(m); if (!c || !c.t) return null; c.fit = Math.max(0, Math.min(ROOM_MAX, Math.round(+m.fit || 0))); return c; };
+
 const A = {
   async register(req, b) {
     await limit(req, "reg", 10);
@@ -246,6 +299,111 @@ const A = {
     await redis(["SET", "chat:" + c.id, JSON.stringify(c)], ["SREM", "chats:" + u, c.id]);
     return {};
   },
+  /* ---------- Gemeinsam entscheiden ---------- */
+  async rooms(req) {
+    const u = await who(req), ids = ((await one("SMEMBERS", "rooms:" + u)) || []).filter(id => ROOM_ID.test(id));
+    if (!ids.length) return { rooms: [] };
+    const all = await Promise.all(ids.map(roomLoad));
+    const gone = ids.filter((id, i) => !all[i] || !all[i].members.includes(u));
+    if (gone.length) await one("SREM", "rooms:" + u, ...gone);
+    const rooms = all.filter(r => r && r.members.includes(u)).map(r => ({ id: r.id, n: r.n, owner: r.owner, members: r.members, phase: r.phase, t: r.t,
+      todo: r.phase == "prefs" ? !r.prefs[u] : r.phase == "vote" ? !r.cands.every(m => r.votes[u]?.[m.id] != null) : false,
+      winner: r.winner ? r.cands.find(m => m.id == r.winner) || null : null }));
+    rooms.sort((a, b) => (b.t || 0) - (a.t || 0));
+    return { rooms };
+  },
+  async newRoom(req, b) {
+    const u = await who(req);
+    await limit(req, "room", 30);
+    const id = crypto.randomBytes(8).toString("hex");
+    const r = { id, n: cleanText(b.n, 40) || "Filmabend", owner: u, phase: "prefs", kind: "movie", cands: [], winner: null, how: "", tied: 0, t: Date.now(), members: [u], prefs: {}, votes: {}, rate: {} };
+    const [k, km] = RK(id);
+    await redis(["SET", k, roomCore(r), "EX", ROOM_TTL], ["SADD", km, u], ["EXPIRE", km, ROOM_TTL], ["SADD", "rooms:" + u, id]);
+    return { room: roomView(r, u) };
+  },
+  // Runde öffnen. Wer den Link hat und angemeldet ist, kommt mit join dazu.
+  async room(req, b) {
+    const u = await who(req), r = await roomLoad(b.id);
+    if (!r) throw new Fail("Diese Runde gibt es nicht (mehr).", 404);
+    if (!r.members.includes(u)) {
+      if (!b.join) throw new Fail("Du bist nicht in dieser Runde.", 403);
+      if (r.members.length >= ROOM_MAX) throw new Fail("Diese Runde ist schon voll.", 403);
+      await redis(["SADD", RK(r.id)[1], u], ["SADD", "rooms:" + u, r.id], ...touch(r.id));
+      r.members.push(u);
+      await notify([r.owner], { title: r.n, body: `${u} ist jetzt dabei`, url: "/abstimmen/" + r.id, tag: "room-" + r.id });
+    }
+    return { room: roomView(r, u) };
+  },
+  // Eigene Wünsche: Stimmung, Zeit, Genres (Positionen in den Listen der App)
+  async roomPrefs(req, b) {
+    const u = await who(req), r = await roomOf(b.id, u);
+    if (r.phase != "prefs") throw new Fail("Die Abstimmung läuft schon.");
+    const p = { moods: cleanIdx(b.prefs?.moods, 12), genres: cleanIdx(b.prefs?.genres, 30), time: cleanIdx([b.prefs?.time], 4)[0] ?? 2 };
+    await redis(["HSET", RK(r.id)[2], u, JSON.stringify(p)], ...touch(r.id));
+    r.prefs[u] = p;
+    return { room: roomView(r, u) };
+  },
+  // Wer die Runde erstellt hat, startet die Abstimmung mit den Vorschlägen, die die App aus allen Wünschen gebildet hat.
+  // surprise: ohne Abstimmung sofort einen der Vorschläge auslosen.
+  async roomStart(req, b) {
+    const u = await who(req), r = await roomOf(b.id, u);
+    if (r.owner != u) throw new Fail("Nur wer die Runde erstellt hat, kann starten.", 403);
+    if (r.phase != "prefs") throw new Fail("Die Abstimmung läuft schon.");
+    const seen = new Set(), cands = (Array.isArray(b.cands) ? b.cands : []).map(cleanCand).filter(m => m && !seen.has(m.id) && seen.add(m.id)).slice(0, 12);
+    if (cands.length < 2) throw new Fail("Es wurden zu wenige passende Titel gefunden. Lockert eure Wünsche etwas.");
+    const [k, , , kv, kr] = RK(r.id);
+    Object.assign(r, { cands, kind: b.kind == "tv" ? "tv" : "movie", votes: {}, rate: {}, t: Date.now() });
+    if (b.surprise) Object.assign(r, { phase: "done", winner: cands[crypto.randomInt(cands.length)].id, how: "zufall", tied: 0 });
+    else Object.assign(r, { phase: "vote", winner: null, how: "", tied: 0 });
+    await redis(["SET", k, roomCore(r), "EX", ROOM_TTL], ["DEL", kv, kr], ...touch(r.id));
+    const w = r.winner && cands.find(m => m.id == r.winner);
+    await notify(r.members.filter(m => m != u), { title: r.n, body: w ? `Überraschung: Ihr schaut „${w.t}“` : "Die Abstimmung läuft. Stimm jetzt ab!", url: "/abstimmen/" + r.id, tag: "room-" + r.id });
+    return { room: roomView(r, u) };
+  },
+  async roomVote(req, b) {
+    const u = await who(req), r = await roomOf(b.id, u), film = String(b.film || "");
+    if (r.phase != "vote") throw new Fail("Gerade wird nicht abgestimmt.");
+    if (!r.cands.some(m => m.id == film)) throw new Fail("Diesen Vorschlag gibt es nicht.");
+    const v = b.v === null || b.v === undefined || b.v === "" ? null : +b.v;
+    if (v !== null && ![0, 1, 2].includes(v)) throw new Fail("Ungültige Stimme");
+    await redis(v === null ? ["HDEL", RK(r.id)[3], u + " " + film] : ["HSET", RK(r.id)[3], u + " " + film, String(v)], ...touch(r.id));
+    r.votes[u] = r.votes[u] || {}; if (v === null) delete r.votes[u][film]; else r.votes[u][film] = v;
+    return { room: roomView(r, u) };
+  },
+  // Gewinner festlegen: beste Treffer ohne Veto; bei Gleichstand entscheidet das Los.
+  async roomFinish(req, b) {
+    const u = await who(req), r = await roomOf(b.id, u);
+    if (r.owner != u) throw new Fail("Nur wer die Runde erstellt hat, kann den Gewinner festlegen.", 403);
+    if (r.phase != "vote") throw new Fail("Gerade wird nicht abgestimmt.");
+    Object.assign(r, b.surprise ? (() => { const t = tally(r), free = t.filter(x => !x.no), pool = free.length ? free : t; return { winner: pool[crypto.randomInt(pool.length)].id, how: "zufall", tied: 0 }; })() : decide(r), { phase: "done", t: Date.now() });
+    await redis(["SET", RK(r.id)[0], roomCore(r), "EX", ROOM_TTL], ...touch(r.id));
+    const w = r.cands.find(m => m.id == r.winner);
+    await notify(r.members.filter(m => m != u), { title: r.n, body: `Entschieden: Ihr schaut „${w?.t || ""}“`, url: "/abstimmen/" + r.id, tag: "room-" + r.id });
+    return { room: roomView(r, u) };
+  },
+  // Nach dem Schauen: jeder bewertet den Gewinner (0,5 bis 5 Sterne)
+  async roomRate(req, b) {
+    const u = await who(req), r = await roomOf(b.id, u), x = +b.r;
+    if (r.phase != "done") throw new Fail("Erst wenn der Gewinner feststeht.");
+    const ok = x >= 0.5 && x <= 5;
+    await redis(ok ? ["HSET", RK(r.id)[4], u, String(Math.round(x * 2) / 2)] : ["HDEL", RK(r.id)[4], u], ...touch(r.id));
+    if (ok) r.rate[u] = Math.round(x * 2) / 2; else delete r.rate[u];
+    return { room: roomView(r, u) };
+  },
+  // Neue Runde mit denselben Leuten: Wünsche bleiben, Vorschläge und Stimmen werden geleert
+  async roomAgain(req, b) {
+    const u = await who(req), r = await roomOf(b.id, u);
+    if (r.owner != u) throw new Fail("Nur wer die Runde erstellt hat, kann neu starten.", 403);
+    const [k, , , kv, kr] = RK(r.id);
+    Object.assign(r, { phase: "prefs", cands: [], winner: null, how: "", tied: 0, votes: {}, rate: {}, t: Date.now() });
+    await redis(["SET", k, roomCore(r), "EX", ROOM_TTL], ["DEL", kv, kr], ...touch(r.id));
+    return { room: roomView(r, u) };
+  },
+  async leaveRoom(req, b) {
+    const u = await who(req), r = await roomOf(b.id, u);
+    await roomDrop(r, u);
+    return {};
+  },
   // Konto endgültig löschen: braucht das Passwort. Entfernt alles, was zu diesem Konto gespeichert ist.
   async deleteAccount(req, b) {
     const u = await who(req);
@@ -276,6 +434,10 @@ const A = {
       for (const m of c.msgs) { if (m.v) delete m.v[u]; if (m.gr) delete m.gr[u]; }
       cmds.push(["SET", "chat:" + id, JSON.stringify(c)]);
     });
+    // Runden: austreten wie oben beschrieben
+    const roomIds = ((await one("SMEMBERS", "rooms:" + u)) || []).filter(id => ROOM_ID.test(id));
+    for (const r of await Promise.all(roomIds.map(roomLoad))) if (r && r.members.includes(u)) await roomDrop(r, u);
+    cmds.push(["DEL", "rooms:" + u]);
     const day = new Date().toISOString().slice(0, 10);
     cmds.push(["DEL", "friends:" + u, "req:" + u, "sent:" + u, "chats:" + u, "state:" + u, "push:" + u, "avatar:" + u, "ai:" + u, `ailimit:${u}:${day}`, `implimit:${u}:${day}`],
       ["SREM", "users", u], ["DEL", "user:" + u],

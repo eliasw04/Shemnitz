@@ -65,7 +65,7 @@ const save = () => {
 
 let tab = "start", q = "", gf = "Alle", sheetFn = null, sheetId = null;
 /* ---------- Adressen ---------- */
-const TABPATH = {start:"/", search:"/suche", lists:"/meine", friends:"/freunde", movies:"/filme", series:"/serien"};
+const TABPATH = {start:"/", search:"/suche", lists:"/meine", friends:"/freunde", vote:"/abstimmen", movies:"/filme", series:"/serien"};
 const PATHTAB = Object.fromEntries(Object.entries(TABPATH).map(([k, v]) => [v, k]));
 let LISTK = null;   // geöffnete „Alle anzeigen“-Liste
 // Reiter, zu dem die aktuelle Ansicht gehört (Filme, Serien und Listen gehören zu Start, eigene Listen zu Meine)
@@ -298,6 +298,7 @@ const I = {
  award:'<circle cx="12" cy="9" r="6"/><path d="M8.6 14.2L7 22l5-2.8 5 2.8-1.6-7.8"/>',
  layers:'<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17.5l9 5 9-5"/>',
  user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.2 3.6-7 8-7s8 2.8 8 7"/>',
+ vote:'<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>',
  clap:'<path d="M4 10h16v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 10l-.6-3.2a1 1 0 0 1 .8-1.2l13.6-2.5a1 1 0 0 1 1.2.8L19.6 7z"/><path d="M8.5 5l2.2 3.2M13.4 4.1l2.2 3.2"/>', search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
  list:'<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
  chat:'<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
@@ -306,7 +307,7 @@ const I = {
  book:'<path d="M6 3h12v18l-6-4-6 4z"/>', send:'<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>',
  up:'<path d="M7 10v11H3V10zM7 10l5-8a2.5 2.5 0 0 1 3 3l-1 5h6a2 2 0 0 1 2 2.3l-1.4 7A2 2 0 0 1 18.6 21H7"/>',
  down:'<path d="M17 14V3h4v11zM17 14l-5 8a2.5 2.5 0 0 1-3-3l1-5H4a2 2 0 0 1-2-2.3l1.4-7A2 2 0 0 1 5.4 3H17"/>',
- x:'<path d="M6 6l12 12M18 6L6 18"/>',
+ x:'<path d="M6 6l12 12M18 6L6 18"/>', ask:'<path d="M8.5 8.5a3.5 3.5 0 1 1 5.3 3c-1.1.7-1.8 1.4-1.8 2.8M12 18.2h.01"/>',
  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', phone:'<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>', play:'<path d="M7 4l13 8-13 8z"/>', upload:'<path d="M12 16V4M6 10l6-6 6 6M4 20h16"/>', eyeoff:'<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>', dice:'<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/>',
  chart:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', tv:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M8 2l4 3 4-3"/>', back:'<path d="M15 5l-7 7 7 7"/>',
  lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
@@ -340,7 +341,7 @@ const ago = d => d == 0 ? "heute" : d == 1 ? "gestern" : `vor ${d} Tagen`;
 const THN = {auto:"Automatisch (wie dein Gerät)", light:"Hell", dark:"Dunkel"};
 const theme = () => { try { return localStorage.getItem("shemflix_theme") || "auto"; } catch (e) { return "auto"; } };
 const thBtn = () => { const t = theme(); return `<button class="thb" data-theme-next aria-label="Darstellung: ${THN[t]}" title="Darstellung: ${THN[t]}">${ic(t == "auto" ? "auto" : t == "light" ? "sun" : "moon", 20)}</button>`; };
-const NAVL = [["start","Start"],["movies","Filme"],["series","Serien"],["search","Suche"],["lists","Meine"],["friends","Freunde"]];
+const NAVL = [["start","Start"],["movies","Filme"],["series","Serien"],["search","Suche"],["lists","Meine"],["friends","Freunde"],["vote","Abstimmen"]];
 const navCur = t => t == tab || (tab == "all" && t == baseTab());
 const head = sub => `<header class="top"><a class="logo" href="/" data-tab="start" aria-label="Shemflix, zur Startseite">shemflix<i></i></a><nav class="topnav" aria-label="Bereiche">${NAVL.map(([k, n]) => `<a href="${TABPATH[k]}" data-tab="${k}"${navCur(k) ? ' aria-current="page" class="a"' : ""}>${n}</a>`).join("")}</nav><div class="hact">${sub || ""}${thBtn()}${ACC ? `<button class="accb" data-acc aria-label="Mein Konto (${esc(ACC.name)})">${av(ACC.name, 36)}</button>` : `<button class="chip" data-auth>Anmelden</button>`}</div></header>`;
 const credit = "";
@@ -924,6 +925,146 @@ function dPerson() {
    <h3>Bekannt aus</h3>${cr.length ? `<div class="grid">${cr.map(m => tile(m)).join("")}</div>` : `<p class="note">Keine Titel gefunden.</p>`}</div>`;
 }
 
+/* ---------- Gemeinsam abstimmen (Runden für den Filmabend) ---------- */
+// Ablauf: Runde erstellen → Link teilen → jeder gibt Stimmung, Zeit und Genres an → verdeckt mit Ja/Vielleicht/Nein abstimmen
+// → Treffer auswerten (ein Nein ist ein Veto, bei Gleichstand entscheidet das Los) → Gewinner gemeinsam bewerten.
+let ROOMS = null, ROOM = null, RKIND = "movie", RBUSY = "", RPT = null, RLINK = false;
+const RINFO = {}, RVP = {};   // aufgeklappte Infos; Stimmen, die gerade unterwegs sind
+const pendRoom = v => { try { if (v === undefined) { const x = sessionStorage.getItem("shemflix_room"); sessionStorage.removeItem("shemflix_room"); return x; } sessionStorage.setItem("shemflix_room", v); } catch (e) {} return null; };
+async function loadRooms() { if (!ACC) return; try { ROOMS = (await srv("rooms")).rooms; } catch (e) { ROOMS = ROOMS || []; } render(); }
+const roomUrl = id => location.origin + "/abstimmen/" + id;
+const nameOf = m => m == ACC?.name ? "Du" : esc(m);
+const roomState = r => r.phase == "prefs" ? "Wünsche werden gesammelt" : r.phase == "vote" ? "Abstimmung läuft" : r.winner ? "Ihr schaut: " + r.winner.t : "Entschieden";
+const VOTEINV = `<ol class="steps"><li><b>Sag, worauf du Lust hast:</b> Stimmung, Zeit und Genres.</li><li><b>Stimm verdeckt ab</b> mit Ja, Vielleicht oder Nein. Niemand sieht deine Stimmen.</li><li><b>Die App zeigt den Gewinner.</b> Bei Gleichstand entscheidet das Los.</li></ol>`;
+const VOTEHOW = `<ol class="steps"><li><b>Runde erstellen</b> und den Link an alle schicken.</li><li><b>Jeder sagt, worauf er Lust hat:</b> Stimmung, Zeit und Genres.</li><li><b>Verdeckt abstimmen</b> mit Ja, Vielleicht oder Nein. Ein Nein ist ein Veto.</li><li><b>Die App zeigt eure Treffer.</b> Bei Gleichstand entscheidet das Los.</li></ol>`;
+function pVote() {
+  const h1 = `<h1 class="sr">Gemeinsam abstimmen</h1><div class="sec"><div><h2>Gemeinsam abstimmen</h2><p>Der Film für heute Abend, ohne lange Diskussion</p></div></div>`;
+  if (!ACC) return head() + h1 + `<div class="card joinc"><h3>${pendRoomPeek() ? "Du wurdest zu einer Runde eingeladen" : "So funktioniert es"}</h3>${pendRoomPeek() ? `<p class="note" style="margin:0">Melde dich an oder erstelle ein kostenloses Konto, dann bist du sofort dabei.</p>` : ""}${pendRoomPeek() ? VOTEINV : VOTEHOW}<div><button class="btn" data-auth>${pendRoomPeek() ? "Anmelden und mitmachen" : "Kostenloses Konto erstellen"}</button></div></div>` + credit;
+  const rs = ROOMS || [], open = rs.filter(r => r.phase != "done"), done = rs.filter(r => r.phase == "done");
+  const item = r => `<button class="card li" data-room="${r.id}">${r.winner?.p ? poster(r.winner) : av(r.n, 40)}<div class="m"><b>${esc(r.n)}</b><span>${esc(roomState(r))} · ${r.members.length == 1 ? "nur du" : r.members.length + " dabei"}</span></div>${r.todo ? `<span class="pilltag">Du bist dran</span>` : ""}</button>`;
+  return head() + h1 +
+   `<div class="card addf"><div><h3 id="nr-h">Neue Runde</h3>${rs.length ? "" : `<p class="note">Gib der Runde einen Namen, danach bekommst du einen Link zum Verschicken.</p>`}</div>
+    <form id="nrf" aria-labelledby="nr-h"><label class="search" for="nrn">${ic("vote",20)}<span class="sr">Name der Runde</span><input id="nrn" placeholder="Name, z. B. Samstagabend" autocomplete="off" maxlength="40" enterkeyhint="go"></label><button class="btn">${ic("plus",18)} Runde erstellen</button></form></div>` +
+   (ROOMS == null ? skelList() : (open.length ? `<div class="sec"><h2>Laufende Runden</h2></div><div class="list">${open.map(item).join("")}</div>` : "") +
+    (done.length ? `<div class="sec"><h2>Entschieden</h2></div><div class="list">${done.map(item).join("")}</div>` : "") +
+    (rs.length ? "" : `<div class="sec"><h2>So funktioniert es</h2></div><div class="card">${VOTEHOW}</div>`)) + credit;
+}
+const pendRoomPeek = () => { try { return sessionStorage.getItem("shemflix_room"); } catch (e) { return null; } };
+const skelList = () => `<div class="list" aria-hidden="true">${[1, 2].map(() => `<div class="card li"><div class="av sk" style="width:40px;height:40px"></div><div class="m"><b class="sk" style="display:block;width:50%;height:14px;border-radius:6px"></b></div></div>`).join("")}</div>`;
+// Runde öffnen (über die Liste oder über den Einladungslink). Wer noch nicht dabei ist, tritt bei.
+async function openRoom(id, fromRoute) {
+  if (!ACC) { pendRoom(id); tab = "vote"; if (location.pathname != "/abstimmen") history.replaceState(null, "", "/abstimmen"); return render(); }
+  if (ROOM?.id != id) { ROOM = null; RLINK = false; } RBUSY = "";
+  open(dRoom, id, "/abstimmen/" + id, fromRoute);
+  const load = async first => {
+    try {
+      const {room} = await srv("room", {id, join:first});
+      // eigene Eingaben, die noch unterwegs sind, nicht mit dem älteren Stand überschreiben
+      if (ROOM?.id == id) { if (RPT && ROOM.prefs[ACC.name]) room.prefs[ACC.name] = ROOM.prefs[ACC.name]; for (const [f, v] of Object.entries(RVP)) { if (v == null) delete room.votes[f]; else room.votes[f] = v; } }
+      const same = JSON.stringify(ROOM) == JSON.stringify(room); ROOM = room; room.cands.forEach(DETmeta);
+      if (sheetFn == dRoom && sheetId == id && !same) refreshSheet();
+      if (first) loadRooms();
+    } catch (e) { if (first) { ROOM = {id, _err:e.message}; if (sheetFn == dRoom) refreshSheet(); } }
+  };
+  await load(true);
+  // Nachsehen, ob sich etwas getan hat: alle 5 Sekunden, nach der Entscheidung seltener (dann ändern sich nur noch Bewertungen). Im Hintergrund gar nicht.
+  let n = 0; clearInterval(pollT);
+  pollT = setInterval(() => { if (sheetFn != dRoom || sheetId != id) return clearInterval(pollT); if (document.hidden || (ROOM?.phase == "done" && ++n % 2)) return; load(false); }, 5000);
+}
+// Vorschläge aus den Wünschen aller bilden. Maximale Laufzeit: die strengste Angabe zählt. Keine Alters- oder Kinderfilter.
+async function roomCands(r, kind) {
+  const col = kind == "movie" ? 1 : 2, ps = r.members.map(m => r.prefs[m]).filter(Boolean);
+  const want = ps.map(p => [...new Set([...p.moods.map(i => MOODS[i]?.[col] || []), ...p.genres.map(i => GENRES[i]?.[col] || [])].flat())]);
+  const cnt = {}; want.forEach(w => w.forEach(g => cnt[g] = (cnt[g] || 0) + 1));
+  const ids = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]).slice(0, 6);
+  const lim = ps.map(p => TIMES[p.time]?.[col] || 0).filter(Boolean), max = lim.length ? Math.min(...lim) : 0;
+  const base = {sort_by:"popularity.desc", "vote_average.gte":6.5, "vote_count.gte":kind == "movie" ? 400 : 150, ...(max ? {"with_runtime.lte":max} : {})};
+  const pool = new Map(), add = d => list(d, kind).forEach(m => { if (m.p && released(m) && !S.w[m.id] && !S.ni?.[m.id]) pool.set(m.id, m); });
+  // je Wunsch-Genre eine Abfrage: so ist für jeden etwas dabei
+  await Promise.all((ids.length ? ids : [""]).flatMap(g => [1, 2].map(page => api("discover/" + kind, {...base, ...(g ? {with_genres:g} : {}), page}).then(add).catch(() => {}))));
+  return [...pool.values()].map(m => { const fit = want.filter(w => !w.length || w.some(g => m.g.includes(+g))).length; return {m, fit, sc:fit * 3 + m.v * .6 + Math.log10(m.vc + 1) * .4 + Math.random() * 1.5}; })
+    .sort((a, b) => b.sc - a.sc).slice(0, 10).map(x => ({...x.m, fit:x.fit}));
+}
+async function roomStart(surprise) {
+  const r = ROOM; if (!r || RBUSY) return;
+  RBUSY = surprise ? "surprise" : "start"; refreshSheet();
+  try {
+    if (r.phase == "vote") ROOM = (await srv("roomFinish", {id:r.id, surprise:true})).room;
+    else { const cands = await roomCands(r, RKIND); ROOM = (await srv("roomStart", {id:r.id, cands, kind:RKIND, surprise})).room; }
+    ROOM.cands.forEach(DETmeta); loadRooms();
+  } catch (e) { toast(e.message); }
+  RBUSY = ""; refreshSheet(); $("pane").scrollTop = 0;
+}
+function roomPref(key, i) {
+  const me = ACC.name, p = ROOM.prefs[me] = ROOM.prefs[me] || {moods:[], genres:[], time:2};
+  if (key == "time") p.time = i; else p[key] = tog(p[key], i);
+  refreshSheet(); clearTimeout(RPT);
+  RPT = setTimeout(() => { const id = ROOM.id; srv("roomPrefs", {id, prefs:p}).catch(e => toast(e.message)).finally(() => { RPT = null; loadRooms(); }); }, 500);
+}
+function roomVote(film, v) {
+  const cur = ROOM.votes[film]; if (cur === v) v = null;   // nochmal tippen nimmt die Stimme zurück
+  if (v == null) delete ROOM.votes[film]; else ROOM.votes[film] = v;
+  RVP[film] = v; if (v == null || !ROOM.cands.every(m => ROOM.votes[m.id] != null)) ROOM.tally = null;
+  refreshSheet();
+  const id = ROOM.id;
+  srv("roomVote", {id, film, v}).then(x => { if (RVP[film] === v) delete RVP[film]; if (ROOM?.id == id && !Object.keys(RVP).length) { ROOM = x.room; refreshSheet(); if (ROOM.tally) loadRooms(); } }).catch(e => { delete RVP[film]; toast(e.message); });
+}
+function dRoom() {
+  const r = ROOM, x = `<button class="x" data-close aria-label="Schließen" style="background:var(--card2);color:var(--ink)">${ic("x",20)}</button>`;
+  if (!r) return `<div class="db" style="padding-top:22px">${x}<h2>Lädt …</h2>${skelList()}</div>`;
+  if (r._err) return `<div class="db" style="padding-top:22px">${x}<h2>Runde nicht gefunden</h2><p class="note">${esc(r._err)}</p></div>`;
+  const me = ACC.name, own = r.owner == me, n = r.members.length, c = r.cands, mine = r.votes, nv = c.filter(m => mine[m.id] != null).length;
+  const chip = (attr, v, on, txt) => `<button class="chip${on ? " a" : ""}" ${attr}="${v}" aria-pressed="${on}">${on ? "✓ " : ""}${txt}</button>`;
+  const chips = h => `<div class="chips" style="padding-top:0;flex-wrap:wrap">${h}</div>`;
+  const top = `<div class="db" style="padding-top:22px">${x}<div><h2 style="font-size:28px;padding-right:44px">${esc(r.n)}</h2><ol class="rsteps" aria-label="Ablauf">${["Wünsche", "Abstimmen", "Ergebnis"].map((t, i) => { const at = ["prefs", "vote", "done"].indexOf(r.phase); return `<li${i == at ? ' class="a" aria-current="step"' : i < at ? ' class="d"' : ""}>${i < at ? ic("check",12) : `<span aria-hidden="true">${i + 1}</span>`} ${t}</li>`; }).join("")}</ol></div>`;
+  const leave = `<div><button class="chip" data-rleave>Runde verlassen</button></div>`;
+  if (r.phase == "prefs") {
+    const p = r.prefs[me] || {moods:[], genres:[], time:2}, ready = r.members.filter(m => r.prefs[m]);
+    return top + `
+    <div class="card rinv"><b>Lade die anderen ein</b><p class="note" style="margin:2px 0 10px">Wer den Link öffnet und angemeldet ist, ist dabei. Bis zu 12 Personen.</p><div class="btns sm" style="margin:0"><button class="btn" data-rshare>${ic("send",18)} Link teilen</button><button class="btn g" data-rcopy>Link kopieren</button></div>${RLINK ? `<p class="rlink" aria-label="Link zur Runde">${esc(roomUrl(r.id))}</p>` : ""}</div>
+    <fieldset class="step"><legend><span class="stn" aria-hidden="true">1</span>Worauf hast du Lust?</legend>${chips(MOODS.map((m, i) => chip("data-rpm", i, p.moods.includes(i), m[0])).join(""))}</fieldset>
+    <fieldset class="step"><legend><span class="stn" aria-hidden="true">2</span>Wie lang darf es höchstens dauern?</legend>${chips(TIMES.map((t, i) => chip("data-rpt", i, p.time == i, t[0])).join(""))}<p class="note" style="margin:4px 0 0">Für die Runde zählt die kürzeste Angabe.</p></fieldset>
+    <fieldset class="step"><legend><span class="stn" aria-hidden="true">3</span>Genres (optional)</legend>${chips(GENRES.map((g, i) => chip("data-rpg", i, p.genres.includes(i), g[0])).join(""))}</fieldset>
+    <p class="note" style="margin:0" aria-live="polite">${r.prefs[me] ? "Deine Wünsche sind gespeichert. Du kannst sie bis zum Start ändern." : "Tippe an, was für dich passt."}</p>
+    <div><h3>Wer ist dabei?</h3><ul class="rmem">${r.members.map(m => `<li>${av(m, 32)}<span><b>${nameOf(m)}</b>${m == r.owner ? " · leitet die Runde" : ""}</span><span class="note">${r.prefs[m] ? "✓ Wünsche da" : "wählt noch"}</span></li>`).join("")}</ul></div>
+    ${own ? `<div class="card rctl"><b>Bereit?</b><p class="note" style="margin:2px 0 8px">${ready.length} von ${n} ${n == 1 ? "Person hat" : "haben"} Wünsche abgegeben. Wer fehlt, zählt bei den Vorschlägen nicht mit.</p>
+      ${chips(chip("data-rkind", "movie", RKIND == "movie", "Film") + chip("data-rkind", "tv", RKIND == "tv", "Serie"))}
+      <div class="btns" style="margin-top:10px"><button class="btn big" data-rstart ${RBUSY ? "disabled" : ""}>${ic("vote",18)} ${RBUSY == "start" ? "Sucht passende Titel …" : "Abstimmung starten"}</button><button class="btn g big" data-rsurprise ${RBUSY ? "disabled" : ""}>${ic("dice",18)} ${RBUSY == "surprise" ? "Zieht einen Titel …" : "Überrasch uns"}</button></div></div>`
+     : `<p class="card" style="margin:0">${esc(r.owner)} startet die Abstimmung, sobald alle so weit sind.</p>`}
+    ${leave}</div>`;
+  }
+  const T = r.tally ? Object.fromEntries(r.tally.map(t => [t.id, t])) : null, np = r.members.filter(m => r.prefs[m]).length;
+  const cnt = t => [t.yes ? t.yes + " Ja" : "", t.maybe ? t.maybe + " Vielleicht" : "", t.no ? t.no + (t.no == 1 ? " Veto" : " Vetos") : ""].filter(Boolean).join(" · ") || "Keine Stimmen";
+  const line = m => esc([m.y, m.g.map(g => GN[g]).filter(Boolean).slice(0, 2).join(", ")].filter(Boolean).join(" · ")) + (m.v ? " · " + scoreTxt(m.v) : "");
+  if (r.phase == "vote") {
+    const wait = r.members.filter(m => (r.voted[m] || 0) < c.length), info = m => { const d = DET[m.id]; if (!RINFO[m.id]) return ""; if (!d) return `<p class="note" style="margin:8px 0 0">Lädt …</p>`; if (d._err) return `<p class="note" style="margin:8px 0 0">Infos konnten nicht geladen werden.</p>`;
+      const fl = d["watch/providers"]?.results?.DE?.flatrate?.slice(0, 3).map(p => p.provider_name) || [], len = m.k == "tv" ? (d.number_of_seasons ? d.number_of_seasons + (d.number_of_seasons == 1 ? " Staffel" : " Staffeln") : "") : d.runtime ? hm(d.runtime) : "";
+      return `<div class="rinfo">${len ? `<p><b>${len}</b></p>` : ""}<p>${esc((d.overview || "Keine Inhaltsangabe vorhanden.").slice(0, 320).replace(/\s\S*$/, ""))}${(d.overview || "").length > 320 ? " …" : ""}</p>${fl.length ? `<p class="note">Im Abo in Deutschland bei ${esc(fl.join(", "))} (laut JustWatch, kann abweichen)</p>` : ""}</div>`; };
+    return top + `
+    <p style="margin:0">Stimm für jeden Titel ab. <b>Niemand sieht deine Stimmen</b>, und die Auswertung erscheint erst, wenn du alles bewertet hast. Ein Nein ist ein Veto: Der Titel fällt raus.</p>
+    <div class="rprog"><p aria-live="polite"><b>${nv} von ${c.length}</b> bewertet${nv == c.length ? ". Fertig, danke!" : ""}</p><div class="rbar" aria-hidden="true"><i style="width:${c.length ? nv / c.length * 100 : 0}%"></i></div></div>
+    <div class="list">${c.map(m => `<article class="card rc" aria-label="${esc(m.t)}"><div class="tnr"><div class="tnp" aria-hidden="true">${poster(m, "", "80px")}</div><div class="m"><h4>${esc(m.t)}</h4><p class="tm">${line(m)}</p>${np > 1 && m.fit ? `<p class="whyb">Passt zu den Wünschen von ${m.fit} von ${np}</p>` : ""}${T ? `<p class="rcnt">${ic("chart",14)} ${cnt(T[m.id] || {})}</p>` : ""}<button class="chip rmore" data-rinfo="${m.id}" aria-expanded="${!!RINFO[m.id]}">${RINFO[m.id] ? "Weniger" : "Mehr Infos"}</button></div></div>${info(m)}
+      <div class="rvote" role="group" aria-label="Deine Stimme für ${esc(m.t)}">${[[2, "Ja", "check"], [1, "Vielleicht", "ask"], [0, "Nein", "x"]].map(([v, t, i]) => `<button class="rv${mine[m.id] === v ? " on v" + v : ""}" data-rv="${m.id}" data-v="${v}" aria-pressed="${mine[m.id] === v}">${ic(i,16)} ${t}</button>`).join("")}</div></article>`).join("")}</div>
+    <div><h3>Stand</h3><ul class="rmem">${r.members.map(m => `<li>${av(m, 32)}<span><b>${nameOf(m)}</b></span><span class="note">${(r.voted[m] || 0) >= c.length ? "✓ fertig" : (r.voted[m] || 0) + " von " + c.length}</span></li>`).join("")}</ul></div>
+    ${own ? `<div class="card rctl"><b>Gewinner festlegen</b><p class="note" style="margin:2px 0 8px">${wait.length ? "Noch nicht fertig: " + wait.map(nameOf).join(", ") + ". Du kannst trotzdem schon auswerten." : "Alle haben abgestimmt."} Bei Gleichstand entscheidet das Los.</p>
+      <div class="btns"><button class="btn big" data-rfinish ${RBUSY ? "disabled" : ""}>${ic("award",18)} Gewinner festlegen</button><button class="btn g big" data-rsurprise ${RBUSY ? "disabled" : ""}>${ic("dice",18)} Überrasch uns</button></div></div>`
+     : `<p class="card" style="margin:0">${esc(r.owner)} legt den Gewinner fest, sobald alle abgestimmt haben.</p>`}
+    ${leave}</div>`;
+  }
+  // Ergebnis
+  const w = c.find(m => m.id == r.winner) || c[0], rs = Object.entries(r.rate || {}), avg = rs.length ? rs.reduce((a, e) => a + e[1], 0) / rs.length : 0, my = r.rate?.[me] || 0;
+  const how = {klar:"Klarer Sieger eurer Abstimmung.", los:`Gleichstand zwischen ${r.tied} Titeln. Das Los hat entschieden.`, kompromiss:"Jeder Titel hatte mindestens ein Veto. Das ist der beste Kompromiss.", zufall:"Überraschung: zufällig aus euren Vorschlägen gezogen."}[r.how] || "";
+  return top + `
+    <article class="card rwin" aria-label="Gewinner"><div class="tnr"><a class="tnp" href="${hrefOf(w)}" data-open="${w.id}" tabindex="-1" aria-hidden="true">${poster(w, "", "110px")}</a><div class="m"><p class="note" style="margin:0">Ihr schaut</p><h3 style="font-size:24px;margin:2px 0 4px"><a href="${hrefOf(w)}" data-open="${w.id}" style="text-decoration:none">${esc(w.t)}</a></h3><p class="tm">${line(w)}</p><p class="whyb">${how}</p>
+      <div class="btns sm"><a class="btn" href="${hrefOf(w)}" data-open="${w.id}" data-where>Wo ansehen?</a><button class="btn g" data-wl="${w.id}" aria-pressed="${!!S.wl[w.id]}">${S.wl[w.id] ? "Gemerkt" : "Merken"}</button></div></div></div></article>
+    <div><h3 id="rr-h">Gemeinsam bewerten</h3><p class="note" style="margin:0 0 6px">Nach dem Schauen: Wie fandet ihr ihn? Deine Sterne landen auch in deinen Bewertungen.</p>
+      <div class="rate" role="group" aria-labelledby="rr-h">${[1,2,3,4,5].map(k => `<button data-rrate="${k}" class="${my >= k ? "f" : my >= k - .5 ? "h" : ""}" aria-label="${k} ${k == 1 ? "Stern" : "Sterne"}" aria-pressed="${my >= k - .5}">★</button>`).join("")}</div>
+      ${rs.length ? `<p style="margin:8px 0 0"><b>Schnitt der Runde: ${fmtV(avg)} von 5</b> <span class="note">(${rs.length} ${rs.length == 1 ? "Bewertung" : "Bewertungen"})</span></p><ul class="rmem">${rs.map(([m, v]) => `<li>${av(m, 32)}<span><b>${nameOf(m)}</b></span>${stars(v)}</li>`).join("")}</ul>` : ""}</div>
+    ${T && r.how != "zufall" ? `<div><h3>So habt ihr abgestimmt</h3><ol class="rres">${[...r.tally].sort((a, b) => (b.id == r.winner) - (a.id == r.winner)).map(t => { const m = c.find(z => z.id == t.id); return m ? `<li${t.id == r.winner ? ' class="w"' : ""}><span><b>${esc(m.t)}</b>${t.id == r.winner ? " · Gewinner" : t.no ? " · raus wegen Veto" : ""}</span><span class="note">${cnt(t)}</span></li>` : ""; }).join("")}</ol><p class="note" style="margin:6px 0 0">Wer wie gestimmt hat, bleibt geheim.</p></div>` : ""}
+    ${own ? `<div><button class="btn g" data-ragain>${ic("refresh",18)} Neue Runde mit denselben Leuten</button></div>` : ""}
+    ${leave}</div>`;
+}
+
 /* ---------- Import ---------- */
 let IMP = {tab:"notes", text:"", busy:"", err:"", items:null, done:0, info:false};
 function csvRows(t, d = ",") {
@@ -1131,9 +1272,9 @@ function aiSection() {
 }
 
 /* ---------- Rendern ---------- */
-const TABS = [["start","Start","home"],["search","Suche","search"],["lists","Meine","list"],["friends","Freunde","chat"]];
-const PAGES = {start:pStart, search:pSearch, lists:pLists, friends:pFriends, movies:pMovies, series:pSeries, all:pAll};
-const TITLES = {start:["Shemflix - Filme und Serien gemeinsam entdecken", "Finde passende Filme und Serien nach Stimmung, verfügbarer Zeit und persönlichem Geschmack."], search:["Suche - Shemflix", "Suche nach Filmen, Serien, Personen und Genres."], lists:["Meine Filme und Serien - Shemflix"], friends:["Freunde - Shemflix"], movies:["Filme entdecken - Shemflix", "Beliebte, top bewertete und kommende Filme."], series:["Serien entdecken - Shemflix", "Beliebte, top bewertete und laufende Serien."]};
+const TABS = [["start","Start","home"],["search","Suche","search"],["lists","Meine","list"],["friends","Freunde","chat"],["vote","Abstimmen","vote"]];
+const PAGES = {start:pStart, search:pSearch, lists:pLists, friends:pFriends, vote:pVote, movies:pMovies, series:pSeries, all:pAll};
+const TITLES = {start:["Shemflix - Filme und Serien gemeinsam entdecken", "Finde passende Filme und Serien nach Stimmung, verfügbarer Zeit und persönlichem Geschmack."], search:["Suche - Shemflix", "Suche nach Filmen, Serien, Personen und Genres."], lists:["Meine Filme und Serien - Shemflix"], friends:["Freunde - Shemflix"], vote:["Gemeinsam abstimmen - Shemflix", "Runde erstellen, Link teilen, verdeckt abstimmen: So findet ihr ohne Diskussion den Film für heute Abend."], movies:["Filme entdecken - Shemflix", "Beliebte, top bewertete und kommende Filme."], series:["Serien entdecken - Shemflix", "Beliebte, top bewertete und laufende Serien."]};
 // Seitentitel, Beschreibung und Canonical-Adresse passend zur Ansicht
 function setMeta(t, desc) {
   document.title = t;
@@ -1161,16 +1302,18 @@ let PAGEKEY = "";
 function renderPage() {
   clearTimeout(renderT); renderT = null; STARTING = false;
   const y = scrollY, f = document.activeElement?.id == "q", keep = tab == "search" ? $("q") : null;
-  const fa = document.activeElement?.id == "afn", keepA = tab == "friends" ? $("afn") : null;   // angefangener Benutzername bleibt stehen, wenn Daten nachkommen
+  const aid = tab == "vote" ? "nrn" : "afn", fa = document.activeElement?.id == aid, keepA = tab == "friends" || tab == "vote" ? $(aid) : null;   // angefangener Benutzername bleibt stehen, wenn Daten nachkommen
   // Wird dieselbe Seite neu gezeichnet (z. B. weil Daten nachkommen), bleiben zur Seite gescrollte Reihen, wo sie waren.
   const key = tab + "|" + (tab == "all" ? LISTK : ""), rows = key == PAGEKEY ? [...$("app").querySelectorAll(".row,.chips")].map(r => r.scrollLeft) : null;
   PAGEKEY = key;
+  const fsel = rows && $("app").contains(document.activeElement) ? selOf(document.activeElement) : null;   // Tastatur-Fokus merken
   paint($("app"), PAGES[tab]() + foot());
+  if (fsel && !sheetFn && !$("app").contains(document.activeElement)) { try { $("app").querySelector(fsel)?.focus({preventScroll:true}); } catch (e) {} }
   if (rows?.some(Boolean)) { const now = $("app").querySelectorAll(".row,.chips"); if (now.length == rows.length) now.forEach((r, i) => { if (rows[i]) r.scrollLeft = rows[i]; }); }
   if (keep && $("q") && $("q") != keep) { $("q").replaceWith(keep); if (f) keep.focus({preventScroll:true}); }
-  if (keepA && $("afn") && $("afn") != keepA) { $("afn").replaceWith(keepA); if (fa) keepA.focus({preventScroll:true}); }
+  if (keepA && $(aid) && $(aid) != keepA) { $(aid).replaceWith(keepA); if (fa) keepA.focus({preventScroll:true}); }
   const bt = baseTab();
-  $("tabs").innerHTML = TABS.map(t => `<a href="${TABPATH[t[0]]}" data-tab="${t[0]}"${t[0] == bt ? ' class="a" aria-current="page"' : ""}>${ic(t[2])}<span>${t[1]}</span>${t[0] == "friends" && REQ.incoming?.length ? `<i class="badge" aria-label="${REQ.incoming.length} neue Anfragen">${REQ.incoming.length}</i>` : ""}</a>`).join("");
+  $("tabs").innerHTML = TABS.map(t => `<a href="${TABPATH[t[0]]}" data-tab="${t[0]}"${t[0] == bt ? ' class="a" aria-current="page"' : ""}>${ic(t[2])}<span>${t[1]}</span>${t[0] == "friends" && REQ.incoming?.length ? `<i class="badge" aria-label="${REQ.incoming.length} neue Anfragen">${REQ.incoming.length}</i>` : ""}${t[0] == "vote" && ROOMS?.some(r => r.todo) ? `<i class="badge" aria-label="${ROOMS.filter(r => r.todo).length} Runden warten auf dich">${ROOMS.filter(r => r.todo).length}</i>` : ""}</a>`).join("");
   if (f && $("q") && document.activeElement != $("q")) { const e = $("q"); e.focus({preventScroll:true}); e.setSelectionRange(e.value.length, e.value.length); }
   if (!sheetFn) { const T = tab == "all" ? [((LD[LISTK] || MINE[LISTK])?.t || "Liste") + " - Shemflix", LD[LISTK]?.sub] : TITLES[tab] || TITLES.start; setMeta(T[0], T[1]); }
   scrollTo(0, y);
@@ -1179,7 +1322,7 @@ function renderPage() {
 const refreshSheet = () => { if (sheetFn == dChat && CHAT && $("chatbody")) { paint($("chatbody"), chatBody(CHAT)); return; } if (sheetFn) { const p = $("pane"), t = p.scrollTop, a = document.activeElement, sel = p.contains(a) ? selOf(a) : null; paint(p, sheetFn()); p.scrollTop = t; const h = p.querySelector("h1,h2")?.textContent.trim(); if (h) p.setAttribute("aria-label", h); if (sel && !p.contains(document.activeElement)) p.querySelector(sel)?.focus({preventScroll:true}); } };
 // Fenster öffnen: eigener Eintrag im Browser-Verlauf (Zurück schließt es), Fokus ins Fenster, Rest der Seite gesperrt.
 let RET = null;
-const selOf = el => { if (!el || el == document.body || !el.closest) return null; if (el.id) return "#" + CSS.escape(el.id); for (const [k, v] of Object.entries(el.dataset || {})) return `[data-${k.replace(/[A-Z]/g, c => "-" + c.toLowerCase())}="${CSS.escape(v)}"]`; return null; };
+const selOf = el => { if (!el || el == document.body || !el.closest) return null; if (el.id) return "#" + CSS.escape(el.id); const ds = Object.entries(el.dataset || {}).filter(([k]) => k != "sure"); return ds.length ? ds.map(([k, v]) => `[data-${k.replace(/[A-Z]/g, c => "-" + c.toLowerCase())}="${CSS.escape(v)}"]`).join("") : null; };
 function open(fn, id, path, fromRoute) {
   if (!sheetFn) RET = selOf(document.activeElement);
   if (!fromRoute) { const st = {sheet:1}; if (sheetFn && history.state?.sheet) history.replaceState(st, "", path || location.pathname); else history.pushState(st, "", path || location.pathname); }
@@ -1212,6 +1355,7 @@ function goTab(t, quiet) {
   doClose(); tab = t;
   if (location.pathname != curPath()) history.pushState(null, "", curPath());
   if (t == "friends") loadSocial();
+  if (t == "vote") loadRooms();
   scrollTo(0, 0); render();
   if (t == "search" && !quiet) setTimeout(() => $("q")?.focus(), 30); else $("app").focus({preventScroll:true});
 }
@@ -1228,9 +1372,12 @@ function route() {
   const p = location.pathname.replace(/\/+$/, "") || "/";
   const dm = p.match(/^\/(film|serie)\/(\d+)/);
   if (dm) { if (!PAGES[tab]) tab = "start"; render(); return showDetail((dm[1] == "serie" ? "t" : "m") + dm[2], true); }
+  const rm = p.match(/^\/abstimmen\/([a-f0-9]{16})$/);
+  if (rm) { tab = "vote"; if (sheetFn) doClose(); else render(); return openRoom(rm[1], true); }
   const lm = p.match(/^\/liste\/([a-z-]+)$/);
   if (lm && (LD[lm[1]] || MINE[lm[1]])) { tab = "all"; LISTK = lm[1]; }
   else tab = PATHTAB[p] || "start";
+  if (tab == "vote") loadRooms();
   if (sheetFn) doClose(); else render();
 }
 addEventListener("popstate", route);
@@ -1319,6 +1466,38 @@ document.addEventListener("click", e => {
     return;
   }
   if (d.leave) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich verlassen?"; return; } srv("leaveChat", {id:d.leave}).then(() => { close(); loadSocial(); }); return; }
+  // Gemeinsam abstimmen
+  if (d.room) return openRoom(d.room);
+  if (ROOM && ("rshare" in d || "rcopy" in d)) {
+    const url = roomUrl(ROOM.id);
+    if ("rshare" in d && navigator.share) { navigator.share({title:"Shemflix", text:`Stimm mit ab: „${ROOM.n}“`, url}).catch(() => {}); return; }
+    (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => toast("Link kopiert. Schick ihn an die anderen.")).catch(() => { RLINK = true; refreshSheet(); });
+    return;
+  }
+  if (d.rpm) return roomPref("moods", +d.rpm);
+  if (d.rpt) return roomPref("time", +d.rpt);
+  if (d.rpg) return roomPref("genres", +d.rpg);
+  if (d.rkind) { RKIND = d.rkind == "tv" ? "tv" : "movie"; return refreshSheet(); }
+  if ("rstart" in d) return roomStart(false);
+  if ("rsurprise" in d) return roomStart(true);
+  if ("rfinish" in d && ROOM && !RBUSY) {
+    const id = ROOM.id; RBUSY = "finish"; refreshSheet();
+    srv("roomFinish", {id}).then(x => { ROOM = x.room; loadRooms(); }).catch(e => toast(e.message)).finally(() => { RBUSY = ""; refreshSheet(); $("pane").scrollTop = 0; });
+    return;
+  }
+  if (d.rv && ROOM) return roomVote(d.rv, +d.v);
+  if (d.rinfo) { const id = d.rinfo; RINFO[id] = !RINFO[id]; refreshSheet(); if (RINFO[id] && (!DET[id] || DET[id]._err)) loadDetail(id).then(() => { if (sheetFn == dRoom) refreshSheet(); }); return; }
+  if (d.rrate && ROOM) {
+    const id = ROOM.id, n = +d.rrate, cur = ROOM.rate?.[ACC.name], v = cur == n ? n - .5 : n, w = ROOM.cands.find(m => m.id == ROOM.winner);
+    ROOM.rate = {...(ROOM.rate || {}), [ACC.name]:v};
+    // die Sterne zählen auch als eigene Bewertung (wie beim Bewerten im Gruppen-Chat)
+    if (w) { remember({b:"", ...w}); S.r[w.id] = v; (S.rt = S.rt || {})[w.id] = Date.now(); if (!S.w[w.id]) S.w[w.id] = Date.now(); delete S.wl[w.id]; H.recsDirty = true; save(); }
+    refreshSheet();
+    srv("roomRate", {id, r:v}).then(x => { if (ROOM?.id == id) { ROOM = x.room; refreshSheet(); } }).catch(e => toast(e.message));
+    return;
+  }
+  if ("ragain" in d && ROOM) { const id = ROOM.id; srv("roomAgain", {id}).then(x => { ROOM = x.room; refreshSheet(); $("pane").scrollTop = 0; loadRooms(); }).catch(e => toast(e.message)); return; }
+  if ("rleave" in d && ROOM) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich verlassen?"; return; } const id = ROOM.id; srv("leaveRoom", {id}).then(() => { ROOM = null; ROOMS = (ROOMS || []).filter(r => r.id != id); close(); loadRooms(); }).catch(e => toast(e.message)); return; }
   if (d.gf) { gf = d.gf; if ("clearq" in d) { q = ""; if ($("q")) $("q").value = ""; } SR = null; srKey = ""; return render(); }
   if ("towhere" in d) { const w = $("where"); w?.scrollIntoView({block:"start", behavior:"smooth"}); w?.focus({preventScroll:true}); return; }
   if (d.detretry) { delete DET[d.detretry]; refreshSheet(); return loadDetail(d.detretry); }
@@ -1357,6 +1536,11 @@ document.addEventListener("submit", e => {
     CHAT.msgs.push({f:ACC.name, x:v}); refreshSheet(); $("pane").scrollTop = 1e6;
     srv("send", {id:CHAT.id, x:v}).then(r => { CHAT = r.chat; }).catch(e => toast(e.message));
   }
+  if (e.target.id == "nrf") {
+    const b = e.target.querySelector("button"); if (b.disabled) return;
+    b.disabled = true;
+    srv("newRoom", {n:$("nrn").value.trim()}).then(x => { if ($("nrn")) $("nrn").value = ""; ROOM = x.room; RLINK = false; openRoom(x.room.id); }).catch(e => toast(e.message)).finally(() => { b.disabled = false; });
+  }
   if (e.target.id == "af") {
     const n = $("afn").value.trim(), b = e.target.querySelector("button"); if (!n) return $("afn").focus();
     b.disabled = true;   // solange die Anfrage unterwegs ist
@@ -1376,7 +1560,7 @@ document.addEventListener("submit", e => {
   if (e.target.id == "authf") {
     if (authBusy) return;
     const name = $("au").value.trim(), pw = $("ap").value; authBusy = true; authErr = ""; refreshSheet();
-    srv(authMode, {name, pw}).then(r => { authBusy = false; setAcc({name:r.name, token:r.token}); close(); toast(authMode == "register" ? "Willkommen bei Shemflix, " + r.name + "!" : "Angemeldet"); syncDown().then(loadSocial); })
+    srv(authMode, {name, pw}).then(r => { authBusy = false; setAcc({name:r.name, token:r.token}); close(); toast(authMode == "register" ? "Willkommen bei Shemflix, " + r.name + "!" : "Angemeldet"); syncDown().then(loadSocial); loadRooms(); const inv = pendRoom(); if (inv) setTimeout(() => openRoom(inv), 250); })
       .catch(e => { authBusy = false; authErr = e.message; refreshSheet(); if ($("au")) $("au").value = name; });
   }
 });
@@ -1424,7 +1608,9 @@ async function pushOff() {
 const pushRow = () => `<button class="li card" data-push><div class="m"><b>Mitteilungen</b><span>${PUSHON ? "An: neue Nachrichten und Freundschaftsanfragen" : "Aus. Tippen, um sie einzuschalten"}</span></div><span class="sw${PUSHON ? " on" : ""}"></span></button>`;
 // Aus einer Mitteilung heraus öffnen
 function openFromUrl(u) {
-  try { const p = new URL(u, location.origin).searchParams; if (p.get("chat") && ACC) { doClose(); tab = "friends"; history.replaceState(null, "", "/freunde"); render(); openChat(p.get("chat")); } else if (p.get("tab")) goTab(p.get("tab")); } catch (e) {}
+  try { const U = new URL(u, location.origin), p = U.searchParams, rm = U.pathname.match(/^\/abstimmen\/([a-f0-9]{16})$/);
+    if (rm && ACC) { doClose(); tab = "vote"; history.replaceState(null, "", "/abstimmen"); render(); openRoom(rm[1]); }
+    else if (p.get("chat") && ACC) { doClose(); tab = "friends"; history.replaceState(null, "", "/freunde"); render(); openChat(p.get("chat")); } else if (p.get("tab")) goTab(p.get("tab")); } catch (e) {}
 }
 navigator.serviceWorker?.addEventListener("message", e => { if (e.data?.open) openFromUrl(e.data.open); });
 

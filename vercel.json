@@ -12,7 +12,8 @@
     { "source": "/", "destination": "/api/page?r=start" },
     { "source": "/:kind(film|serie)/:slug", "destination": "/api/page?kind=:kind&slug=:slug" },
     { "source": "/liste/:k", "destination": "/api/page?r=liste&k=:k" },
-    { "source": "/:r(suche|meine|freunde|filme|serien)", "destination": "/api/page?r=:r" }
+    { "source": "/abstimmen/:id", "destination": "/api/page?r=runde&id=:id" },
+    { "source": "/:r(suche|meine|freunde|abstimmen|filme|serien)", "destination": "/api/page?r=:r" }
   ],
   "headers": [
     { "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }, { "key": "Service-Worker-Allowed", "value": "/" }] },
