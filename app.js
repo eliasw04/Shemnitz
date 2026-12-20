@@ -25,7 +25,7 @@ const col = n => COLS[[...n].reduce((a, c) => a + c.charCodeAt(0), 0) % COLS.len
 const AVOFF = new Set(); window.__avoff = n => AVOFF.add(n);
 let AVV = (() => { try { return localStorage.getItem("shemflix_avv") || ""; } catch (e) { return ""; } })();
 const avVer = n => ACC && n == ACC.name && AVV ? AVV : Math.floor(Date.now() / 3.6e6);
-const av = (n, s = 40) => `<div class="av" style="background:${col(n)};width:${s}px;height:${s}px;font-size:${Math.round(s * .42)}px">${esc(n[0].toUpperCase())}${AVOFF.has(n) ? "" : `<img src="/api/avatar?u=${encodeURIComponent(n)}&v=${avVer(n)}" alt="" loading="lazy" onerror="this.remove();window.__avoff&&window.__avoff('${esc(n)}')">`}</div>`;
+const av = (n, s = 40) => `<div class="av" style="background:${col(n)};width:${s}px;height:${s}px;font-size:${Math.round(s * .42)}px">${esc(n[0].toUpperCase())}${AVOFF.has(n) ? "" : `<img src="/api/avatar?u=${encodeURIComponent(n)}&v=${avVer(n)}" alt="" decoding="sync" onerror="this.remove();window.__avoff&&window.__avoff('${esc(n)}')">`}</div>`;
 const agoT = t => t ? ago(Math.max(0, Math.floor((Date.now() - t) / 864e5))) : "";
 async function syncDown() {
   try {
@@ -1052,9 +1052,16 @@ function setMeta(t, desc) {
   if (desc) document.querySelector('meta[name=description]')?.setAttribute("content", desc);
   document.querySelector('link[rel=canonical]')?.setAttribute("href", "https://shemflix.vercel.app" + location.pathname);
 }
+// Neu zeichnen, aber schon geladene Bilder wiederverwenden. Sonst würden Profilbilder und Poster bei jedem Wechsel kurz neu laden (Flackern).
+function paint(el, html) {
+  const old = new Map();
+  for (const i of el.querySelectorAll("img")) if (i.complete && i.naturalWidth) { const k = i.outerHTML; (old.get(k) || old.set(k, []).get(k)).push(i); }
+  el.innerHTML = html;
+  if (old.size) for (const i of el.querySelectorAll("img")) { const o = old.get(i.outerHTML)?.pop(); if (o) i.replaceWith(o); }
+}
 function render() {
   const y = scrollY, f = document.activeElement?.id == "q", keep = tab == "search" ? $("q") : null;
-  $("app").innerHTML = PAGES[tab]() + foot();
+  paint($("app"), PAGES[tab]() + foot());
   if (keep && $("q") && $("q") != keep) { $("q").replaceWith(keep); if (f) keep.focus({preventScroll:true}); }
   const bt = tab == "movies" || tab == "series" || tab == "all" ? "start" : tab;
   $("tabs").innerHTML = TABS.map(t => `<a href="${TABPATH[t[0]]}" data-tab="${t[0]}"${t[0] == bt ? ' class="a" aria-current="page"' : ""}>${ic(t[2])}<span>${t[1]}</span>${t[0] == "friends" && REQ.incoming?.length ? `<i class="badge" aria-label="${REQ.incoming.length} neue Anfragen">${REQ.incoming.length}</i>` : ""}</a>`).join("");
@@ -1062,7 +1069,7 @@ function render() {
   if (!sheetFn) { const T = tab == "all" ? [(LD[LISTK]?.t || "Liste") + " - Shemflix", LD[LISTK]?.sub] : TITLES[tab] || TITLES.start; setMeta(T[0], T[1]); }
   scrollTo(0, y);
 }
-const refreshSheet = () => { if (sheetFn == dChat && CHAT && $("chatbody")) { $("chatbody").innerHTML = chatBody(CHAT); return; } if (sheetFn) { const p = $("pane"), t = p.scrollTop, a = document.activeElement, sel = p.contains(a) ? selOf(a) : null; p.innerHTML = sheetFn(); p.scrollTop = t; const h = p.querySelector("h1,h2")?.textContent.trim(); if (h) p.setAttribute("aria-label", h); if (sel && !p.contains(document.activeElement)) p.querySelector(sel)?.focus({preventScroll:true}); } };
+const refreshSheet = () => { if (sheetFn == dChat && CHAT && $("chatbody")) { paint($("chatbody"), chatBody(CHAT)); return; } if (sheetFn) { const p = $("pane"), t = p.scrollTop, a = document.activeElement, sel = p.contains(a) ? selOf(a) : null; paint(p, sheetFn()); p.scrollTop = t; const h = p.querySelector("h1,h2")?.textContent.trim(); if (h) p.setAttribute("aria-label", h); if (sel && !p.contains(document.activeElement)) p.querySelector(sel)?.focus({preventScroll:true}); } };
 // Fenster öffnen: eigener Eintrag im Browser-Verlauf (Zurück schließt es), Fokus ins Fenster, Rest der Seite gesperrt.
 let RET = null;
 const selOf = el => { if (!el || el == document.body || !el.closest) return null; if (el.id) return "#" + CSS.escape(el.id); for (const [k, v] of Object.entries(el.dataset || {})) return `[data-${k.replace(/[A-Z]/g, c => "-" + c.toLowerCase())}="${CSS.escape(v)}"]`; return null; };
