@@ -63,14 +63,15 @@ const save = () => {
   if (ACC && synced) { clearTimeout(putT); putT = setTimeout(() => srv("putState", {state:S}).catch(() => {}), 800); }
 };
 
-let tab = "start", q = "", gf = "Alle", sheetFn = null, sheetId = null;
+let tab = "start", q = "", sheetFn = null, sheetId = null;
 /* ---------- Adressen ---------- */
 const TABPATH = {start:"/", search:"/suche", lists:"/meine", friends:"/freunde", vote:"/abstimmen", movies:"/filme", series:"/serien"};
 const PATHTAB = Object.fromEntries(Object.entries(TABPATH).map(([k, v]) => [v, k]));
 let LISTK = null;   // geöffnete „Alle anzeigen“-Liste
 // Reiter, zu dem die aktuelle Ansicht gehört (Filme, Serien und Listen gehören zu Start, eigene Listen zu Meine)
 const baseTab = () => tab == "all" && MINE[LISTK] ? "lists" : tab == "movies" || tab == "series" || tab == "all" ? "start" : tab;
-const curPath = () => tab == "all" ? "/liste/" + LISTK : TABPATH[tab] || "/";
+const curPath = () => tab == "all" ? "/liste/" + LISTK : tab == "search" ? "/suche" + searchQS() : TABPATH[tab] || "/";
+const atPath = () => (tab == "search" ? location.pathname + location.search : location.pathname) == curPath();
 const H = {hot:null, recs:null, tv:null, err:null};   // Startseite
 let SR = null, srKey = "";                              // Suche
 const DET = {}, RAT = {}, GN = {};
@@ -300,6 +301,7 @@ const I = {
  layers:'<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17.5l9 5 9-5"/>',
  user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.2 3.6-7 8-7s8 2.8 8 7"/>',
  vote:'<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>',
+ filter:'<path d="M4 6h16M7 12h10M10 18h4"/>',
  clap:'<path d="M4 10h16v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 10l-.6-3.2a1 1 0 0 1 .8-1.2l13.6-2.5a1 1 0 0 1 1.2.8L19.6 7z"/><path d="M8.5 5l2.2 3.2M13.4 4.1l2.2 3.2"/>', search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
  list:'<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
  chat:'<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
@@ -411,48 +413,177 @@ function pSeries() {
    rowSec("beliebte-serien") + rowSec("top-serien") + rowSec("laeuft-gerade") + rowSec("serien-trend");
 }
 const CH = [["Alle", null], ["Filme", "movie/popular"], ["Serien", "tv/popular"], ["Action", 28], ["Komödie", 35], ["Drama", 18], ["Thriller", 53], ["Horror", 27], ["Science Fiction", 878], ["Animation", 16], ["Krimi", 80], ["Liebesfilm", 10749], ["Dokumentarfilm", 99]];
-let srT, SRFIX = null, SRP = [];
+let srT, SRFIX = null, SRP = [], SRBUSY = false, SRWHY = {};
 // Genres, die zur Eingabe passen (z. B. „thri“ → Thriller)
 const genreHits = n => { n = nz(n); if (n.length < 3) return []; return CH.filter(c => typeof c[1] == "number" && nz(c[0]).startsWith(n)).map(c => c[0]); };
+/* Suchfilter: oben vier Schnellfilter und die Genres, alles Weitere unter „Alle Filter“.
+   Der Stand steht auch in der Adresse (/suche?typ=film&genre=…), damit sich eine Suche teilen lässt. */
+const F0 = {kind:"", subs:false, rt:"", genre:-1, mood:-1, year:"", lang:"", land:"", min:0, seen:"", prov:0, status:"", fr:false};
+let F = {...F0}, FOPEN = false;
+const FRT = [["u90","Unter 90 Min."],["u120","Unter 2 Std."],["o120","Über 2 Std."]];
+const FYEAR = [["2020","2020er"],["2010","2010er"],["2000","2000er"],["1990","1990er"],["1980","1980er"],["alt","Vor 1980"]];
+const FLANG = [["de","Deutsch"],["en","Englisch"],["fr","Französisch"],["es","Spanisch"],["it","Italienisch"],["sv","Schwedisch"],["da","Dänisch"],["tr","Türkisch"],["ja","Japanisch"],["ko","Koreanisch"],["zh","Chinesisch"],["hi","Hindi"]];
+const FLAND = [["DE","Deutschland"],["AT","Österreich"],["CH","Schweiz"],["US","USA"],["GB","Großbritannien"],["FR","Frankreich"],["IT","Italien"],["ES","Spanien"],["SE","Schweden"],["DK","Dänemark"],["TR","Türkei"],["JP","Japan"],["KR","Südkorea"],["IN","Indien"],["CA","Kanada"],["AU","Australien"]];
+const slugOf = t => nz(t).replace(/ /g, "-");
+const fCount = () => Object.keys(F0).filter(k => F[k] !== F0[k]).length;
+const genreIdx = name => { const id = CH.find(c => c[0] == name)?.[1]; return typeof id == "number" ? GENRES.findIndex(g => g[1].includes(id)) : -1; };
+function searchQS() {
+  const p = new URLSearchParams(), n = q.trim();
+  if (n) p.set("q", n);
+  if (F.kind) p.set("typ", F.kind == "tv" ? "serie" : "film");
+  if (F.subs) p.set("abos", "1");
+  if (F.rt) p.set("dauer", F.rt);
+  if (F.genre > -1) p.set("genre", slugOf(GENRES[F.genre][0]));
+  if (F.mood > -1) p.set("stimmung", slugOf(MOODS[F.mood][0]));
+  if (F.year) p.set("jahr", F.year);
+  if (F.lang) p.set("sprache", F.lang);
+  if (F.land) p.set("land", F.land);
+  if (F.min) p.set("ab", F.min);
+  if (F.seen) p.set("gesehen", F.seen == "no" ? "nein" : "ja");
+  if (F.prov) p.set("dienst", F.prov);
+  if (F.status) p.set("status", F.status == "run" ? "laeuft" : "beendet");
+  if (F.fr) p.set("freunde", "1");
+  const t = p.toString(); return t ? "?" + t : "";
+}
+// Adresse → Suche. Unbekannte Werte fallen weg; „In meinen Abos“ und „Von Freunden“ gelten nur, wenn es bei dir Abos bzw. ein Konto gibt.
+function readSearchUrl() {
+  const p = new URLSearchParams(location.search), has = (l, v) => l.some(x => x[0] == v) ? v : "";
+  const nq = (p.get("q") || "").slice(0, 100);
+  const nf = {...F0, kind:{film:"movie", serie:"tv"}[p.get("typ")] || "", subs:p.get("abos") == "1" && S.subs?.length > 0, rt:has(FRT, p.get("dauer")),
+    genre:p.get("genre") ? GENRES.findIndex(g => slugOf(g[0]) == p.get("genre")) : -1, mood:p.get("stimmung") ? MOODS.findIndex(m => slugOf(m[0]) == p.get("stimmung")) : -1,
+    year:has(FYEAR, p.get("jahr")), lang:has(FLANG, p.get("sprache")), land:has(FLAND, p.get("land")), min:[6, 7, 8].includes(+p.get("ab")) ? +p.get("ab") : 0,
+    seen:{nein:"no", ja:"yes"}[p.get("gesehen")] || "", prov:/^\d{1,5}$/.test(p.get("dienst") || "") ? +p.get("dienst") : 0, status:{laeuft:"run", beendet:"end"}[p.get("status")] || "", fr:p.get("freunde") == "1" && !!ACC};
+  if (nq.trim() == q.trim() && JSON.stringify(nf) == JSON.stringify(F)) return;   // z. B. zurück aus einem Titel: Treffer bleiben stehen
+  q = nq; F = nf; SR = null; srKey = "";
+}
+const FSEL = {"f-genre":["genre", v => v === "" ? -1 : +v], "f-mood":["mood", v => v === "" ? -1 : +v], "f-rt":["rt"], "f-year":["year"], "f-min":["min", v => +v || 0], "f-seen":["seen"], "f-prov":["prov", v => +v || 0], "f-status":["status"], "f-lang":["lang"], "f-land":["land"]};
+const syncSearchUrl = () => { if (tab == "search" && !sheetFn && location.pathname == "/suche" && location.search != searchQS()) history.replaceState(history.state, "", "/suche" + searchQS()); };
+function setF(patch) { Object.assign(F, patch); SR = null; srKey = ""; render(); syncSearchUrl(); }
+// Ohne Suchwort filtert TMDB selbst („discover“).
+function discParams(k) {
+  const col = k == "movie" ? 1 : 2, g = F.genre > -1 ? GENRES[F.genre][col] : F.mood > -1 ? MOODS[F.mood][col] : null;
+  if (g && !g.length) return null;                                        // dieses Genre gibt es für die Art nicht
+  if (k == "tv" && F.rt == "o120" || k == "movie" && F.status) return null;
+  const p = {sort_by:"popularity.desc", "vote_count.gte":F.min ? (k == "movie" ? 300 : 150) : 40, include_adult:"false"};
+  if (g) p.with_genres = g.join("|");
+  if (k == "movie" && F.rt) { if (F.rt == "o120") p["with_runtime.gte"] = 120; else { p["with_runtime.gte"] = 40; p["with_runtime.lte"] = F.rt == "u90" ? 89 : 119; } }
+  if (F.year) { const d = k == "movie" ? "primary_release_date" : "first_air_date"; if (F.year != "alt") p[d + ".gte"] = F.year + "-01-01"; p[d + ".lte"] = (F.year == "alt" ? 1979 : +F.year + 9) + "-12-31"; }
+  if (F.lang) p.with_original_language = F.lang;
+  if (F.land) p.with_origin_country = F.land;
+  if (F.min) p["vote_average.gte"] = F.min;
+  const pv = F.prov ? [F.prov, ...Object.keys(PV_ALIAS).filter(a => PV_ALIAS[a] == F.prov)] : F.subs ? subIds() : null;
+  if (pv) Object.assign(p, {with_watch_providers:pv.join("|"), watch_region:"DE", with_watch_monetization_types:"flatrate|free|ads"});
+  if (k == "tv" && F.status) p.with_status = F.status == "run" ? "0" : "3|4";
+  return p;
+}
+async function discover() {
+  const jobs = (F.kind ? [F.kind] : ["movie", "tv"]).map(k => [k, discParams(k)]).filter(x => x[1]);
+  const res = await Promise.all(jobs.map(([k, p]) => Promise.all([1, 2].map(page => api("discover/" + k, {...p, page}).then(d => list(d, k)).catch(() => []))).then(a => a.flat())));
+  const out = [], seen = new Set();
+  for (let i = 0; i < Math.max(0, ...res.map(r => r.length)); i++) for (const r of res) if (r[i] && !seen.has(r[i].id)) { seen.add(r[i].id); out.push(r[i]); }
+  return out;
+}
+async function friendTitles() {
+  if (!ACC) return [];
+  const r = await srv("friendTitles"); SRWHY = {};
+  return (r.items || []).map(it => { SRWHY[it.m.id] = "Von " + it.by.slice(0, 2).join(", ") + (it.by.length > 2 ? " und " + (it.by.length - 2) + " weiteren" : ""); return {s:"", ot:"", vc:0, ...it.m}; });
+}
+// Was eine Trefferliste nicht mitliefert (Laufzeit, Anbieter, Land, Sprache, Serien-Status), wird je Titel nachgeladen.
+const INFO = {};
+async function titleInfo(id) {
+  if (INFO[id]) return INFO[id];
+  try {
+    const d = await api(kindOf(id) + "/" + numOf(id), {append_to_response:"watch/providers"});
+    PV[id] = pvOf(d["watch/providers"]?.results?.DE);
+    INFO[id] = {rn:d.runtime || 0, pv:PV[id].map(p => p.id), oc:d.origin_country?.length ? d.origin_country : (d.production_countries || []).map(c => c.iso_3166_1), ol:d.original_language || "", st:d.status || ""};
+  } catch (e) {}
+  return INFO[id];
+}
+// Filter, die hier im Browser greifen: „Gesehen“ immer; bei Suchwort oder „Von Freunden“ alle (dort filtert TMDB nicht mit).
+async function refine(r, key, local) {
+  const col = m => m.k == "movie" ? 1 : 2, hasG = (m, ids) => ids.some(g => (m.g || []).includes(g));
+  let out = r.filter(m => F.seen == "no" ? !S.w[m.id] : F.seen == "yes" ? !!S.w[m.id] : true);
+  if (F.genre > -1 && F.mood > -1) out = out.filter(m => hasG(m, MOODS[F.mood][col(m)]));
+  if (!local) return out;
+  const y0 = F.year == "alt" ? 0 : +F.year, y1 = F.year == "alt" ? 1979 : +F.year + 9;
+  out = out.filter(m => (!F.kind || m.k == F.kind) && (F.genre < 0 || hasG(m, GENRES[F.genre][col(m)])) && (F.mood < 0 || hasG(m, MOODS[F.mood][col(m)])) && (!F.year || (+m.y >= y0 && +m.y <= y1)) && (!F.min || m.v >= F.min) && !(F.rt == "o120" && m.k == "tv") && !(F.status && m.k == "movie"));
+  if (!(F.rt || F.subs || F.prov || F.land || F.lang || F.status)) return out;
+  out = out.slice(0, 40); SRBUSY = true; renderSearch();
+  const todo = [...out]; await Promise.all(Array.from({length:5}, async () => { while (todo.length && srKey == key) await titleInfo(todo.shift().id); }));
+  if (srKey == key) SRBUSY = false;
+  return out.filter(m => { const i = INFO[m.id]; if (!i) return false; const mv = m.k == "movie";
+    return (!F.rt || !mv || (F.rt == "o120" ? i.rn >= 120 : i.rn > 0 && i.rn < (F.rt == "u90" ? 90 : 120))) && (!F.subs || i.pv.some(p => S.subs.includes(p))) && (!F.prov || i.pv.includes(F.prov))
+      && (!F.land || i.oc.includes(F.land)) && (!F.lang || i.ol == F.lang) && (!F.status || (F.status == "run" ? i.st == "Returning Series" : /Ended|Cancel/.test(i.st))); });
+}
 function loadSearch() {
-  const n = q.trim(), key = n + "|" + gf;
+  const n = q.trim(), fc = fCount(), key = n + "|" + JSON.stringify(F);
   if (key == srKey && SR) return;
   srKey = key; if (!n || !SR) SR = null;   // beim Tippen alte Treffer stehen lassen, bis neue da sind
-  const c = CH.find(c => c[0] == gf)?.[1];
-  const p = n ? api("search/multi", {query:n, include_adult:"false"}).then(d => { if (srKey == key) SRP = (d.results || []).filter(r => r.media_type == "person" && r.profile_path && r.popularity > 1).slice(0, 8); return list(d); })
-    : typeof c == "number" ? api("discover/movie", {with_genres:c, sort_by:"popularity.desc", "vote_count.gte":200}).then(d => list(d, "movie"))
-    : c ? api(c).then(d => list(d, c.split("/")[0])) : api("trending/all/day").then(d => list(d));
-  SRFIX = null;
-  p.then(r => {
+  SRFIX = null; SRBUSY = false;
+  const p = F.fr ? friendTitles().then(r => n ? r.filter(m => nz(m.t).includes(nz(n))) : r)
+    : n ? Promise.all((fc ? [1, 2] : [1]).map(page => page == 1 ? api("search/multi", {query:n, include_adult:"false"}) : api("search/multi", {query:n, include_adult:"false", page}).catch(() => ({results:[]}))))
+        .then(ds => { if (srKey == key) SRP = fc ? [] : (ds[0].results || []).filter(r => r.media_type == "person" && r.profile_path && r.popularity > 1).slice(0, 8); return ds.flatMap(d => list(d)); })
+    : fc ? discover() : api("trending/all/day").then(d => list(d));
+  p.then(r => refine(r, key, !!(n || F.fr))).then(r => {
     if (srKey != key) return;
     SR = r; r.forEach(DETmeta);
     // Nichts wirklich Passendes? Dann nach ähnlich geschriebenen Titeln suchen
     const nn = nz(n);
-    if (n.length >= 3 && !r.slice(0, 5).some(m => m.vc >= 150 && (simTo(n, m) >= .8 || nz(m.t).includes(nn) || nz(m.ot).includes(nn)))) {
+    if (!fc && n.length >= 3 && !r.slice(0, 5).some(m => m.vc >= 150 && (simTo(n, m) >= .8 || nz(m.t).includes(nn) || nz(m.ot).includes(nn)))) {
       // erst wenn kurz nicht mehr getippt wird, nach ähnlich geschriebenen Titeln suchen
       setTimeout(() => { if (srKey != key) return; SRFIX = "…"; renderSearch();
       fuzzyHits(n).then(f => { if (srKey != key) return; const ids = new Set(r.slice(0, 3).map(m => m.id)); SRFIX = f.filter(m => !ids.has(m.id)); SRFIX.forEach(DETmeta); renderSearch(); });
       }, 700);
     }
     renderSearch();
-  }).catch(() => { if (srKey == key) { SR = []; renderSearch(); } });
+  }).catch(() => { if (srKey == key) { SR = []; SRBUSY = false; renderSearch(); } });
 }
 function resHtml() {
-  const gh = q.trim() ? genreHits(q) : [];
+  const n = q.trim(), fc = fCount();
+  const gh = n && F.genre < 0 ? genreHits(q) : [];
   const gen = gh.length ? `<div class="chips" style="padding-top:4px"><span class="note" style="align-self:center">Genre:</span>${gh.map(g => `<button class="chip" data-gf="${esc(g)}" data-clearq>${esc(g)}</button>`).join("")}</div>` : "";
-  const per = q.trim() && SRP?.length ? `<div class="sec"><h2>Personen</h2></div><ul class="people">${SRP.map(p => `<li><button class="person" data-person="${p.id}"><img src="${IMG}w185${esc(p.profile_path)}" alt="" width="64" height="64" loading="lazy"><b>${esc(p.name)}</b><span>${esc((p.known_for || []).map(k => k.title || k.name).filter(Boolean).slice(0, 2).join(", "))}</span></button></li>`).join("")}</ul>` : "";
+  const per = n && !fc && SRP?.length ? `<div class="sec"><h2>Personen</h2></div><ul class="people">${SRP.map(p => `<li><button class="person" data-person="${p.id}"><img src="${IMG}w185${esc(p.profile_path)}" alt="" width="64" height="64" loading="lazy"><b>${esc(p.name)}</b><span>${esc((p.known_for || []).map(k => k.title || k.name).filter(Boolean).slice(0, 2).join(", "))}</span></button></li>`).join("")}</ul>` : "";
+  if (SRBUSY) return gen + `<p class="note" role="status" style="margin:12px 0 0">Prüft Laufzeiten und Anbieter …</p>` + skel(3);
   if (!SR) return gen + skel(3);
-  const g = a => `<div class="grid" style="margin-top:12px">${a.map(m => tile(m)).join("")}</div>`;
+  const g = a => `<div class="grid" style="margin-top:12px">${a.map(m => tile(m, F.fr ? esc(SRWHY[m.id] || "") : "")).join("")}</div>`;
   const fix = SRFIX == "…" ? `<p class="note" style="margin:14px 0 0">Suche ähnlich geschriebene Titel …</p>` : SRFIX?.length ? `<div class="sec"><h2>Meintest du …</h2></div>${g(SRFIX)}` : "";
-  const cnt = `<p class="sr" role="status">${SR.length + (SRP?.length && q.trim() ? SRP.length : 0)} Treffer</p>`;
-  if (!SR.length && !per) return gen + (fix || `<p class="empty" role="status">Nichts gefunden. Prüfe die Schreibweise oder suche nach einer Person oder einem Genre.</p>`);
-  return cnt + gen + fix + (SR.length ? (fix ? `<div class="sec"><h2>Weitere Treffer</h2></div>` : q.trim() ? `<div class="sec"><h2>Filme und Serien</h2></div>` : "") + g(SR) : "") + per;
+  const cnt = `<p class="sr" role="status">${SR.length + (per ? SRP.length : 0)} Treffer</p>`;
+  // Die Seiten „Filme“ und „Serien“ (beliebt, top bewertet, demnächst) bleiben von hier aus erreichbar
+  const pg = k => `<a class="more" href="${k == "tv" ? "/serien" : "/filme"}" data-tab="${k == "tv" ? "series" : "movies"}">${k == "tv" ? "Serien" : "Filme"} entdecken ›</a>`;
+  const pages = n ? "" : !fc ? `<div class="morel">${pg("movie")}${pg("tv")}</div>` : fc == 1 && F.kind ? `<div class="morel">${pg(F.kind)}</div>` : "";
+  if (!SR.length && !per) return gen + (fix || (fc ? `<p class="empty" role="status">${F.fr && !n ? "Deine Freunde haben dazu noch nichts bewertet oder in einer öffentlichen Liste." : "Kein Titel passt zu diesen Filtern."}</p><p style="text-align:center;margin:0"><button class="chip" data-freset>Filter zurücksetzen</button></p>` : `<p class="empty" role="status">Nichts gefunden. Prüfe die Schreibweise oder suche nach einer Person oder einem Genre.</p>`));
+  return cnt + gen + pages + fix + (SR.length ? (fix ? `<div class="sec"><h2>Weitere Treffer</h2></div>` : n ? `<div class="sec"><h2>Filme und Serien</h2></div>` : "") + g(SR) : "") + per;
 }
 const renderSearch = () => { const r = $("res"); if (r) r.innerHTML = resHtml(); };
+function fPanel() {
+  const sel = (id, label, opts, val, first = "Egal") => `<div class="lbar"><label for="${id}">${label}</label><select class="field" id="${id}"><option value="">${first}</option>${opts.map(([v, t]) => `<option value="${v}"${String(val) === String(v) ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></div>`;
+  return `<div class="fpanel" id="fpanel" role="group" aria-label="Alle Filter">
+   ${sel("f-genre", "Genre", GENRES.map((g, i) => [i, g[0]]), F.genre > -1 ? F.genre : "")}
+   ${sel("f-mood", "Stimmung", MOODS.map((m, i) => [i, m[0]]), F.mood > -1 ? F.mood : "")}
+   ${sel("f-rt", "Laufzeit", FRT, F.rt)}
+   ${sel("f-year", "Jahr", FYEAR, F.year)}
+   ${sel("f-min", "Bewertung", [[6, "Ab 6 von 10"], [7, "Ab 7 von 10"], [8, "Ab 8 von 10"]], F.min || "")}
+   ${sel("f-seen", "Gesehen", [["no", "Noch nicht gesehen"], ["yes", "Schon gesehen"]], F.seen, "Alle")}
+   ${sel("f-prov", "Anbieter", (PROVS || []).map(p => [p.provider_id, p.provider_name]), F.prov || "")}
+   ${sel("f-status", "Serien", [["run", "Läuft noch"], ["end", "Abgeschlossen"]], F.status)}
+   ${sel("f-lang", "Sprache", FLANG, F.lang)}
+   ${sel("f-land", "Land", FLAND, F.land)}
+   ${ACC && FRIENDS?.length ? `<button class="li card" data-ffr role="switch" aria-checked="${F.fr}"><div class="m"><b>Von Freunden</b><span>Nur Titel, die Freunde bewertet oder in einer öffentlichen Liste haben</span></div><span class="sw${F.fr ? " on" : ""}"></span></button>` : ""}
+   <div class="fbtns">${fCount() ? `<button class="chip" data-freset>Zurücksetzen</button>` : ""}<button class="chip" data-fshare>Suche teilen</button></div></div>`;
+}
+async function shareSearch() {
+  const url = location.origin + "/suche" + searchQS();
+  if (navigator.share && !finePointer()) return navigator.share({title:"Shemflix", url}).catch(() => {});
+  try { await navigator.clipboard.writeText(url); toast("Link kopiert"); } catch (e) { toast("Kopieren ging nicht. Die Adresse oben im Browser ist der Link."); }
+}
 function pSearch() {
   loadSearch();
+  const fc = fCount(), ch = (attr, on, t) => `<button class="chip${on ? " a" : ""}" ${attr} aria-pressed="${!!on}">${t}</button>`;
   return head() + `<h1 class="sr">Suche</h1><form role="search" class="search" onsubmit="return false"><label for="q" class="sr">Film, Serie, Person oder Genre suchen</label>${ic("search",20)}<input id="q" type="search" placeholder="Film, Serie, Person oder Genre" value="${esc(q)}" autocomplete="off" enterkeyhint="search" aria-controls="res"></form>` +
-   `<div class="chips" id="gfchips"${q.trim() ? " hidden" : ""}>${CH.map(c => c[0] == "Filme" ? `<a class="chip" href="/filme" data-tab="movies">Filme</a>` : c[0] == "Serien" ? `<a class="chip" href="/serien" data-tab="series">Serien</a>` : `<button class="chip${c[0] == gf ? " a" : ""}" data-gf="${esc(c[0])}" aria-pressed="${c[0] == gf}">${esc(c[0])}</button>`).join("")}</div>` +
+   `<div class="chips" id="gfchips"><button class="chip fall${FOPEN ? " o" : ""}" data-fopen aria-expanded="${FOPEN}">${ic("filter",16)} Alle Filter${fc ? " · " + fc : ""}</button>` +
+     ch('data-fq="movie"', F.kind == "movie", "Filme") + ch('data-fq="tv"', F.kind == "tv", "Serien") + ch('data-fq="subs"', F.subs, "In meinen Abos") + ch('data-fq="u120"', F.rt == "u120", "Unter 2 Std.") +
+     CH.filter(c => typeof c[1] == "number").map(c => ch(`data-gf="${esc(c[0])}"`, F.genre > -1 && F.genre == genreIdx(c[0]), esc(c[0]))).join("") + `</div>` +
+   (FOPEN ? fPanel() : "") +
    `<div id="res" aria-live="polite">${resHtml()}</div>`;
 }
 // Eigene Listen als ganze Seite („Alle anzeigen“ unter Meine)
@@ -1649,7 +1780,7 @@ let closeT = null;
 // Seite wurde direkt auf einem Titel geöffnet (/film/…): Bis das Fenster zu ist, lädt die Startseite dahinter ihr großes Titelbild nicht (es wäre verdeckt und bremst nur).
 let COLD = /^\/(film|serie)\/\d+/.test(location.pathname);
 // Schließen per Knopf/Escape/Wischen: über den Verlauf, damit „Zurück“ und Knopf dasselbe tun
-function close() { if (sheetFn && history.state?.sheet) return history.back(); doClose(); if (location.pathname != curPath()) history.replaceState(null, "", curPath()); }
+function close() { if (sheetFn && history.state?.sheet) return history.back(); doClose(); if (!atPath()) history.replaceState(null, "", curPath()); }
 function doClose() {
   clearInterval(pollT); const was = !!sheetFn; sheetFn = null; sheetId = null; document.body.style.overflow = "";
   $("app").inert = false; document.querySelector("nav.tabs").inert = false;
@@ -1667,7 +1798,7 @@ const upd = () => { save(); render(); refreshSheet(); };
 function goTab(t, quiet) {
   if (!PAGES[t] || t == "all") t = "start";
   doClose(); tab = t;
-  if (location.pathname != curPath()) history.pushState(null, "", curPath());
+  if (!atPath()) history.pushState(null, "", curPath());
   if (t == "friends") loadSocial();
   if (t == "vote") loadRooms();
   scrollTo(0, 0); render();
@@ -1691,8 +1822,10 @@ function route() {
   const lm = p.match(/^\/liste\/([a-z-]+)$/);
   if (lm && (LD[lm[1]] || MINE[lm[1]])) { tab = "all"; LISTK = lm[1]; }
   else tab = PATHTAB[p] || "start";
+  if (tab == "search") readSearchUrl();
   if (tab == "vote") loadRooms();
   if (sheetFn) doClose(); else render();
+  syncSearchUrl();
 }
 addEventListener("popstate", route);
 document.addEventListener("click", e => {
@@ -1707,7 +1840,16 @@ document.addEventListener("click", e => {
   if (d.rowretry) { delete ROWS[d.rowretry]; return render(); }
   if (d.scroll) { const r = $("row-" + d.row); r?.scrollBy({left:+d.scroll * r.clientWidth * .85, behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); return; }
   if ("undo" in d) { const u = UNDO; UNDO = null; $("toast").classList.remove("o", "act"); u?.(); return; }
-  if (d.genre) { gf = d.genre; q = ""; SR = null; srKey = ""; return goTab("search"); }
+  if (d.genre) { F = {...F0, kind:"movie", genre:genreIdx(d.genre)}; q = ""; SR = null; srKey = ""; return goTab("search", true); }
+  if ("fopen" in d) { FOPEN = !FOPEN; render(); if (FOPEN && !PROVS) loadProvs().then(() => { if (tab == "search" && FOPEN && !sheetFn) render(); }); return; }
+  if (d.fq) {
+    if (d.fq == "subs") { if (!S.subs?.length) { toast("Wähle zuerst deine Abos"); open(dSubs); return loadProvs(); } return setF({subs:!F.subs}); }
+    if (d.fq == "u120") return setF({rt:F.rt == "u120" ? "" : "u120"});
+    return setF({kind:F.kind == d.fq ? "" : d.fq});
+  }
+  if ("ffr" in d) return setF({fr:!F.fr});
+  if ("freset" in d) { F = {...F0}; SR = null; srKey = ""; render(); syncSearchUrl(); return document.querySelector("[data-fopen]")?.focus({preventScroll:true}); }
+  if ("fshare" in d) return shareSearch();
   if ("retry" in d) { H.err = null; render(); return loadHome(); }
   if (d.open) { if ("where" in d) WHERE = d.open; return showDetail(d.open); }
   if (d.w) { const id = d.w; keep(id); if (S.w[id]) { const old = S.w[id], on = S.wn?.[id]; delete S.w[id]; if (S.wn) delete S.wn[id]; toast("Nicht mehr als gesehen markiert", () => { S.w[id] = old; if (on) (S.wn = S.wn || {})[id] = on; upd(); }); } else { const wl = S.wl[id]; S.w[id] = Date.now(); delete S.wl[id]; toast("Abgehakt. Wie fandest du ihn?", () => { delete S.w[id]; if (wl) S.wl[id] = wl; upd(); }); } return upd(); }
@@ -1845,7 +1987,7 @@ document.addEventListener("click", e => {
   }
   if ("ragain" in d && ROOM) { const id = ROOM.id; srv("roomAgain", {id}).then(x => { ROOM = x.room; refreshSheet(); $("pane").scrollTop = 0; loadRooms(); }).catch(e => toast(e.message)); return; }
   if ("rleave" in d && ROOM) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich verlassen?"; return; } const id = ROOM.id; srv("leaveRoom", {id}).then(() => { ROOM = null; ROOMS = (ROOMS || []).filter(r => r.id != id); close(); loadRooms(); }).catch(e => toast(e.message)); return; }
-  if (d.gf) { gf = d.gf; if ("clearq" in d) { q = ""; if ($("q")) $("q").value = ""; } SR = null; srKey = ""; return render(); }
+  if (d.gf) { const i = genreIdx(d.gf), cq = "clearq" in d; if (cq) { q = ""; if ($("q")) $("q").value = ""; } return setF({genre:F.genre == i && !cq ? -1 : i}); }
   if ("towhere" in d) { const w = $("where"); w?.scrollIntoView({block:"start", behavior:"smooth"}); w?.focus({preventScroll:true}); return; }
   if (d.detretry) { delete DET[d.detretry]; refreshSheet(); return loadDetail(d.detretry); }
   if (d.person) { PERSON = null; open(dPerson); api("person/" + d.person, {append_to_response:"combined_credits"}).then(p => { PERSON = p; refreshSheet(); $("pane").setAttribute("aria-label", p.name); }).catch(() => { PERSON = {_err:true}; refreshSheet(); }); return; }
@@ -1879,13 +2021,14 @@ document.addEventListener("input", e => {
   if (e.target.id == "gifq") { GIFQ = e.target.value.trim(); clearTimeout(gifT); if (GIFQ.length == 1) return; gifT = setTimeout(() => gifLoad(GIFQ), 450); return; }
   if (e.target.id == "tnq") return tnSearch(e.target.value);
   if (e.target.id == "impt") { IMP.text = e.target.value; return; }
-  if (e.target.id == "q") { q = e.target.value; const ch = $("gfchips"); if (ch) ch.hidden = !!q.trim(); clearTimeout(srT); srT = setTimeout(() => { if ($("res")) { loadSearch(); renderSearch(); } }, 250); }
+  if (e.target.id == "q") { q = e.target.value; clearTimeout(srT); srT = setTimeout(() => { if ($("res")) { loadSearch(); renderSearch(); syncSearchUrl(); } }, 250); }
   if (e.target.id == "ln") { const l = S.lists.find(l => l.id == e.target.dataset.l); if (!l) return; l.n = e.target.value || "Ohne Namen"; save(); if (tab == "lists") $("app").innerHTML = pLists(); }
   if (e.target.id == "ld") { const l = S.lists.find(l => l.id == e.target.dataset.l); if (!l) return; const v = e.target.value.slice(0, 280); if (v.trim()) l.d = v; else delete l.d; clearTimeout(ldT); ldT = setTimeout(save, 600); return; }
 });
 document.addEventListener("change", async e => {
   if (e.target.id == "ls" || e.target.id == "lc") { const l = S.lists.find(l => l.id == e.target.dataset.l); if (!l) return; const k = e.target.id == "ls" ? "s" : "c"; if (e.target.value) l[k] = e.target.value; else delete l[k]; if (k == "s") LORD = false; return upd(); }
   if (e.target.id == "lg") { LF.genre = +e.target.value || 0; return refreshSheet(); }
+  if (FSEL[e.target.id]) { const [k, fn] = FSEL[e.target.id]; return setF({[k]:fn ? fn(e.target.value) : e.target.value}); }
   if (e.target.id == "avimg" && e.target.files[0]) {
     try { const file = e.target.files[0]; e.target.value = ""; const img = await cropImage(file); if (!img) return; await srv("setAvatar", {img}); AVV = String(Date.now()); try { localStorage.setItem("shemflix_avv", AVV); } catch (er) {} AVOFF.delete(ACC.name); toast("Profilbild gespeichert"); refreshSheet(); render(); } catch (err) { toast(err.message); }
     return;

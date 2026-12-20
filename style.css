@@ -465,3 +465,9 @@ select.field{min-height:44px;appearance:auto;font:inherit;font-size:16px;color:v
 .expl{margin:6px 2px 0;display:grid;justify-items:start}
 .imp .dupn{color:var(--ink);font-weight:600}
 .impu{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.impu .m{flex:1 1 170px}.impu .note{display:block}
+/* Suche: Knopf „Alle Filter“, ausgeklappte Filter, Links zu den Seiten Filme und Serien */
+.chip.fall{gap:6px;background:var(--card);border:1px solid var(--line)}.chip.fall.o{background:var(--card2)}
+.fpanel{display:grid;gap:10px;margin:8px 0 4px}.fpanel .lbar label{min-width:84px}
+.fbtns{display:flex;gap:8px;flex-wrap:wrap}
+.morel{display:flex;gap:4px 20px;flex-wrap:wrap;margin-top:6px}
+@media(min-width:700px){.fpanel{grid-template-columns:1fr 1fr;column-gap:20px}.fpanel>.li,.fpanel>.fbtns{grid-column:1/-1}}

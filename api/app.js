@@ -222,6 +222,20 @@ const A = {
     items.sort((a, b) => b.t - a.t);
     return { items: items.slice(0, 60) };
   },
+  // Für den Suchfilter „Von Freunden“: Titel, die Freunde bewertet oder in einer öffentlichen Liste haben (ohne Merkliste, ohne private Listen)
+  async friendTitles(req) {
+    const u = await who(req), fr = (await one("SMEMBERS", "friends:" + u)) || [];
+    if (!fr.length) return { items: [] };
+    const states = await redis(...fr.map(f => ["GET", "state:" + f]));
+    const by = new Map();
+    const add = (id, f, s, t) => { const m = s.meta?.[id]; if (!m || !/^[mt]\d+$/.test(id)) return; const o = by.get(id) || { m: { id, k: m.k, t: m.t, y: m.y, d: m.d || "", g: m.g || [], p: m.p || "", b: "", v: m.v || 0 }, by: [], t: 0 }; if (!o.by.includes(f)) o.by.push(f); o.t = Math.max(o.t, t || 0); by.set(id, o); };
+    fr.forEach((f, i) => {
+      const s = states[i] ? JSON.parse(states[i]) : null; if (!s) return;
+      for (const id of Object.keys(s.r || {})) add(id, f, s, s.rt?.[id] || s.w?.[id] || 0);
+      for (const l of s.lists || []) if (l.pub) for (const id of l.items || []) add(id, f, s, 0);
+    });
+    return { items: [...by.values()].sort((a, b) => b.by.length - a.by.length || b.t - a.t).slice(0, 300) };
+  },
   async profile(req, b) {
     const u = await who(req), f = String(b.name || "").toLowerCase();
     if (f != u && !(await isFriend(u, f))) throw new Fail("Nur für Freunde sichtbar", 403);
