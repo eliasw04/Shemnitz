@@ -407,11 +407,13 @@ function stepEp(id, dir) {
 }
 
 /* ---------- Was schauen wir heute? ---------- */
-const MOODS = [["Lustig",[35],[35]],["Spannend",[53,80],[80,9648]],["Gefühlvoll",[18,10749],[18]],["Action",[28,12],[10759]],["Gruselig",[27],[9648]],["Fantastisch",[878,14],[10765]],["Zum Nachdenken",[99,36],[99,18]],["Animiert",[16],[16]]];
-const TIMES = {movie:[["Unter 1,5 Std", 95],["Bis 2 Std", 125],["Egal", 0]], tv:[["Kurze Folgen", 35],["Folgen bis 1 Std", 65],["Egal", 0]]};
-let TN = {kind:"movie", mood:null, genre:null, time:2, res:null, busy:false, note:""};
-const GENRES = {movie:[[28,"Action"],[12,"Abenteuer"],[16,"Animation"],[35,"Komödie"],[80,"Krimi"],[99,"Doku"],[18,"Drama"],[10751,"Familie"],[14,"Fantasy"],[36,"Historie"],[27,"Horror"],[10402,"Musik"],[9648,"Mystery"],[10749,"Liebesfilm"],[878,"Science-Fiction"],[53,"Thriller"],[10752,"Krieg"],[37,"Western"]],
- tv:[[10759,"Action & Abenteuer"],[16,"Animation"],[35,"Komödie"],[80,"Krimi"],[99,"Doku"],[18,"Drama"],[10751,"Familie"],[9648,"Mystery"],[10765,"Sci-Fi & Fantasy"],[10768,"Krieg & Politik"],[37,"Western"],[10764,"Reality"]]};
+// Jede Auswahl: [Name, Film-Genre-IDs, Serien-Genre-IDs]
+const MOODS = [["Lustig",[35],[35]],["Spannend",[53,80],[80,9648]],["Gefühlvoll",[18,10749],[18]],["Actionreich",[28,12],[10759]],["Gruselig",[27],[9648]],["Fantastisch",[878,14],[10765]],["Zum Nachdenken",[99,36],[99,18]],["Leicht & entspannt",[10751,16,35],[10751,16,35]]];
+const GENRES = [["Action",[28],[10759]],["Abenteuer",[12],[10759]],["Animation",[16],[16]],["Komödie",[35],[35]],["Krimi",[80],[80]],["Doku",[99],[99]],["Drama",[18],[18]],["Familie",[10751],[10751]],["Fantasy",[14],[10765]],["Historie",[36],[10768]],["Horror",[27],[9648]],["Mystery",[9648],[9648]],["Liebe",[10749],[18]],["Science-Fiction",[878],[10765]],["Thriller",[53],[80,9648]],["Krieg",[10752],[10768]],["Western",[37],[37]],["Musik",[10402],[]],["Reality",[],[10764]]];
+const TIMES = [["Wenig Zeit", 95, 35],["Normal", 125, 65],["Egal", 0, 0]];
+let TN = {kinds:["movie"], moods:[], genres:[], time:2, likes:[], q:"", sugg:null, res:null, busy:false, note:""};
+const tog = (arr, v) => arr.includes(v) ? arr.filter(x => x != v) : [...arr, v];
+const tnIds = k => { const col = k == "movie" ? 1 : 2; return [...new Set([...TN.moods.map(i => MOODS[i][col]), ...TN.genres.map(i => GENRES[i][col])].flat())]; };
 // Ähnlichkeit zu Titeln, die man hoch bewertet hat
 async function likedSimilar() {
   const liked = Object.entries(S.r).filter(e => e[1] >= 4 && S.meta[e[0]]).sort((a, b) => b[1] - a[1] || (S.rt?.[b[0]] || 0) - (S.rt?.[a[0]] || 0)).slice(0, 5).map(e => e[0]);
@@ -421,48 +423,72 @@ async function likedSimilar() {
 }
 async function rollTonight() {
   TN.busy = true; TN.res = null; TN.note = ""; refreshSheet();
-  const k = TN.kind, mood = TN.mood == null ? null : MOODS[TN.mood], t = TIMES[k][TN.time][1];
-  const moodIds = mood ? (k == "movie" ? mood[1] : mood[2]) : [];
-  // Genre gewählt: muss passen (UND); Stimmung zählt dann als Bonus. Sonst Stimmung als ODER-Filter.
-  const base = {sort_by:"popularity.desc", "vote_average.gte":6.6, "vote_count.gte":k == "movie" ? 300 : 120, watch_region:"DE"};
-  if (TN.genre != null) base.with_genres = String(TN.genre); else if (moodIds.length) base.with_genres = moodIds.join("|");
-  if (t) base["with_runtime.lte"] = t;
-  const subs = S.subs?.length && S.onlySubs ? {with_watch_providers:S.subs.join("|"), with_watch_monetization_types:"flatrate|free|ads"} : {};
-  const pick = async params => {
-    const pages = await Promise.all([1, 2, 3].map(page => api("discover/" + k, {...params, page}).catch(() => ({results:[]}))));
-    return pages.flatMap(d => list(d, k)).filter(m => m.p && !S.w[m.id]);
-  };
+  const kinds = TN.kinds.length ? TN.kinds : ["movie", "tv"], useSubs = S.subs?.length && S.onlySubs;
+  const pool = new Map(), add = (m, extra = {}) => { if (!m.p || S.w[m.id] || !kinds.includes(m.k)) return; const o = pool.get(m.id) || {m, like:null, sub:false}; Object.assign(o, extra); pool.set(m.id, o); };
   try {
-    let r = await pick({...base, ...subs});
-    if (r.length < 3 && subs.with_watch_providers) { TN.note = "In deinen Abos gab es zu wenig, daher auch andere Anbieter."; r = r.concat((await pick(base)).filter(m => !r.some(x => x.id == m.id))); }
-    // Nach eigenem Geschmack ordnen: Genre-Vorlieben aus Bewertungen, Nähe zu Lieblingstiteln, Kritiken, Freunde, Stimmung
-    const g = taste(), sim = await likedSimilar(), seen = new Set(), fav = new Set((FEED || []).filter(x => x.r >= 4).map(x => x.id));
-    r = r.filter(m => !seen.has(m.id) && seen.add(m.id)).map(m => {
-      const gs = m.g.reduce((a, x) => a + (g[x] || 0), 0), mb = TN.genre != null && moodIds.some(x => m.g.includes(x)) ? 1.5 : 0;
-      const top = m.g.filter(x => (g[x] || 0) > 0 && GN[x]).sort((a, b) => g[b] - g[a])[0];
-      m.why = sim.has(m.id) ? "Ähnlich wie " + sim.get(m.id) + ", das du mochtest" : fav.has(m.id) ? "Deine Freunde lieben ihn" : top ? "Passt zu deiner Vorliebe für " + GN[top] : "Sehr gut bewertet: ★ " + m.v;
-      return {m, score: gs * 1.2 + (sim.has(m.id) ? 3 : 0) + (fav.has(m.id) ? 1.5 : 0) + mb + m.v * .8 + Math.random() * 1.2};
-    }).sort((a, b) => b.score - a.score).slice(0, 8).map(x => x.m);
-    // aus den besten 8 drei auswählen, damit „Neu würfeln“ Abwechslung bringt
+    const jobs = [];
+    // 1) „Ähnlich wie …“: Empfehlungen und ähnliche Titel zu den eingegebenen Titeln
+    for (const l of TN.likes) for (const sub of ["recommendations", "similar"])
+      jobs.push(api(kindOf(l.id) + "/" + numOf(l.id) + "/" + sub).then(d => list(d, kindOf(l.id)).forEach(m => add(m, {like:l.t}))).catch(() => {}));
+    // 2) Stimmung/Genre/Zeit über die Suche nach Kriterien
+    if (TN.moods.length || TN.genres.length || !TN.likes.length) for (const k of kinds) {
+      const ids = tnIds(k), t = TIMES[TN.time][k == "movie" ? 1 : 2];
+      const base = {sort_by:"popularity.desc", "vote_average.gte":6.6, "vote_count.gte":k == "movie" ? 300 : 120, watch_region:"DE"};
+      if (ids.length) base.with_genres = ids.join("|");
+      if (t) base["with_runtime.lte"] = t;
+      const variants = useSubs ? [{...base, with_watch_providers:S.subs.join("|"), with_watch_monetization_types:"flatrate|free|ads"}, base] : [base];
+      variants.forEach((v, vi) => [1, 2].forEach(page => jobs.push(api("discover/" + k, {...v, page}).then(d => list(d, k).forEach(m => add(m, vi == 0 && useSubs ? {sub:true} : {}))).catch(() => {}))));
+    }
+    await Promise.all(jobs);
+    // Nach eigenem Geschmack ordnen
+    const g = taste(), sim = await likedSimilar(), fav = new Set((FEED || []).filter(x => x.r >= 4).map(x => x.id));
+    const likedG = new Set(TN.likes.flatMap(l => l.g || []));
+    let r = [...pool.values()].map(o => {
+      const m = o.m, want = tnIds(m.k), hits = want.filter(x => m.g.includes(x)).length;
+      const gs = m.g.reduce((a, x) => a + (g[x] || 0), 0), top = m.g.filter(x => (g[x] || 0) > 0 && GN[x]).sort((a, b) => g[b] - g[a])[0];
+      const why = o.like ? "Ähnlich wie " + o.like : sim.has(m.id) ? "Ähnlich wie " + sim.get(m.id) + ", das du mochtest" : fav.has(m.id) ? "Deine Freunde lieben ihn" : top ? "Passt zu deiner Vorliebe für " + GN[top] : "Sehr gut bewertet: ★ " + m.v;
+      const score = gs * 1.2 + (o.like ? 4 : 0) + (sim.has(m.id) ? 2.5 : 0) + (fav.has(m.id) ? 1.5 : 0) + hits * 1.5 - (want.length && !hits ? 3 : 0)
+        + m.g.filter(x => likedG.has(x)).length * .5 + (o.sub ? 1.5 : 0) + m.v * .8 + Math.random() * 1.2;
+      return {m, score, why, sub:o.sub};
+    }).sort((a, b) => b.score - a.score).slice(0, 10);
+    if (useSubs) {
+      await Promise.all(r.map(async x => { x.on = await subName(x.m.id); }));
+      const inSub = r.filter(x => x.on);
+      if (inSub.length >= 3) r = inSub; else if (r.length) TN.note = "In deinen Abos gab es nicht genug Passendes, daher auch andere Anbieter.";
+    }
+    r = r.slice(0, 7);
     for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; }
-    TN.res = r.slice(0, 3).sort((a, b) => b.v - a.v); TN.res.forEach(DETmeta);
-    await Promise.all(TN.res.map(async m => { m.on = S.subs?.length ? await subName(m.id) : null; }));
+    TN.res = r.slice(0, 3).sort((a, b) => b.score - a.score).map(x => Object.assign(x.m, {why:x.why, on:x.on || null}));
+    TN.res.forEach(DETmeta);
   } catch (e) { TN.res = []; TN.note = "Gerade konnte nichts geladen werden."; }
   TN.busy = false; refreshSheet();
 }
+let tnT;
+function tnSearch(v) {
+  TN.q = v; clearTimeout(tnT);
+  if (v.trim().length < 2) { TN.sugg = null; return drawSugg(); }
+  tnT = setTimeout(() => api("search/multi", {query:v.trim(), include_adult:"false"}).then(d => { if (TN.q != v) return; TN.sugg = list(d).filter(m => m.p).slice(0, 5); drawSugg(); }).catch(() => {}), 300);
+}
+const suggHtml = () => TN.sugg ? (TN.sugg.length ? TN.sugg.map(m => `<button class="li sg" data-tnlike="${m.id}"><div style="width:36px;flex:none">${poster(m)}</div><div class="m"><b>${esc(m.t)}</b><span>${esc([m.y, kindName(m)].filter(Boolean).join(" · "))}</span></div>${ic("plus",18)}</button>`).join("") : `<p class="note">Nichts gefunden.</p>`) : "";
+const drawSugg = () => { const e = $("tnsugg"); if (e) e.innerHTML = suggHtml(); };
 function dTonight() {
-  const chip = (attr, i, on, txt) => `<button class="chip${on ? " a" : ""}" ${attr}="${i}">${txt}</button>`;
+  const chip = (attr, v, on, txt) => `<button class="chip${on ? " a" : ""}" ${attr}="${v}">${on ? "✓ " : ""}${txt}</button>`;
+  const ready = TN.moods.length || TN.genres.length || TN.likes.length;
   return `<div class="db" style="padding-top:22px"><button class="x" data-close aria-label="Schließen" style="background:var(--card2);color:var(--ink)">${ic("x",20)}</button>
-  <h2 style="font-size:28px">Was schauen wir heute?</h2>
-  <div><h3>Film oder Serie?</h3><div class="chips" style="padding-top:0">${chip("data-tk", "movie", TN.kind == "movie", "Film")}${chip("data-tk", "tv", TN.kind == "tv", "Serie")}</div></div>
-  <div><h3>Worauf habt ihr Lust?</h3><div class="chips" style="padding-top:0;flex-wrap:wrap">${MOODS.map((m, i) => chip("data-tm", i, TN.mood == i, m[0])).join("")}</div></div>
-  <div><h3>Genre <span style="font-weight:400">(optional)</span></h3><div class="chips" style="padding-top:0;flex-wrap:wrap">${chip("data-tg", "", TN.genre == null, "Egal")}${GENRES[TN.kind].map(g => chip("data-tg", g[0], TN.genre == g[0], g[1])).join("")}</div></div>
-  <div><h3>Wie viel Zeit?</h3><div class="chips" style="padding-top:0;flex-wrap:wrap">${TIMES[TN.kind].map((t, i) => chip("data-tt", i, TN.time == i, t[0])).join("")}</div></div>
-  <button class="btn" data-roll ${TN.mood == null && TN.genre == null ? "disabled style=\"opacity:.5\"" : ""}>${ic("dice",18)} ${TN.res ? "Neu würfeln" : "Zeig mir 3 Titel"}</button>
+  <h2 style="font-size:28px">Was schauen wir heute?</h2><p class="note" style="margin:0">Überall kannst du mehreres antippen.</p>
+  <div><h3>Film oder Serie?</h3><div class="chips" style="padding-top:0">${chip("data-tk", "movie", TN.kinds.includes("movie"), "Film")}${chip("data-tk", "tv", TN.kinds.includes("tv"), "Serie")}</div></div>
+  <div><h3>Ähnlich wie …</h3>
+   ${TN.likes.length ? `<div class="chips" style="padding-top:0;flex-wrap:wrap">${TN.likes.map(l => `<button class="chip a" data-tnunlike="${l.id}">${esc(l.t)} ${ic("x",14)}</button>`).join("")}</div>` : ""}
+   <label class="search" style="margin-top:6px">${ic("search",20)}<input id="tnq" type="search" placeholder="Film oder Serie eintippen" value="${esc(TN.q)}" autocomplete="off" enterkeyhint="search"></label>
+   <div id="tnsugg" class="list" style="margin-top:6px">${suggHtml()}</div></div>
+  <div><h3>Worauf habt ihr Lust?</h3><div class="chips" style="padding-top:0;flex-wrap:wrap">${MOODS.map((m, i) => chip("data-tm", i, TN.moods.includes(i), m[0])).join("")}</div></div>
+  <div><h3>Genres</h3><div class="chips" style="padding-top:0;flex-wrap:wrap">${GENRES.map((g, i) => chip("data-tg", i, TN.genres.includes(i), g[0])).join("")}</div></div>
+  <div><h3>Wie viel Zeit?</h3><div class="chips" style="padding-top:0;flex-wrap:wrap">${TIMES.map((t, i) => chip("data-tt", i, TN.time == i, t[0])).join("")}</div><p class="note" style="margin:4px 0 0">Wenig Zeit: Filme bis 1,5 Std, Serien mit ca. 30-Minuten-Folgen.</p></div>
+  <button class="btn" data-roll ${ready ? "" : "style=\"opacity:.5\""}>${ic("dice",18)} ${TN.res ? "Neu würfeln" : "Zeig mir 3 Titel"}</button>
   ${TN.busy ? `<p class="empty">Sucht passende Titel …</p>` : ""}
   ${TN.note ? `<p class="note" style="margin:0">${esc(TN.note)}</p>` : ""}
-  ${TN.res ? (TN.res.length ? `<div class="list">${TN.res.map(m => `<button class="card li" data-open="${m.id}"><div style="width:72px;flex:none">${poster(m)}</div><div class="m"><b>${esc(m.t)}</b><span>${esc([m.y, m.g.map(g => GN[g]).filter(Boolean).slice(0, 2).join(", "), m.v ? "★ " + m.v : ""].filter(Boolean).join(" · "))}</span>${m.on ? `<span class="note" style="color:var(--acc2)">In deinem Abo: ${esc(m.on)}</span>` : ""}${m.why ? `<span class="note"><b>${esc(m.why)}</b></span>` : ""}<span class="note">${esc((m.s || "").slice(0, 120))}${(m.s || "").length > 120 ? " …" : ""}</span></div></button>`).join("")}</div>
-   ${ACC && CHATL?.length && TN.res.length ? `<div><h3>Gruppe abstimmen lassen</h3><div class="chips" style="padding-top:0;flex-wrap:wrap">${CHATL.map(c => `<button class="chip" data-tnshare="${esc(c.id)}">${ic("send",14)} ${esc(c.n)}</button>`).join("")}</div></div>` : ""}` : `<p class="empty">Nichts Passendes gefunden. Probier eine andere Stimmung.</p>`) : ""}
+  ${TN.res ? (TN.res.length ? `<div class="list">${TN.res.map(m => `<button class="card li" data-open="${m.id}"><div style="width:72px;flex:none">${poster(m)}</div><div class="m"><b>${esc(m.t)}</b><span>${esc([m.y, kindName(m), m.g.map(g => GN[g]).filter(Boolean).slice(0, 2).join(", "), m.v ? "★ " + m.v : ""].filter(Boolean).join(" · "))}</span>${m.on ? `<span class="note" style="color:var(--acc2)">In deinem Abo: ${esc(m.on)}</span>` : ""}${m.why ? `<span class="note"><b>${esc(m.why)}</b></span>` : ""}<span class="note">${esc((m.s || "").slice(0, 120))}${(m.s || "").length > 120 ? " …" : ""}</span></div></button>`).join("")}</div>
+   ${ACC && CHATL?.length ? `<div><h3>Gruppe abstimmen lassen</h3><div class="chips" style="padding-top:0;flex-wrap:wrap">${CHATL.map(c => `<button class="chip" data-tnshare="${esc(c.id)}">${ic("send",14)} ${esc(c.n)}</button>`).join("")}</div></div>` : ""}` : `<p class="empty">Nichts Passendes gefunden. Probier eine andere Auswahl.</p>`) : ""}
   </div>`;
 }
 
@@ -545,11 +571,13 @@ document.addEventListener("click", e => {
   if (d.sub) { const id = +d.sub, i = S.subs.indexOf(id); if (i > -1) S.subs.splice(i, 1); else S.subs.push(id); H.recsDirty = true; save(); return refreshSheet(); }
   if ("onlysubs" in d) { S.onlySubs = !S.onlySubs; H.recsDirty = true; save(); return refreshSheet(); }
   if ("tonight" in d) { TN.res = null; TN.note = ""; return open(dTonight); }
-  if (d.tk) { TN.kind = d.tk; TN.time = 2; TN.genre = null; TN.res = null; return refreshSheet(); }
-  if ("tg" in d) { TN.genre = d.tg === "" ? null : +d.tg; return refreshSheet(); }
-  if (d.tm) { TN.mood = TN.mood == +d.tm ? null : +d.tm; return refreshSheet(); }
+  if (d.tk) { TN.kinds = tog(TN.kinds, d.tk); return refreshSheet(); }
+  if (d.tm) { TN.moods = tog(TN.moods, +d.tm); return refreshSheet(); }
+  if (d.tg) { TN.genres = tog(TN.genres, +d.tg); return refreshSheet(); }
   if (d.tt) { TN.time = +d.tt; return refreshSheet(); }
-  if ("roll" in d) { if (TN.mood == null && TN.genre == null) return toast("Wähle eine Stimmung oder ein Genre"); return rollTonight(); }
+  if (d.tnlike) { const m = TN.sugg?.find(x => x.id == d.tnlike); if (m && !TN.likes.some(l => l.id == m.id)) TN.likes.push({id:m.id, t:m.t, g:m.g}); TN.q = ""; TN.sugg = null; return refreshSheet(); }
+  if (d.tnunlike) { TN.likes = TN.likes.filter(l => l.id != d.tnunlike); return refreshSheet(); }
+  if ("roll" in d) { if (!TN.moods.length && !TN.genres.length && !TN.likes.length) return toast("Wähle etwas aus oder gib einen Titel ein"); return rollTonight(); }
   if (d.tnshare) { const id = d.tnshare, films = TN.res.slice(); (async () => { try { await srv("send", {id, x:"Was schauen wir heute? Stimmt ab!"}); for (const m of films) await srv("send", {id, film:m}); toast("An die Gruppe geschickt"); openChat(id); } catch (e) { toast(e.message); } })(); return; }
   if ("year" in d) return open(dYear);
   if (d.ai) return loadAI(d.ai == "fresh");
@@ -572,6 +600,7 @@ document.addEventListener("click", e => {
   if (d.dellist) { if (b.dataset.sure) { S.lists = S.lists.filter(l => l.id != d.dellist); close(); upd(); } else { b.dataset.sure = 1; b.textContent = "Wirklich löschen?"; } }
 });
 document.addEventListener("input", e => {
+  if (e.target.id == "tnq") return tnSearch(e.target.value);
   if (e.target.id == "q") { q = e.target.value; clearTimeout(srT); srT = setTimeout(() => { const had = !!$("res"); if (had) { loadSearch(); renderSearch(); const ch = document.querySelector(".chips"); if (!!q.trim() == !!ch) render(); } }, 300); }
   if (e.target.id == "ln") { const l = S.lists.find(l => l.id == e.target.dataset.l); l.n = e.target.value || "Ohne Namen"; save(); $("app").innerHTML = pLists(); }
 });

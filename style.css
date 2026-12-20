@@ -131,3 +131,5 @@ nav svg,.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;
 .months i{display:block;width:100%;min-height:2px;border-radius:4px 4px 0 0;background:var(--acc2)}.months span{font-size:11px;color:var(--mute)}
 .pw{position:relative}.pw .field{padding-right:52px}
 .pw button{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;height:44px;display:grid;place-items:center;color:var(--mute)}
+.sg{padding:6px 10px 6px 6px;border-radius:12px;background:var(--card);border:1px solid var(--line)}
+.pa .db>h2{padding-right:48px}
