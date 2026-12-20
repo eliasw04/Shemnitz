@@ -6,6 +6,7 @@
 <title>Shemflix</title>
 <meta name="description" content="Filme und Serien bewerten, abhaken, Listen anlegen und passende Empfehlungen bekommen.">
 <meta name="theme-color" content="#1a1612">
+<script>window.applyTheme=function(){var t;try{t=localStorage.getItem("shemflix_theme")}catch(e){}var r=document.documentElement;if(t)r.dataset.theme=t;else delete r.dataset.theme;var d=t?t=="dark":matchMedia("(prefers-color-scheme: dark)").matches;document.querySelector('meta[name=theme-color]').content=d?"#1a1612":"#ece5da"};applyTheme();matchMedia("(prefers-color-scheme: dark)").addEventListener("change",applyTheme)</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Shemflix">
@@ -18,7 +19,7 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<main id="app"><header class="top"><div class="logo">Shem<b>flix</b></div></header><p class="empty">Lädt …</p></main>
+<main id="app"><header class="top"><div class="logo" aria-label="Shemflix">shemflix<i></i></div></header><p class="empty">Lädt …</p></main>
 <nav class="tabs"><div id="tabs"></div></nav>
 <div class="sheet" id="sheet"><div class="sc" data-close></div><div class="pa" id="pane"></div></div>
 <div class="toast" id="toast"></div>

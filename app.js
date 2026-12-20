@@ -161,6 +161,9 @@ const I = {
  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', play:'<path d="M7 4l13 8-13 8z"/>', upload:'<path d="M12 16V4M6 10l6-6 6 6M4 20h16"/>', eyeoff:'<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>', dice:'<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/>',
  chart:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', tv:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M8 2l4 3 4-3"/>', back:'<path d="M15 5l-7 7 7 7"/>',
  lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+ sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+ moon:'<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+ auto:'<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',
  globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>'};
 const ic = (n, s) => `<svg class="ic" viewBox="0 0 24 24"${s ? ` style="width:${s}px;height:${s}px"` : ""}>${I[n]}</svg>`;
 function toast(t) { const e = $("toast"); e.textContent = t; e.classList.add("o"); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove("o"), 1800); }
@@ -175,7 +178,10 @@ const stars = r => `<span class="stars" aria-label="${r} von 5 Sternen">★★�
 const tile = (m, why) => m ? `<button class="tile" data-open="${m.id}">${poster(m, S.r[m.id] ? S.r[m.id] + "★" : "")}<div class="t">${esc(m.t)}</div>${why ? `<div class="why">${why}</div>` : ""}</button>` : "";
 const skel = n => `<div class="row">${'<div class="skel"></div>'.repeat(n)}</div>`;
 const ago = d => d == 0 ? "heute" : d == 1 ? "gestern" : `vor ${d} Tagen`;
-const head = sub => `<header class="top"><div class="logo">Shem<b>flix</b></div><div style="display:flex;gap:8px;align-items:center">${sub || ""}${ACC ? `<button data-acc aria-label="Mein Konto">${av(ACC.name, 36)}</button>` : `<button class="chip" data-auth>Anmelden</button>`}</div></header>`;
+const THN = {auto:"Automatisch (wie dein Gerät)", light:"Hell", dark:"Dunkel"};
+const theme = () => { try { return localStorage.getItem("shemflix_theme") || "auto"; } catch (e) { return "auto"; } };
+const thBtn = () => { const t = theme(); return `<button class="thb" data-theme-next aria-label="Darstellung: ${THN[t]}" title="Darstellung: ${THN[t]}">${ic(t == "auto" ? "auto" : t == "light" ? "sun" : "moon", 20)}</button>`; };
+const head = sub => `<header class="top"><div class="logo" aria-label="Shemflix">shemflix<i></i></div><div style="display:flex;gap:8px;align-items:center">${sub || ""}${thBtn()}${ACC ? `<button data-acc aria-label="Mein Konto">${av(ACC.name, 36)}</button>` : `<button class="chip" data-auth>Anmelden</button>`}</div></header>`;
 const credit = `<p class="credit">Filmdaten und Bilder von <a href="https://www.themoviedb.org" target="_blank" rel="noopener">TMDB</a>, Streaming-Angebote von JustWatch. Diese App nutzt die TMDB-API, ist aber nicht von TMDB unterstützt oder zertifiziert.</p>`;
 
 /* ---------- Seiten ---------- */
@@ -750,6 +756,7 @@ const upd = () => { save(); render(); refreshSheet(); };
 document.addEventListener("click", e => {
   const b = e.target.closest("button,[data-close]"); if (!b) return; const d = b.dataset;
   if ("close" in d) return close();
+  if ("themeNext" in d) { const n = {auto:"light", light:"dark", dark:"auto"}[theme()]; try { n == "auto" ? localStorage.removeItem("shemflix_theme") : localStorage.setItem("shemflix_theme", n); } catch (e) {} window.applyTheme?.(); toast("Darstellung: " + THN[n]); return render(); }
   if (d.tab) { tab = d.tab; close(); scrollTo(0, 0); return render(); }
   if ("retry" in d) { H.err = null; render(); return loadHome(); }
   if (d.open) { TRON = null; open(() => dFilm(d.open), d.open); return loadDetail(d.open); }
