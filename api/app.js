@@ -24,6 +24,20 @@ const chatOf = async (id, u) => {
   if (!c || !c.members.includes(u)) throw new Fail("Chat nicht gefunden", 404);
   return c;
 };
+// Gruppen: Wer eingeladen ist, steht in c.inv (Name → wer eingeladen hat) und wird erst mit der Zusage Mitglied.
+const GROUP_MAX = 30;
+const invOf = c => (c.inv && typeof c.inv == "object" ? c.inv : {});
+const sysMsg = (c, f, sys, x) => { c.msgs.push({ f, sys, x, t: Date.now() }); if (c.msgs.length > 500) c.msgs = c.msgs.slice(-500); c.t = Date.now(); };
+// Freunde von u einladen; liefert die Namen, die wirklich neu eingeladen wurden.
+async function inviteInto(c, u, names) {
+  const fr = new Set((await one("SMEMBERS", "friends:" + u)) || []), inv = { ...invOf(c) }, add = [];
+  for (const x of [...new Set((Array.isArray(names) ? names : []).map(x => String(x).toLowerCase()))]) {
+    if (!fr.has(x) || c.members.includes(x) || inv[x] || c.members.length + Object.keys(inv).length >= GROUP_MAX) continue;
+    inv[x] = u; add.push(x);
+  }
+  c.inv = inv;
+  return add;
+}
 const cleanImg = v => typeof v == "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v) && v.length < 90000 ? v : "";
 // Kürzen, ohne ein Emoji in der Mitte zu zerschneiden (ein halbes Zeichenpaar wäre kein gültiger Text mehr)
 const cut = (s, n) => { s = s.slice(0, n); return /[\ud800-\udbff]$/.test(s) ? s.slice(0, -1) : s; };
@@ -236,22 +250,28 @@ const A = {
       recent: Object.keys(s.w || {}).filter(id => s.meta?.[id]).sort((a, b) => s.w[b] - s.w[a]).slice(0, 12).map(id => ({ ...s.meta[id], r: s.r?.[id] || 0 })), wl };
   },
   async chats(req) {
-    const u = await who(req), ids = (await one("SMEMBERS", "chats:" + u)) || [];
-    if (!ids.length) return { chats: [] };
-    const raw = await redis(...ids.map(id => ["GET", "chat:" + id]));
-    const chats = raw.filter(Boolean).map(JSON.parse).filter(c => c.members.includes(u)).map(c => ({ id: c.id, n: c.n, dm: !!c.dm, img: c.img || "", owner: c.owner, members: c.members, last: c.msgs[c.msgs.length - 1] || null, t: c.t }));
+    const u = await who(req), [ids, gi] = await redis(["SMEMBERS", "chats:" + u], ["SMEMBERS", "ginv:" + u]);
+    const all = [...(ids || []), ...(gi || [])];
+    if (!all.length) return { chats: [], invites: [] };
+    const raw = (await redis(...all.map(id => ["GET", "chat:" + id]))).map(v => (v ? JSON.parse(v) : null));
+    const chats = raw.slice(0, (ids || []).length).filter(c => c && c.members.includes(u)).map(c => ({ id: c.id, n: c.n, dm: !!c.dm, img: c.img || "", owner: c.owner, members: c.members, last: c.msgs[c.msgs.length - 1] || null, t: c.t }));
     chats.sort((a, b) => (b.t || 0) - (a.t || 0));
-    return { chats };
+    // offene Gruppeneinladungen; verwaiste Einträge (Gruppe gelöscht, Einladung zurückgezogen) räumen sich dabei auf
+    const invites = [], stale = [];
+    raw.slice((ids || []).length).forEach((c, i) => { if (c && invOf(c)[u] && !c.members.includes(u)) invites.push({ id: c.id, n: c.n, img: c.img || "", by: invOf(c)[u], members: c.members }); else stale.push(gi[i]); });
+    if (stale.length) await one("SREM", "ginv:" + u, ...stale);
+    return { chats, invites };
   },
   async chat(req, b) { const u = await who(req); return { chat: await chatOf(String(b.id), u) }; },
   async newChat(req, b) {
     const u = await who(req), n = cleanText(b.n, 60) || "Filmabend";
-    const fr = new Set((await one("SMEMBERS", "friends:" + u)) || []);
-    const members = [u, ...new Set((b.members || []).map(x => String(x).toLowerCase()).filter(x => fr.has(x)))].slice(0, 30);
-    if (members.length < 2) throw new Fail("Wähle mindestens einen Freund aus.");
     const img = cleanImg(b.img);
-    const id = crypto.randomBytes(8).toString("hex"), c = { id, n, members, owner: u, img, msgs: [], t: Date.now() };
-    await redis(["SET", "chat:" + id, JSON.stringify(c)], ...members.map(m => ["SADD", "chats:" + m, id]));
+    const id = crypto.randomBytes(8).toString("hex"), c = { id, n, members: [u], owner: u, img, inv: {}, msgs: [], t: Date.now() };
+    // Niemand wird einfach hinzugefügt: Freunde bekommen eine Einladung und treten erst mit ihrer Zusage bei.
+    const add = await inviteInto(c, u, b.members);
+    if (!add.length) throw new Fail("Wähle mindestens einen Freund aus.");
+    await redis(["SET", "chat:" + id, JSON.stringify(c)], ["SADD", "chats:" + u, id], ...add.map(m => ["SADD", "ginv:" + m, id]));
+    await notify(add, { title: "Einladung in eine Gruppe", body: `${u} lädt dich in „${n}“ ein`, url: "/?tab=friends", tag: "ginv-" + id });
     return { chat: c };
   },
   async send(req, b) {
@@ -280,19 +300,57 @@ const A = {
     await (img ? one("SET", "avatar:" + u, img) : one("DEL", "avatar:" + u));
     return { ok: true };
   },
-  // Ersteller ändert Name, Bild oder lädt Freunde dazu ein
+  // Ersteller ändert Name oder Bild
   async updateChat(req, b) {
     const u = await who(req), c = await chatOf(String(b.id), u);
     if (c.dm) throw new Fail("Einzelchats kann man nicht bearbeiten.", 403);
     if (c.owner && c.owner != u) throw new Fail("Nur wer die Gruppe erstellt hat, kann sie bearbeiten.", 403);
     if (b.n != null) c.n = cleanText(b.n, 60) || c.n;
     if (b.img !== undefined) c.img = cleanImg(b.img);
-    const add = [];
-    if (Array.isArray(b.add)) {
-      const fr = new Set((await one("SMEMBERS", "friends:" + u)) || []);
-      for (const x of b.add.map(x => String(x).toLowerCase())) if (fr.has(x) && !c.members.includes(x) && c.members.length < 30) { c.members.push(x); add.push(x); }
-    }
-    await redis(["SET", "chat:" + c.id, JSON.stringify(c)], ...add.map(m => ["SADD", "chats:" + m, c.id]));
+    const add = Array.isArray(b.add) ? await inviteInto(c, u, b.add) : [];   // ältere App-Version: „dazuholen“ wird zur Einladung
+    await redis(["SET", "chat:" + c.id, JSON.stringify(c)], ...add.map(m => ["SADD", "ginv:" + m, c.id]));
+    if (add.length) await notify(add, { title: "Einladung in eine Gruppe", body: `${u} lädt dich in „${c.n}“ ein`, url: "/?tab=friends", tag: "ginv-" + c.id });
+    return { chat: c };
+  },
+  // Jedes Mitglied kann eigene Freunde einladen. Mitglied wird man erst mit der Zusage.
+  async inviteToChat(req, b) {
+    const u = await who(req), c = await chatOf(String(b.id), u);
+    if (c.dm) throw new Fail("In Einzelchats kann man niemanden einladen.", 403);
+    const add = await inviteInto(c, u, b.names);
+    if (!add.length) throw new Fail(c.members.length + Object.keys(invOf(c)).length >= GROUP_MAX ? "Die Gruppe ist voll (höchstens 30 Personen)." : "Wähle mindestens einen Freund aus, der noch nicht dabei ist.");
+    await redis(["SET", "chat:" + c.id, JSON.stringify(c)], ...add.map(m => ["SADD", "ginv:" + m, c.id]));
+    await notify(add, { title: "Einladung in eine Gruppe", body: `${u} lädt dich in „${c.n}“ ein`, url: "/?tab=friends", tag: "ginv-" + c.id });
+    return { chat: c, invited: add };
+  },
+  // Einladung annehmen oder ablehnen
+  async answerInvite(req, b) {
+    const u = await who(req), id = String(b.id), c = /^[a-f0-9]{16}$/.test(id) ? await getJSON("chat:" + id) : null;
+    if (!c || !invOf(c)[u]) { if (/^[a-f0-9]{16}$/.test(id)) await one("SREM", "ginv:" + u, id); throw new Fail("Diese Einladung gibt es nicht mehr.", 404); }
+    delete c.inv[u];
+    if (!b.yes) { await redis(["SET", "chat:" + id, JSON.stringify(c)], ["SREM", "ginv:" + u, id]); return {}; }
+    if (c.members.length >= GROUP_MAX) throw new Fail("Die Gruppe ist voll (höchstens 30 Personen).");
+    if (!c.members.includes(u)) c.members.push(u);
+    sysMsg(c, u, "join", "ist der Gruppe beigetreten");
+    await redis(["SET", "chat:" + id, JSON.stringify(c)], ["SADD", "chats:" + u, id], ["SREM", "ginv:" + u, id]);
+    return { chat: c };
+  },
+  // Einladung zurückziehen: wer eingeladen hat oder wer die Gruppe erstellt hat
+  async uninvite(req, b) {
+    const u = await who(req), c = await chatOf(String(b.id), u), f = String(b.name || "").toLowerCase();
+    if (!invOf(c)[f]) throw new Fail("Diese Einladung gibt es nicht mehr.", 404);
+    if (c.owner != u && c.inv[f] != u) throw new Fail("Das kann nur, wer eingeladen oder die Gruppe erstellt hat.", 403);
+    delete c.inv[f];
+    await redis(["SET", "chat:" + c.id, JSON.stringify(c)], ["SREM", "ginv:" + f, c.id]);
+    return { chat: c };
+  },
+  // Mitglied entfernen: nur wer die Gruppe erstellt hat
+  async kick(req, b) {
+    const u = await who(req), c = await chatOf(String(b.id), u), f = String(b.name || "").toLowerCase();
+    if (c.dm || c.owner != u) throw new Fail("Nur wer die Gruppe erstellt hat, kann Mitglieder entfernen.", 403);
+    if (f == u || !c.members.includes(f)) throw new Fail("Dieses Mitglied gibt es nicht.", 404);
+    c.members = c.members.filter(m => m != f);
+    sysMsg(c, f, "kick", "wurde aus der Gruppe entfernt");
+    await redis(["SET", "chat:" + c.id, JSON.stringify(c)], ["SREM", "chats:" + f, c.id]);
     return { chat: c };
   },
   // Film in der Gruppe bewerten („als Gruppe geschaut“)
@@ -309,6 +367,9 @@ const A = {
   async leaveChat(req, b) {
     const u = await who(req), c = await chatOf(String(b.id), u);
     c.members = c.members.filter(m => m != u);
+    // Letzte Person geht: Gruppe samt offenen Einladungen löschen. Sonst rückt das älteste Mitglied nach, wenn die Erstellerin geht.
+    if (!c.dm && !c.members.length) { await redis(["DEL", "chat:" + c.id], ["SREM", "chats:" + u, c.id], ...Object.keys(invOf(c)).map(m => ["SREM", "ginv:" + m, c.id])); return {}; }
+    if (!c.dm) { if (c.owner == u) c.owner = c.members[0]; sysMsg(c, u, "leave", "hat die Gruppe verlassen"); }
     await redis(["SET", "chat:" + c.id, JSON.stringify(c)], ["SREM", "chats:" + u, c.id]);
     return {};
   },
@@ -424,7 +485,7 @@ const A = {
     const rec = await getJSON("user:" + u);
     const ok = rec && crypto.timingSafeEqual(Buffer.from(hash(String(b.pw || ""), rec.salt), "hex"), Buffer.from(rec.hash, "hex"));
     if (!ok) throw new Fail("Das Passwort stimmt nicht.", 403);
-    const [friends, inc, sent, chatIds] = await redis(["SMEMBERS", "friends:" + u], ["SMEMBERS", "req:" + u], ["SMEMBERS", "sent:" + u], ["SMEMBERS", "chats:" + u]);
+    const [friends, inc, sent, chatIds, ginv] = await redis(["SMEMBERS", "friends:" + u], ["SMEMBERS", "req:" + u], ["SMEMBERS", "sent:" + u], ["SMEMBERS", "chats:" + u], ["SMEMBERS", "ginv:" + u]);
     const cmds = [
       ...(friends || []).map(f => ["SREM", "friends:" + f, u]),
       ...(inc || []).map(f => ["SREM", "sent:" + f, u]),
@@ -437,22 +498,27 @@ const A = {
       if (!c) return;
       const rest = c.members.filter(m => m != u);
       if (c.dm || !rest.length) {
-        cmds.push(["DEL", "chat:" + id], ...rest.map(m => ["SREM", "chats:" + m, id]));
+        cmds.push(["DEL", "chat:" + id], ...rest.map(m => ["SREM", "chats:" + m, id]), ...Object.keys(invOf(c)).map(m => ["SREM", "ginv:" + m, id]));
         if (c.dm) for (const m of rest) cmds.push(["DEL", "dm:" + [u, m].sort().join(":")]);
         return;
       }
       c.members = rest;
       if (c.owner == u) c.owner = rest[0];
+      for (const k of Object.keys(invOf(c))) if (c.inv[k] == u) c.inv[k] = c.owner;   // Einladungen des gelöschten Kontos bleiben gültig
       c.msgs = c.msgs.filter(m => m.f != u);
       for (const m of c.msgs) { if (m.v) delete m.v[u]; if (m.gr) delete m.gr[u]; }
       cmds.push(["SET", "chat:" + id, JSON.stringify(c)]);
     });
+    // offene Gruppeneinladungen an dieses Konto streichen
+    const gi = (ginv || []).filter(id => /^[a-f0-9]{16}$/.test(id) && !(chatIds || []).includes(id));
+    const graw = gi.length ? await redis(...gi.map(id => ["GET", "chat:" + id])) : [];
+    graw.forEach((v, i) => { const c = v ? JSON.parse(v) : null; if (c && invOf(c)[u]) { delete c.inv[u]; cmds.push(["SET", "chat:" + gi[i], JSON.stringify(c)]); } });
     // Runden: austreten wie oben beschrieben
     const roomIds = ((await one("SMEMBERS", "rooms:" + u)) || []).filter(id => ROOM_ID.test(id));
     for (const r of await Promise.all(roomIds.map(roomLoad))) if (r && r.members.includes(u)) await roomDrop(r, u);
     cmds.push(["DEL", "rooms:" + u]);
     const day = new Date().toISOString().slice(0, 10);
-    cmds.push(["DEL", "friends:" + u, "req:" + u, "sent:" + u, "chats:" + u, "state:" + u, "push:" + u, "avatar:" + u, "ai:" + u, `ailimit:${u}:${day}`, `implimit:${u}:${day}`],
+    cmds.push(["DEL", "friends:" + u, "req:" + u, "sent:" + u, "chats:" + u, "ginv:" + u, "state:" + u, "push:" + u, "avatar:" + u, "ai:" + u, `ailimit:${u}:${day}`, `implimit:${u}:${day}`],
       // Der Name wird sofort wieder frei (Elias' Wunsch). Eine frühere Sperre ("gone:") wird mit aufgeräumt.
       ["SREM", "users", u], ["DEL", "user:" + u, "gone:" + u]);
     await redis(...cmds);

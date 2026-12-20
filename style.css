@@ -425,3 +425,15 @@ nav.tabs div{grid-template-columns:repeat(5,minmax(0,1fr))}
 .cropz{display:flex;align-items:center;gap:6px}
 .cropz button{width:44px;height:44px;flex:none;display:grid;place-items:center;border-radius:50%;background:var(--card2)}
 .cropz input{flex:1;min-width:0;height:44px;accent-color:var(--acc)}
+
+/* Gruppen: Kopf zum Antippen, Hinweise zwischen den Nachrichten, Gruppen-Info */
+.chtitle{flex:1;min-width:0;display:flex;align-items:center;gap:10px;text-align:start;min-height:44px;border-radius:12px}
+.chtitle .m{flex:1;min-width:0;display:block}.chtitle .m b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chtitle .note{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chtitle>.ic{flex:none;color:var(--mute)}
+.sysm{align-self:center;max-width:92%;text-align:center;font-size:13px;color:var(--ink);background:var(--card2);border-radius:14px;padding:5px 12px}
+.ginfo-h{display:grid;justify-items:center;gap:8px;text-align:center}.ginfo-h h2{margin:0;overflow-wrap:anywhere}
+.gmem{padding:8px 12px;gap:8px;flex-wrap:wrap}
+.gmem .gm{flex:1 1 180px;min-width:0;display:flex;align-items:center;gap:12px;text-align:start;min-height:44px}
+.gmem .m{display:block}.gmem .m span:empty{display:none}
+.chip.danger{color:light-dark(#a3231c,#ff9a90);box-shadow:inset 0 0 0 1px currentColor;background:none}

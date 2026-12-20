@@ -43,7 +43,7 @@ async function loadSocial() {
   if (!ACC) return;
   try {
     const [f, c, fd, rq] = await Promise.all([srv("friends"), srv("chats"), srv("feed"), srv("requests").catch(() => ({incoming:[], sent:[]}))]);
-    FRIENDS = f.friends; REQ = rq; CHATL = c.chats; FEED = fd.items; FEED.forEach(it => DETmeta(it.m));
+    FRIENDS = f.friends; REQ = rq; CHATL = c.chats; GINV = c.invites || []; FEED = fd.items; FEED.forEach(it => DETmeta(it.m));
     if (!AIR.data) loadAI(false, true);
   } catch (e) { FRIENDS = FRIENDS || []; CHATL = CHATL || []; FEED = FEED || []; }
   render(); refreshSheet();
@@ -74,6 +74,7 @@ const curPath = () => tab == "all" ? "/liste/" + LISTK : TABPATH[tab] || "/";
 const H = {hot:null, recs:null, tv:null, err:null};   // Startseite
 let SR = null, srKey = "";                              // Suche
 const DET = {}, RAT = {}, GN = {};
+let GINV = [];   // offene Gruppeneinladungen an mich
 let rvT = null, TRON = null, REQ = {incoming:[], sent:[]}; // Trailer, der gerade läuft
 
 /* ---------- Daten ---------- */
@@ -483,13 +484,17 @@ function pLists() {
 const joinCard = () => `<div class="card joinc"><h3>Findet gemeinsam euren nächsten Film</h3><p class="note" style="margin:0">Erstellt eine Gruppe, bewertet Vorschläge und seht sofort, welche Titel allen gefallen.</p>
   <div class="cmp"><div><b>Ohne Konto</b><ul><li>Bewerten, abhaken, merken</li><li>Eigene Listen und Empfehlungen</li><li>Gespeichert nur auf diesem Gerät</li></ul></div><div><b>Mit kostenlosem Konto</b><ul><li>Alles auf all deinen Geräten</li><li>Freunde, Gruppen und Chats</li><li>KI-Tipps und Mitteilungen</li></ul></div></div>
   <div><button class="btn" data-auth>Kostenloses Konto erstellen</button></div></div>`;
-const lastTxt = l => !l ? "Noch keine Nachrichten" : (l.f == ACC?.name ? "Du" : l.f) + (l.film ? " schlägt " + ((meta(l.film) || l.m)?.t || "einen Titel") + " vor" : ": " + l.x);
+// Hinweise wie „anna ist der Gruppe beigetreten“ (stehen zwischen den Nachrichten)
+const SYSME = {join:"bist der Gruppe beigetreten", leave:"hast die Gruppe verlassen", kick:"wurdest aus der Gruppe entfernt"};
+const sysTxt = x => x.f == ACC?.name && SYSME[x.sys] ? "Du " + SYSME[x.sys] : x.f + " " + (x.x || "");
+const lastTxt = l => !l ? "Noch keine Nachrichten" : l.sys ? sysTxt(l) : (l.f == ACC?.name ? "Du" : l.f) + (l.film ? " schlägt " + ((meta(l.film) || l.m)?.t || "einen Titel") + " vor" : ": " + l.x);
 function pFriends() {
   if (!ACC) return head() + `<h1 class="sr">Freunde</h1><div class="sec"><h2>Freunde</h2></div>` + joinCard() + credit;
   const inc = REQ.incoming || [], sent = REQ.sent || [];
   const askPush = !PUSHON && "Notification" in window && Notification.permission == "default" && (STANDALONE || !IOS);
   return head() + `<h1 class="sr">Freunde</h1>` + (askPush ? `<div style="margin-bottom:6px">${pushRow()}</div>` : "") +
    (inc.length ? `<div class="sec"><h2>Freundschaftsanfragen</h2><p>${inc.length}</p></div><div class="list">${inc.map(f => `<div class="card reqc"><div class="li">${av(f)}<div class="m"><b>${esc(f)}</b><span>möchte mit dir befreundet sein</span></div></div><div class="reqb"><button class="btn" data-accept="${esc(f)}">${ic("check",18)} Annehmen</button><button class="btn g" data-decline="${esc(f)}">Ablehnen</button></div></div>`).join("")}</div>` : "") +
+   (GINV.length ? `<div class="sec"><h2>Gruppeneinladungen</h2><p>${GINV.length}</p></div><div class="list">${GINV.map(g => { const more = g.members.filter(m => m != g.by); return `<div class="card reqc"><div class="li">${chatAv(g)}<div class="m"><b>${esc(g.n)}</b><span>${esc(g.by)} lädt dich ein${more.length ? " · dabei: " + esc(more.slice(0, 3).join(", ")) + (more.length > 3 ? " und weitere" : "") : ""}</span></div></div><div class="reqb"><button class="btn" data-ginv="${esc(g.id)}" data-yes="1">${ic("check",18)} Beitreten</button><button class="btn g" data-ginv="${esc(g.id)}">Ablehnen</button></div></div>`; }).join("")}</div>` : "") +
    `<div class="sec"><h2>Gruppen</h2><button class="chip" data-newchat>${ic("plus",14)} Neue Gruppe</button></div>` +
    (CHATL == null ? `<p class="empty">Lädt …</p>` : CHATL.filter(c => !c.dm).length ? `<div class="list">${CHATL.filter(c => !c.dm).map(c => `<button class="card li" data-chat="${esc(c.id)}">${chatAv(c)}<div class="m"><b>${esc(chatName(c))}</b><span>${esc(lastTxt(c.last))}</span></div></button>`).join("")}</div>` : `<p class="empty">Noch keine Gruppen. Erstelle eine für euren nächsten Filmabend.</p>`) +
    `<div class="sec"><h2>Freunde</h2><p>${FRIENDS?.length || 0}</p></div>
@@ -621,8 +626,9 @@ function dFilm(id) {
 }
 function chatBody(c) {
   return `${groupWatched(c)}
-  <div class="chat">${c.msgs.length ? "" : `<p class="empty">Schick den ersten Filmvorschlag: Tippe unten links auf die Filmklappe und such einen Titel aus.</p>`}${c.msgs.map((x, i) => {
+  <div class="chat">${!c.dm && Object.keys(c.inv || {}).length ? `<div class="sysm">Eingeladen: ${esc(Object.keys(c.inv).join(", "))}. Wer annimmt, ist dabei.</div>` : ""}${c.msgs.length ? "" : `<p class="empty">Schick den ersten Filmvorschlag: Tippe unten links auf die Filmklappe und such einen Titel aus.</p>`}${c.msgs.map((x, i) => {
     const me = x.f == ACC.name;
+    if (x.sys) return `<div class="sysm">${esc(sysTxt(x))}</div>`;
     if (!x.film) return `<div class="msg${me ? " me" : ""}">${me ? "" : `<div class="who">${esc(x.f)}</div>`}<div class="bub${bigEmo(x.x) ? " big" : ""}">${esc(x.x)}</div></div>`;
     const m = meta(x.film) || x.m || {id:x.film, k:kindOf(x.film), t:"…", y:"", g:[], p:""}, v = x.v || {}, my = v[ACC.name] || 0;
     const yes = Object.entries(v).filter(a => a[1] > 0).map(a => a[0]), no = Object.entries(v).filter(a => a[1] < 0).map(a => a[0]), st = me ? "color:#fff;opacity:.85" : "";
@@ -630,10 +636,12 @@ function chatBody(c) {
     <div class="vote"><button class="${my == 1 ? "on" : ""}" data-vote="${i}" data-v="1">${ic("up",16)} Dabei ${yes.length}</button><button class="no ${my == -1 ? "on" : ""}" data-vote="${i}" data-v="-1">${ic("down",16)} Lieber nicht ${no.length}</button></div>${yes.length ? `<div class="note" style="margin-top:6px;${st}">Dabei: ${yes.map(n => n == ACC.name ? "du" : esc(n)).join(", ")}</div>` : ""}${grateHtml(x, i, st)}</div></div>`;
   }).join("")}</div>`;
 }
+// Kopf des Chats: Zurück, dann Bild und Name zum Antippen (Gruppen-Info bzw. Profil)
+const chatHead = c => `<button data-close aria-label="Zurück" style="width:44px;height:44px;display:grid;place-items:center;flex:none;margin-left:-6px">${ic("back")}</button><button class="chtitle" ${c.dm ? `data-prof="${esc(chatName(c))}" aria-label="Profil von ${esc(chatName(c))} öffnen"` : `data-ginfo aria-label="${esc(c.n)}: Gruppen-Info mit Mitgliedern öffnen"`}>${chatAv(c)}<span class="m"><b>${esc(chatName(c))}</b><span class="note">${c.dm ? "Einzelchat" : c.members.map(m => m == ACC.name ? "Du" : esc(m)).join(", ")}</span></span>${c.dm ? "" : ic("info",20)}</button>${c.dm ? `<button class="chip" data-prof="${esc(chatName(c))}">Profil</button>` : ""}`;
 function dChat() {
   const c = CHAT;
   if (!c) return `<div class="db"><p class="empty">Lädt …</p></div>`;
-  return `<div class="chathead"><button data-close aria-label="Zurück" style="width:44px;height:44px;display:grid;place-items:center;flex:none;margin-left:-6px">${ic("back")}</button>${chatAv(c)}<div class="m" style="flex:1"><b>${esc(chatName(c))}</b><div class="note">${c.dm ? "Einzelchat" : c.members.map(m => m == ACC.name ? "Du" : esc(m)).join(", ")}</div></div>${c.dm ? `<button class="chip" data-prof="${esc(chatName(c))}">Profil</button>` : !c.owner || c.owner == ACC.name ? `<button class="chip" data-editgrp>Bearbeiten</button>` : ""}</div>
+  return `<div class="chathead" id="chhead">${chatHead(c)}</div>
   <div id="chatbody">${chatBody(c)}</div>
   <div class="chfoot"><div id="chfind" class="chfind" hidden><div class="search">${ic("search",18)}<input id="chq" type="text" placeholder="Film oder Serie suchen und schicken" autocomplete="off" enterkeyhint="search"><button type="button" data-chfind aria-label="Schließen">${ic("x",18)}</button></div><div id="chres" class="list"></div></div><div id="chemo" class="chemo" hidden></div>
   <form class="compose" id="cf"><button type="button" class="cfind" data-chfind aria-label="Film suchen und schicken">${ic("clap",22)}</button><div class="cin"><input id="cm" placeholder="Nachricht schreiben …" autocomplete="off" maxlength="1000"><button type="button" class="cemo" data-chemo aria-label="Emojis" aria-expanded="false" aria-controls="chemo">${ic("smile",22)}</button></div><button class="btn" aria-label="Senden">${ic("send",18)}</button></form></div>`;
@@ -760,17 +768,30 @@ const imgPicker = (cur, name) => `<label class="imgpick">${cur ? `<img src="${es
 function dNewChat() {
   return `<div class="db"><h2>Neue Gruppe</h2>${imgPicker(NCIMG)}
   <input class="field" id="ncn" placeholder="Gruppenname, z. B. Filmabend Freitag" autocomplete="off" value="${esc(NCNAME)}">
-  <div><h3>Wer ist dabei?</h3>${FRIENDS?.length ? `<div class="chips" style="flex-wrap:wrap;padding-top:0">${FRIENDS.map(f => `<button class="chip${NCPICK.includes(f) ? " a" : ""}" data-pick="${esc(f)}">${esc(f)}</button>`).join("")}</div>` : `<p class="note">Füge zuerst Freunde hinzu.</p>`}</div>
-  <div class="btns"><button class="btn" data-mkchat>Gruppe erstellen</button><button class="btn g" data-close>Abbrechen</button></div></div>`;
+  <div><h3>Wen möchtest du einladen?</h3>${FRIENDS?.length ? `<div class="chips" style="flex-wrap:wrap;padding-top:0">${FRIENDS.map(f => `<button class="chip${NCPICK.includes(f) ? " a" : ""}" data-pick="${esc(f)}">${esc(f)}</button>`).join("")}</div>` : `<p class="note">Füge zuerst Freunde hinzu.</p>`}</div>
+  <p class="note" style="margin:0">Deine Freunde bekommen eine Einladung und sind erst dabei, wenn sie annehmen.</p>
+  <div class="btns"><button class="btn" data-mkchat>Gruppe erstellen und einladen</button><button class="btn g" data-close>Abbrechen</button></div></div>`;
 }
 let NCNAME = "", NCPICK = [];
-function dEditGroup() {
-  const c = CHAT, others = (FRIENDS || []).filter(f => !c.members.includes(f));
-  return `<div class="db"><h2>Gruppe bearbeiten</h2>${imgPicker(NCIMG)}
-  <input class="field" id="egn" value="${esc(NCNAME)}" placeholder="Gruppenname" autocomplete="off">
-  ${others.length ? `<div><h3>Freunde dazuholen</h3><div class="chips" style="flex-wrap:wrap;padding-top:0">${others.map(f => `<button class="chip${NCPICK.includes(f) ? " a" : ""}" data-pick="${esc(f)}">${esc(f)}</button>`).join("")}</div></div>` : ""}
-  <div class="btns"><button class="btn" data-savegrp>Speichern</button><button class="btn g" data-backchat>Abbrechen</button></div>
-  <button class="chip" data-leave="${esc(c.id)}">Gruppe verlassen</button></div>`;
+// Gruppen-Info: Mitglieder, offene Einladungen, Freunde einladen, verlassen. Wer die Gruppe erstellt hat, kann zusätzlich Name und Bild ändern und Mitglieder entfernen.
+let GEDIT = false;
+function dGroupInfo() {
+  const c = CHAT;
+  if (!c) return `<div class="db"><p class="empty">Lädt …</p></div>`;
+  const me = ACC.name, own = c.owner == me, inv = Object.entries(c.inv || {}), fr = new Set(FRIENDS || []), sent = REQ.sent || [];
+  const others = (FRIENDS || []).filter(f => !c.members.includes(f) && !(c.inv || {})[f]);
+  const row = (n, sub, act) => { const tap = fr.has(n); return `<div class="card li gmem">${tap ? `<button class="gm" data-prof="${esc(n)}" aria-label="Profil von ${esc(n)} öffnen">` : `<div class="gm">`}${av(n)}<span class="m"><b>${n == me ? "Du" : esc(n)}</b><span>${sub}</span></span>${tap ? "</button>" : "</div>"}${act || ""}</div>`; };
+  return `<div style="display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)"><button data-backchat aria-label="Zurück zum Chat" style="width:44px;height:44px;display:grid;place-items:center;margin-left:-6px">${ic("back")}</button><b>Gruppen-Info</b></div>
+  <div class="db">
+  <div class="ginfo-h">${chatAv(c, 88)}<h2>${esc(c.n)}</h2><p class="note" style="margin:0">Gruppe${c.owner ? " · erstellt von " + (own ? "dir" : esc(c.owner)) : ""}</p>${own ? `<button class="chip" data-gedit aria-expanded="${GEDIT}">${GEDIT ? "Bearbeiten schließen" : "Name und Bild ändern"}</button>` : ""}</div>
+  ${own && GEDIT ? `<div class="card" style="display:grid;gap:12px;padding:16px">${imgPicker(NCIMG)}<label class="sr" for="egn">Gruppenname</label><input class="field" id="egn" value="${esc(NCNAME)}" placeholder="Gruppenname" autocomplete="off" maxlength="60"><div class="btns"><button class="btn" data-savegrp>Speichern</button></div></div>` : ""}
+  <div><h3>Mitglieder</h3><div class="list">${c.members.map(n => row(n, n == c.owner ? "Hat die Gruppe erstellt" : n == me || fr.has(n) ? "" : sent.includes(n) ? "Freundschaftsanfrage gesendet" : "Noch nicht mit dir befreundet",
+    own && n != me ? `<button class="chip" data-kick="${esc(n)}">Entfernen</button>` : n != me && !fr.has(n) && !sent.includes(n) ? `<button class="chip" data-addf="${esc(n)}">Anfrage senden</button>` : "")).join("")}</div></div>
+  ${inv.length ? `<div><h3>Eingeladen</h3><div class="list">${inv.map(([n, by]) => row(n, "Hat noch nicht geantwortet" + (by != me ? " · eingeladen von " + esc(by) : ""), own || by == me ? `<button class="chip" data-uninv="${esc(n)}">Zurückziehen</button>` : "")).join("")}</div></div>` : ""}
+  <div><h3>Freunde einladen</h3>${others.length ? `<div class="chips" style="flex-wrap:wrap;padding-top:0">${others.map(f => `<button class="chip${NCPICK.includes(f) ? " a" : ""}" data-pick="${esc(f)}" aria-pressed="${NCPICK.includes(f)}">${esc(f)}</button>`).join("")}</div>
+   <div class="btns" style="margin-top:10px"><button class="btn" data-ginvite${NCPICK.length ? "" : " disabled"}>${ic("send",18)} Einladung senden</button></div><p class="note" style="margin:8px 0 0">Eingeladene sind erst dabei, wenn sie annehmen.</p>` : `<p class="note" style="margin:0">${FRIENDS?.length ? "Alle deine Freunde sind schon dabei oder eingeladen." : "Füge zuerst Freunde hinzu, dann kannst du sie einladen."}</p>`}</div>
+  <div><button class="chip danger" data-leave="${esc(c.id)}">Gruppe verlassen</button>${c.members.length == 1 ? `<p class="note" style="margin:8px 0 0">Du bist allein in der Gruppe. Wenn du gehst, wird sie gelöscht.</p>` : own ? `<p class="note" style="margin:8px 0 0">Wenn du gehst, übernimmt ${esc(c.members.find(m => m != me))} die Gruppe.</p>` : ""}</div>
+  </div>`;
 }
 // Sterne zum Bewerten in der Gruppe
 function grateHtml(x, i, st) {
@@ -1442,13 +1463,13 @@ function renderPage() {
   if (keep && $("q") && $("q") != keep) { $("q").replaceWith(keep); if (f) keep.focus({preventScroll:true}); }
   if (keepA && $(aid) && $(aid) != keepA) { $(aid).replaceWith(keepA); if (fa) keepA.focus({preventScroll:true}); }
   const bt = baseTab();
-  $("tabs").innerHTML = TABS.map(t => `<a href="${TABPATH[t[0]]}" data-tab="${t[0]}"${t[0] == bt ? ' class="a" aria-current="page"' : ""}>${ic(t[2])}<span>${t[1]}</span>${t[0] == "friends" && REQ.incoming?.length ? `<i class="badge" aria-label="${REQ.incoming.length} neue Anfragen">${REQ.incoming.length}</i>` : ""}${t[0] == "vote" && ROOMS?.some(r => r.todo) ? `<i class="badge" aria-label="${ROOMS.filter(r => r.todo).length} Runden warten auf dich">${ROOMS.filter(r => r.todo).length}</i>` : ""}</a>`).join("");
+  $("tabs").innerHTML = TABS.map(t => `<a href="${TABPATH[t[0]]}" data-tab="${t[0]}"${t[0] == bt ? ' class="a" aria-current="page"' : ""}>${ic(t[2])}<span>${t[1]}</span>${t[0] == "friends" && (REQ.incoming?.length || 0) + GINV.length ? `<i class="badge" aria-label="${(REQ.incoming?.length || 0) + GINV.length} offene Anfragen und Einladungen">${(REQ.incoming?.length || 0) + GINV.length}</i>` : ""}${t[0] == "vote" && ROOMS?.some(r => r.todo) ? `<i class="badge" aria-label="${ROOMS.filter(r => r.todo).length} Runden warten auf dich">${ROOMS.filter(r => r.todo).length}</i>` : ""}</a>`).join("");
   if (f && $("q") && document.activeElement != $("q")) { const e = $("q"); e.focus({preventScroll:true}); e.setSelectionRange(e.value.length, e.value.length); }
   if (!sheetFn) { const T = tab == "all" ? [((LD[LISTK] || MINE[LISTK])?.t || "Liste") + " - Shemflix", LD[LISTK]?.sub] : TITLES[tab] || TITLES.start; setMeta(T[0], T[1]); }
   scrollTo(0, y);
   if (AFTER && !DONOR) AFTER();
 }
-const refreshSheet = () => { if (sheetFn == dChat && CHAT && $("chatbody")) { paint($("chatbody"), chatBody(CHAT)); return; } if (sheetFn) { const p = $("pane"), t = p.scrollTop, a = document.activeElement, sel = p.contains(a) ? selOf(a) : null, ty = sel && /^(TEXTAREA|INPUT)$/.test(a.tagName) && typeof a.selectionStart == "number" ? [a.value, a.selectionStart, a.selectionEnd] : null; paint(p, sheetFn()); p.scrollTop = t; const h = p.querySelector("h1,h2")?.textContent.trim(); if (h) p.setAttribute("aria-label", h);
+const refreshSheet = () => { if (sheetFn == dChat && CHAT && $("chatbody")) { paint($("chatbody"), chatBody(CHAT)); const h = $("chhead"), n = chatHead(CHAT); if (h && h.dataset.v != n) { const fo = h.contains(document.activeElement) ? selOf(document.activeElement) : null; h.innerHTML = n; h.dataset.v = n; if (fo) h.querySelector(fo)?.focus({preventScroll:true}); } return; } if (sheetFn) { const p = $("pane"), t = p.scrollTop, a = document.activeElement, sel = p.contains(a) ? selOf(a) : null, ty = sel && /^(TEXTAREA|INPUT)$/.test(a.tagName) && typeof a.selectionStart == "number" ? [a.value, a.selectionStart, a.selectionEnd] : null; paint(p, sheetFn()); p.scrollTop = t; const h = p.querySelector("h1,h2")?.textContent.trim(); if (h) p.setAttribute("aria-label", h);
   // Wer gerade tippt, behält Text und Schreibmarke, auch wenn währenddessen Daten nachkommen und das Fenster neu gezeichnet wird.
   if (sel && !p.contains(document.activeElement)) { const n = p.querySelector(sel); n?.focus({preventScroll:true}); if (n && ty) try { if (n.value != ty[0]) n.value = ty[0]; n.setSelectionRange(ty[1], ty[2]); } catch {} } } };
 // Fenster öffnen: eigener Eintrag im Browser-Verlauf (Zurück schließt es), Fokus ins Fenster, Rest der Seite gesperrt.
@@ -1600,10 +1621,16 @@ document.addEventListener("click", e => {
   if (d.unfriend) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich entfernen?"; return; } srv("removeFriend", {name:d.unfriend}).then(() => { close(); loadSocial(); }); return; }
   if ("newchat" in d) { if (!FRIENDS?.length) return toast("Füge zuerst Freunde hinzu"); NCIMG = ""; NCNAME = ""; NCPICK = []; open(dNewChat); return; }
   if (d.pick) { NCPICK = tog(NCPICK, d.pick); if ($("ncn")) NCNAME = $("ncn").value; if ($("egn")) NCNAME = $("egn").value; return refreshSheet(); }
-  if ("mkchat" in d) { srv("newChat", {n:$("ncn").value, members:NCPICK, img:NCIMG}).then(r => { CHATL = [r.chat, ...(CHATL || [])]; NCIMG = ""; NCNAME = ""; NCPICK = []; openChat(r.chat.id); }).catch(e => toast(e.message)); return; }
-  if ("editgrp" in d) { NCIMG = CHAT.img || ""; NCNAME = CHAT.n; NCPICK = []; clearInterval(pollT); return open(dEditGroup); }
+  if ("mkchat" in d) { if (!NCPICK.length) return toast("Wähle mindestens einen Freund aus"); const k = NCPICK.length; srv("newChat", {n:$("ncn").value, members:NCPICK, img:NCIMG}).then(r => { CHATL = [r.chat, ...(CHATL || [])]; NCIMG = ""; NCNAME = ""; NCPICK = []; openChat(r.chat.id); toast(k == 1 ? "Gruppe erstellt, Einladung ist verschickt" : "Gruppe erstellt, Einladungen sind verschickt"); }).catch(e => toast(e.message)); return; }
+  if ("ginfo" in d || "editgrp" in d) { if (!CHAT || CHAT.dm) return; NCIMG = CHAT.img || ""; NCNAME = CHAT.n; NCPICK = []; GEDIT = false; clearInterval(pollT); open(dGroupInfo); const gid = CHAT.id; srv("chat", {id:gid}).then(r => { if (sheetFn == dGroupInfo && CHAT?.id == gid && JSON.stringify(r.chat) != JSON.stringify(CHAT)) { CHAT = r.chat; refreshSheet(); } }).catch(() => {}); return; }
   if ("backchat" in d) return openChat(CHAT.id);
-  if ("savegrp" in d) { srv("updateChat", {id:CHAT.id, n:$("egn").value, img:NCIMG, add:NCPICK}).then(r => { CHAT = r.chat; const l = S.lists.find(l => l.id == "grp_" + r.chat.id); if (l) { groupList(r.chat); save(); } toast("Gespeichert"); loadSocial(); openChat(r.chat.id); }).catch(e => toast(e.message)); return; }
+  if ("gedit" in d) { GEDIT = !GEDIT; if (GEDIT) { NCIMG = CHAT.img || ""; NCNAME = CHAT.n; } return refreshSheet(); }
+  if ("savegrp" in d) { srv("updateChat", {id:CHAT.id, n:$("egn").value, img:NCIMG}).then(r => { CHAT = r.chat; GEDIT = false; const l = S.lists.find(l => l.id == "grp_" + r.chat.id); if (l) { groupList(r.chat); save(); } toast("Gespeichert"); loadSocial(); }).catch(e => toast(e.message)); return; }
+  if ("ginvite" in d) { if (!NCPICK.length) return; srv("inviteToChat", {id:CHAT.id, names:NCPICK}).then(r => { CHAT = r.chat; NCPICK = []; toast(r.invited.length == 1 ? "Einladung an " + r.invited[0] + " gesendet" : r.invited.length + " Einladungen gesendet"); refreshSheet(); }).catch(e => toast(e.message)); return; }
+  if (d.uninv) { srv("uninvite", {id:CHAT.id, name:d.uninv}).then(r => { CHAT = r.chat; toast("Einladung zurückgezogen"); refreshSheet(); }).catch(e => toast(e.message)); return; }
+  if (d.kick) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich entfernen?"; return; } const n = d.kick; srv("kick", {id:CHAT.id, name:n}).then(r => { CHAT = r.chat; toast(n + " ist nicht mehr in der Gruppe"); refreshSheet(); }).catch(e => toast(e.message)); return; }
+  if (d.ginv) { const yes = !!d.yes; b.disabled = true; srv("answerInvite", {id:d.ginv, yes}).then(r => { GINV = GINV.filter(g => g.id != d.ginv); if (yes && r.chat) { toast("Du bist jetzt in der Gruppe"); loadSocial(); openChat(r.chat.id); } else { toast("Einladung abgelehnt"); loadSocial(); } }).catch(e => { toast(e.message); loadSocial(); }); return; }
+  if (d.addf) { b.disabled = true; srv("addFriend", {name:d.addf}).then(() => { toast("Anfrage an " + d.addf + " gesendet"); loadSocial(); }).catch(e => { b.disabled = false; toast(e.message); }); return; }
   if (d.grate) {
     const i = +d.grate, x = CHAT.msgs[i], n = +d.n, cur = x.gr?.[ACC.name], r = cur == n ? n - .5 : n, id = x.film, m = meta(id) || x.m;
     x.gr = {...(x.gr || {}), [ACC.name]:r}; refreshSheet();
