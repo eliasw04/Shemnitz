@@ -37,6 +37,7 @@ const A = {
     const salt = crypto.randomBytes(16).toString("hex");
     const ok = await one("SET", "user:" + name, JSON.stringify({ name, salt, hash: hash(pw, salt), created: Date.now() }), "NX");
     if (!ok) throw new Fail("Diesen Benutzernamen gibt es schon.");
+    await one("SADD", "users", name);
     return { name, token: await newSession(name) };
   },
   async login(req, b) {
@@ -58,6 +59,19 @@ const A = {
     if (s.length > 900000) throw new Fail("Zu viele Daten");
     await one("SET", "state:" + u, s);
     return {};
+  },
+  // Nur die Anzahl der Konten, keine Namen
+  async stats(req) {
+    await who(req);
+    let n = await one("SCARD", "users");
+    if (!(await one("EXISTS", "users:scanned"))) {
+      let cur = "0", names = [];
+      do { const [c, keys] = await one("SCAN", cur, "MATCH", "user:*", "COUNT", 500); cur = String(c); names.push(...keys.map(k => k.slice(5))); } while (cur != "0");
+      if (names.length) await one("SADD", "users", ...names);
+      await one("SET", "users:scanned", "1");
+      n = await one("SCARD", "users");
+    }
+    return { users: n };
   },
   async friends(req) {
     const u = await who(req);

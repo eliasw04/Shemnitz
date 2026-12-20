@@ -63,7 +63,7 @@ let tab = "start", q = "", gf = "Alle", sheetFn = null, sheetId = null;
 const H = {hot:null, recs:null, tv:null, err:null};   // Startseite
 let SR = null, srKey = "";                              // Suche
 const DET = {}, RAT = {}, GN = {};
-let TRON = null, REQ = {incoming:[], sent:[]}; // Trailer, der gerade läuft
+let USERS = 0, TRON = null, REQ = {incoming:[], sent:[]}; // Trailer, der gerade läuft
 
 /* ---------- Daten ---------- */
 const cache = new Map();
@@ -475,6 +475,7 @@ function dAuth() {
 const dAccount = () => `<div class="db" style="padding-top:22px"><button class="x" data-close aria-label="Schließen" style="background:var(--card2);color:var(--ink)">${ic("x",20)}</button>
   <label class="li" style="cursor:pointer">${av(ACC.name, 64)}<input type="file" id="avimg" accept="image/*" hidden><div class="m"><b style="font-size:22px">${esc(ACC.name)}</b><span>${Object.keys(S.w).length} gesehen · ${Object.keys(S.r).length} bewertet · ${FRIENDS?.length || 0} Freunde</span><span class="note" style="color:var(--acc);display:block">Profilbild ${AVOFF.has(ACC.name) ? "hinzufügen" : "ändern"} (antippen)</span></div></label>
   ${AVOFF.has(ACC.name) ? "" : `<button class="btn g" data-avdel>Profilbild entfernen</button>`}
+  ${USERS ? `<p class="note" style="margin:0">Shemflix hat gerade <b>${USERS}</b> ${USERS == 1 ? "Mitglied" : "Mitglieder"}.</p>` : ""}
   <button class="btn g" data-prof="${esc(ACC.name)}">So sehen Freunde dein Profil</button>
   <button class="btn g" data-import>Filme importieren</button>
   <button class="btn g" data-subs>Meine Abos</button>
@@ -900,7 +901,7 @@ document.addEventListener("click", e => {
   if ("auth" in d) { authErr = ""; return open(dAuth); }
   if ("pwshow" in d) { const p = $("ap"), u = $("au"), v = p.value, uv = u.value, f = document.activeElement == p; PWSHOW = !PWSHOW; refreshSheet(); $("ap").value = v; $("au").value = uv; if (f) $("ap").focus(); return; }
   if ("authmode" in d) { authMode = authMode == "register" ? "login" : "register"; authErr = ""; return refreshSheet(); }
-  if ("acc" in d) return open(dAccount);
+  if ("acc" in d) { srv("stats").then(r => { USERS = r.users; if (sheetFn == dAccount) refreshSheet(); }).catch(() => {}); return open(dAccount); }
   if ("logout" in d) { srv("logout").catch(() => {}); setAcc(null); S = JSON.parse(JSON.stringify(EMPTY)); save(); close(); toast("Abgemeldet"); return; }
   if (d.prof) { PROF = null; open(dProfile); srv("profile", {name:d.prof}).then(r => { PROF = r; r.top.forEach(DETmeta); r.lists.forEach(l => l.items.forEach(DETmeta)); refreshSheet(); }).catch(e => toast(e.message)); return; }
   if (d.unfriend) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich entfernen?"; return; } srv("removeFriend", {name:d.unfriend}).then(() => { close(); loadSocial(); }); return; }
