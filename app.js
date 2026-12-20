@@ -423,6 +423,7 @@ const dAccount = () => `<div class="db" style="padding-top:22px"><button class="
   <button class="btn g" data-import>Filme importieren</button>
   <button class="btn g" data-subs>Meine Abos</button>
   ${STANDALONE ? "" : `<button class="btn g" data-home>Als App auf den Home-Bildschirm</button>`}
+  <button class="btn g" data-reload>App neu laden</button>
   <button class="btn g" data-logout>Abmelden</button></div>`;
 function dList(lid) {
   const l = S.lists.find(l => l.id == lid);
@@ -815,6 +816,7 @@ document.addEventListener("click", e => {
   if ("year" in d) return open(dYear);
   if ("import" in d) return open(dImport);
   if ("home" in d) return open(dHome);
+  if ("reload" in d) return location.reload();
   if ("homeoff" in d) { try { localStorage.setItem("shemflix_home_off", "1"); } catch (e) {} toast("Findest du jederzeit unter Meine"); return render(); }
   if ("install" in d && A2HS) { A2HS.prompt(); A2HS = null; return close(); }
   if (d.imptab) { IMP.tab = d.imptab; IMP.err = ""; return refreshSheet(); }
@@ -891,3 +893,16 @@ render();
 loadHome();
 if (ACC) syncDown();
 }
+
+/* ---------- Automatisch auf die neueste Version aktualisieren ---------- */
+// Wichtig für die App auf dem Home-Bildschirm: iOS hält sie oft im Hintergrund offen, ohne neu zu laden.
+let VER = null;
+const verOf = async () => { try { const r = await fetch("/app.js", {method:"HEAD", cache:"no-store"}); return r.headers.get("etag") || r.headers.get("last-modified"); } catch (e) { return null; } };
+verOf().then(v => VER = v);
+async function checkUpdate() {
+  if (!VER || document.visibilityState != "visible") return;
+  const v = await verOf();
+  if (v && v != VER && !$("sheet")?.classList.contains("o")) location.reload();
+}
+document.addEventListener("visibilitychange", checkUpdate);
+setInterval(checkUpdate, 10 * 60 * 1000);
