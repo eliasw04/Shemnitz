@@ -133,3 +133,11 @@ nav svg,.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;
 .pw button{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;height:44px;display:grid;place-items:center;color:var(--mute)}
 .sg{padding:6px 10px 6px 6px;border-radius:12px;background:var(--card);border:1px solid var(--line)}
 .pa .db>h2{padding-right:48px}
+.imgpick{display:flex;gap:14px;align-items:center;cursor:pointer}.imgpick img{width:72px;height:72px;border-radius:50%;object-fit:cover}.imgpick .note{display:block}
+.grate{margin-top:8px;display:grid;gap:2px}.rate.sm button{font-size:24px;width:34px;height:34px}
+.me .rate.sm button{color:rgba(255,255,255,.45)}.me .rate.sm button.f{color:#ffd166}
+textarea.field{resize:vertical;font-size:16px;line-height:1.4}
+.imp .off{opacity:.45}.imp .li{padding:8px 12px}.imp .m span{display:block}
+.infob{display:flex;align-items:center;gap:8px;background:none;border:1px solid var(--line,rgba(255,255,255,.15));color:var(--acc2);border-radius:999px;padding:8px 14px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;align-self:flex-start}
+.infob.a{background:var(--card2)}
+.infobox{padding:14px 16px;font-size:14px;line-height:1.5}.infobox p{margin:0 0 10px}.infobox ul{margin:0 0 10px;padding-left:18px}.infobox li{margin-bottom:6px}

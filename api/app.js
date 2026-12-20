@@ -22,6 +22,7 @@ const chatOf = async (id, u) => {
   if (!c || !c.members.includes(u)) throw new Fail("Chat nicht gefunden", 404);
   return c;
 };
+const cleanImg = v => typeof v == "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v) && v.length < 90000 ? v : "";
 const cleanText = (s, n) => String(s || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, n);
 const ID = /^[mt]\d{1,9}$/;
 const cleanMeta = m => m && ID.test(m.id) ? { id: m.id, k: m.k == "tv" ? "tv" : "movie", t: cleanText(m.t, 200), y: cleanText(m.y, 4), g: (m.g || []).slice(0, 8).map(Number).filter(Number.isFinite), p: /^\/[\w.-]{1,80}$/.test(m.p || "") ? m.p : "", v: +m.v || 0 } : null;
@@ -114,7 +115,7 @@ const A = {
     const u = await who(req), ids = (await one("SMEMBERS", "chats:" + u)) || [];
     if (!ids.length) return { chats: [] };
     const raw = await redis(...ids.map(id => ["GET", "chat:" + id]));
-    const chats = raw.filter(Boolean).map(JSON.parse).filter(c => c.members.includes(u)).map(c => ({ id: c.id, n: c.n, members: c.members, last: c.msgs[c.msgs.length - 1] || null, t: c.t }));
+    const chats = raw.filter(Boolean).map(JSON.parse).filter(c => c.members.includes(u)).map(c => ({ id: c.id, n: c.n, img: c.img || "", owner: c.owner, members: c.members, last: c.msgs[c.msgs.length - 1] || null, t: c.t }));
     chats.sort((a, b) => (b.t || 0) - (a.t || 0));
     return { chats };
   },
@@ -124,7 +125,8 @@ const A = {
     const fr = new Set((await one("SMEMBERS", "friends:" + u)) || []);
     const members = [u, ...new Set((b.members || []).map(x => String(x).toLowerCase()).filter(x => fr.has(x)))].slice(0, 30);
     if (members.length < 2) throw new Fail("Wähle mindestens einen Freund aus.");
-    const id = crypto.randomBytes(8).toString("hex"), c = { id, n, members, msgs: [], t: Date.now() };
+    const img = cleanImg(b.img);
+    const id = crypto.randomBytes(8).toString("hex"), c = { id, n, members, owner: u, img, msgs: [], t: Date.now() };
     await redis(["SET", "chat:" + id, JSON.stringify(c)], ...members.map(m => ["SADD", "chats:" + m, id]));
     return { chat: c };
   },
@@ -143,6 +145,31 @@ const A = {
     if (!m || !m.film) throw new Fail("Vorschlag nicht gefunden");
     m.v = m.v || {};
     if (+b.v === 1 || +b.v === -1) m.v[u] = +b.v; else delete m.v[u];
+    await one("SET", "chat:" + c.id, JSON.stringify(c));
+    return { chat: c };
+  },
+  // Ersteller ändert Name, Bild oder lädt Freunde dazu ein
+  async updateChat(req, b) {
+    const u = await who(req), c = await chatOf(String(b.id), u);
+    if (c.owner && c.owner != u) throw new Fail("Nur wer die Gruppe erstellt hat, kann sie bearbeiten.", 403);
+    if (b.n != null) c.n = cleanText(b.n, 60) || c.n;
+    if (b.img !== undefined) c.img = cleanImg(b.img);
+    const add = [];
+    if (Array.isArray(b.add)) {
+      const fr = new Set((await one("SMEMBERS", "friends:" + u)) || []);
+      for (const x of b.add.map(x => String(x).toLowerCase())) if (fr.has(x) && !c.members.includes(x) && c.members.length < 30) { c.members.push(x); add.push(x); }
+    }
+    await redis(["SET", "chat:" + c.id, JSON.stringify(c)], ...add.map(m => ["SADD", "chats:" + m, c.id]));
+    return { chat: c };
+  },
+  // Film in der Gruppe bewerten („als Gruppe geschaut“)
+  async rateInChat(req, b) {
+    const u = await who(req), c = await chatOf(String(b.id), u), m = c.msgs[+b.i];
+    if (!m || !m.film) throw new Fail("Vorschlag nicht gefunden");
+    const r = +b.r;
+    m.gr = m.gr || {};
+    if (r >= 0.5 && r <= 5) m.gr[u] = Math.round(r * 2) / 2; else delete m.gr[u];
+    c.t = Date.now();
     await one("SET", "chat:" + c.id, JSON.stringify(c));
     return { chat: c };
   },
