@@ -154,3 +154,5 @@ nav.tabs button{position:relative}.badge{position:absolute;top:4px;left:calc(50%
 .btns>.tonight{flex-direction:column;align-items:flex-start;gap:10px;min-width:0}
 .tonight>span:last-child{min-width:0;overflow-wrap:anywhere}
 .li .m{min-width:0;overflow-wrap:anywhere}
+[hidden]{display:none!important}.search input{font-size:16px}
+input,textarea,select{font-size:16px}

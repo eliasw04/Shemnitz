@@ -265,7 +265,7 @@ let srT, SRFIX = null;
 function loadSearch() {
   const n = q.trim(), key = n + "|" + gf;
   if (key == srKey && SR) return;
-  srKey = key; SR = null;
+  srKey = key; if (!n || !SR) SR = null;   // beim Tippen alte Treffer stehen lassen, bis neue da sind
   const c = CH.find(c => c[0] == gf)?.[1];
   const p = n ? api("search/multi", {query:n, include_adult:"false"}).then(d => list(d))
     : typeof c == "number" ? api("discover/movie", {with_genres:c, sort_by:"popularity.desc", "vote_count.gte":200}).then(d => list(d, "movie"))
@@ -275,9 +275,12 @@ function loadSearch() {
     if (srKey != key) return;
     SR = r; r.forEach(DETmeta);
     // Nichts wirklich Passendes? Dann nach ähnlich geschriebenen Titeln suchen
-    if (n.length >= 3 && !r.slice(0, 5).some(m => simTo(n, m) >= .8)) {
-      SRFIX = "…";
+    const nn = nz(n);
+    if (n.length >= 3 && !r.slice(0, 5).some(m => simTo(n, m) >= .8 || nz(m.t).includes(nn) || nz(m.ot).includes(nn))) {
+      // erst wenn kurz nicht mehr getippt wird, nach ähnlich geschriebenen Titeln suchen
+      setTimeout(() => { if (srKey != key) return; SRFIX = "…"; renderSearch();
       fuzzyHits(n).then(f => { if (srKey != key) return; const ids = new Set(r.slice(0, 3).map(m => m.id)); SRFIX = f.filter(m => !ids.has(m.id)); SRFIX.forEach(DETmeta); renderSearch(); });
+      }, 700);
     }
     renderSearch();
   }).catch(() => { if (srKey == key) { SR = []; renderSearch(); } });
@@ -293,7 +296,7 @@ const renderSearch = () => { const r = $("res"); if (r) r.innerHTML = resHtml();
 function pSearch() {
   loadSearch();
   return head() + `<label class="search">${ic("search",20)}<input id="q" type="search" placeholder="Film oder Serie suchen" value="${esc(q)}" autocomplete="off" enterkeyhint="search"></label>` +
-   (q.trim() ? "" : `<div class="chips">${CH.map(c => `<button class="chip${c[0] == gf ? " a" : ""}" data-gf="${esc(c[0])}">${esc(c[0])}</button>`).join("")}</div>`) +
+   `<div class="chips" id="gfchips"${q.trim() ? " hidden" : ""}>${CH.map(c => `<button class="chip${c[0] == gf ? " a" : ""}" data-gf="${esc(c[0])}">${esc(c[0])}</button>`).join("")}</div>` +
    `<div id="res">${resHtml()}</div>`;
 }
 function pLists() {
@@ -833,10 +836,11 @@ function aiSection() {
 const TABS = [["start","Entdecken","home"],["search","Suche","search"],["lists","Meine","list"],["friends","Freunde","chat"]];
 const PAGES = {start:pStart, search:pSearch, lists:pLists, friends:pFriends};
 function render() {
-  const y = scrollY, f = document.activeElement?.id == "q";
+  const y = scrollY, f = document.activeElement?.id == "q", keep = tab == "search" ? $("q") : null;
   $("app").innerHTML = PAGES[tab]();
+  if (keep && $("q") && $("q") != keep) { $("q").replaceWith(keep); if (f) keep.focus({preventScroll:true}); }
   $("tabs").innerHTML = TABS.map(t => `<button class="${t[0] == tab ? "a" : ""}" data-tab="${t[0]}">${ic(t[2])}${t[1]}${t[0] == "friends" && REQ.incoming?.length ? `<i class="badge">${REQ.incoming.length}</i>` : ""}</button>`).join("");
-  if (f && $("q")) { const e = $("q"); e.focus(); e.setSelectionRange(e.value.length, e.value.length); }
+  if (f && $("q") && document.activeElement != $("q")) { const e = $("q"); e.focus({preventScroll:true}); e.setSelectionRange(e.value.length, e.value.length); }
   scrollTo(0, y);
 }
 const refreshSheet = () => { if (sheetFn) { const t = $("pane").scrollTop; $("pane").innerHTML = sheetFn(); $("pane").scrollTop = t; } };
@@ -921,7 +925,7 @@ document.addEventListener("click", e => {
 document.addEventListener("input", e => {
   if (e.target.id == "tnq") return tnSearch(e.target.value);
   if (e.target.id == "impt") { IMP.text = e.target.value; return; }
-  if (e.target.id == "q") { q = e.target.value; clearTimeout(srT); srT = setTimeout(() => { const had = !!$("res"); if (had) { loadSearch(); renderSearch(); const ch = document.querySelector(".chips"); if (!!q.trim() == !!ch) render(); } }, 300); }
+  if (e.target.id == "q") { q = e.target.value; const ch = $("gfchips"); if (ch) ch.hidden = !!q.trim(); clearTimeout(srT); srT = setTimeout(() => { if ($("res")) { loadSearch(); renderSearch(); } }, 250); }
   if (e.target.id == "ln") { const l = S.lists.find(l => l.id == e.target.dataset.l); l.n = e.target.value || "Ohne Namen"; save(); $("app").innerHTML = pLists(); }
 });
 document.addEventListener("change", async e => {
