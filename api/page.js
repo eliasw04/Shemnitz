@@ -68,6 +68,7 @@ const grab = (path, q) => timed(tmdb(path, q).then(r => r.ok ? r.json() : null),
 const okPath = p => typeof p == "string" && /^\/[\w.-]+$/.test(p);
 // Muss zum Titelbild in app.js (pStart) passen, sonst lädt der Browser zwei Bilder.
 const HERO_SIZES = "(min-width:1100px) 1068px, 100vw";
+const BOOT_CC = ["DE", "AT", "CH", "NL", "FR", "IT", "ES", "GB", "US"];   // wie CCS in app.js
 const heroSet = b => `${IMG}w780${b} 780w, ${IMG}w1280${b} 1280w`;
 
 async function start(res) {
@@ -131,9 +132,15 @@ async function detail(req, res, kind, raw) {
     ...(fsk ? { contentRating: "FSK " + fsk } : {}),
     ...(d.vote_count >= 5 ? { aggregateRating: { "@type": "AggregateRating", ratingValue: Math.round(d.vote_average * 10) / 10, bestRating: 10, worstRating: 0, ratingCount: d.vote_count } } : {}),
   };
-  const body = `<article class="ssr"><h1>${escH(title)}${year ? ` (${year})` : ""}</h1><p>${escH([label, genres.join(", "), fsk ? "FSK " + fsk : ""].filter(Boolean).join(" · "))}</p>${ov ? `<p>${escH(ov)}</p>` : ""}${dirs.length ? `<p>${tv ? "Idee" : "Regie"}: ${escH(dirs.join(", "))}</p>` : ""}${cast.length ? `<p>Mit ${escH(cast.join(", "))}</p>` : ""}</article>`;
-  const raw$ = JSON.stringify(d);
-  const boot = raw$.length < 200000 ? bootTag({ [bootKey(bootPath, bootQ)]: d }) : "";   // sehr große Antworten lädt die App lieber selbst
+  const nS = tv && d.number_of_seasons || 0, nE = tv && d.number_of_episodes || 0;
+  const sea = nS ? `${nS} ${nS == 1 ? "Staffel" : "Staffeln"}${nE ? ` · ${nE} ${nE == 1 ? "Folge" : "Folgen"}` : ""}` : "";
+  const body = `<article class="ssr"><h1>${escH(title)}${year ? ` (${year})` : ""}</h1><p>${escH([label, sea, genres.join(", "), fsk ? "FSK " + fsk : ""].filter(Boolean).join(" · "))}</p>${ov ? `<p>${escH(ov)}</p>` : ""}${dirs.length ? `<p>${tv ? "Idee" : "Regie"}: ${escH(dirs.join(", "))}</p>` : ""}${cast.length ? `<p>Mit ${escH(cast.join(", "))}</p>` : ""}</article>`;
+  // Mitgeliefert wird eine schlanke Fassung: Die App liest aus der Besetzung nur Regie und die ersten zehn Darsteller (dFilm in app.js)
+  // und zeigt Anbieter nur für die wählbaren Länder (CCS in app.js). Bei großen Filmen spart das mehrere hundert Kilobyte.
+  const lean = { ...d,
+    ...(d.credits ? { credits: { cast: (d.credits.cast || []).slice(0, 10), crew: (d.credits.crew || []).filter(c => c.job == "Director") } } : {}),
+    ...(d["watch/providers"]?.results ? { "watch/providers": { results: Object.fromEntries(BOOT_CC.map(c => [c, d["watch/providers"].results[c]]).filter(x => x[1])) } } : {}) };
+  const boot = JSON.stringify(lean).length < 200000 ? bootTag({ [bootKey(bootPath, bootQ)]: lean }) : "";   // sehr große Antworten lädt die App lieber selbst
   const pre = okPath(d.backdrop_path) ? `<link rel="preload" as="image" href="${IMG}w780${d.backdrop_path}" fetchpriority="high">` : "";
   return page(res, { title: `${title}${year ? ` (${year})` : ""} - ${label} - Shemflix`, desc, url: want, img, type: tv ? "video.tv_show" : "video.movie", ld, body, pre, boot, cache: "public, s-maxage=3600, stale-while-revalidate=604800" });
 }

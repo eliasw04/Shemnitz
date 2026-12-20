@@ -35,7 +35,7 @@ self.addEventListener("fetch", e => {
   if (u.pathname.startsWith("/api/")) { if (u.pathname == "/api/tmdb") e.respondWith(netFirst(req, DATA)); return; }
   if (req.mode == "navigate") return e.respondWith(netFirst(req, SHELL, "/"));
   if (u.pathname.startsWith("/fonts/")) return e.respondWith(cacheFirst(req, SHELL, 50));
-  if (/\.(js|css|png|svg|ico|webmanifest|html)$/.test(u.pathname)) return e.respondWith(netFirst(req, SHELL));
+  if (/\.(js|css|png|svg|ico|webmanifest|html|json)$/.test(u.pathname)) return e.respondWith(netFirst(req, SHELL));
 });
 
 self.addEventListener("push", e => {

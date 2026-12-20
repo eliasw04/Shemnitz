@@ -16,6 +16,7 @@ export const LISTS = {
   "beliebte-filme": ["Beliebte Filme", "Filme, die gerade besonders beliebt sind."],
   "beliebte-serien": ["Beliebte Serien", "Serien, die gerade besonders beliebt sind."],
   "laeuft-gerade": ["Serien, die gerade laufen", "Serien mit neuen Folgen in den nächsten Tagen."],
+  "oscar-gewinner": ["Oscar-Gewinner", "Filme, die mindestens einen Oscar gewonnen haben, sortiert nach deinem Geschmack."],
   "fuer-dich": ["Für dich", "Persönliche Empfehlungen aus deinen Bewertungen."],
   "gesehen": ["Gesehen", "Alle Titel, die du als gesehen markiert hast."],
   "merkliste": ["Merkliste", "Alles, was du noch schauen willst."],

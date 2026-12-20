@@ -200,6 +200,39 @@ async function loadHome() {
 // Persönliche Empfehlungen erst ab 5 Bewertungen, vorher allgemeine Listen
 const PERS = () => Object.keys(S.r).length >= 5;
 
+/* ---------- Oscar-Gewinner ---------- */
+// /oscars.json enthält Filme, die laut OMDb mindestens einen Oscar gewonnen haben (n = Anzahl). Sie wird erst nach dem ersten Seitenaufbau geladen.
+// Das Abzeichen ist ein eigenes goldenes Schild mit dem Wort „Oscar“, kein Logo der Academy.
+let OSCL = null, OSCJOB = null, OSCWAIT = false;
+const OSCN = {}, AWD = {};   // id → Anzahl gewonnener Oscars (aus der Liste oder beim Öffnen eines Titels von OMDb); id → {won, nom}
+const oscTxt = n => n > 1 ? n + " Oscars" : "1 Oscar";
+const oscBadge = n => `<span class="osc">${ic("award",12)}${n > 1 ? n + " Oscars" : "Oscar"}</span>`;
+function loadOscars() {
+  return OSCJOB || (OSCJOB = fetch("/oscars.json").then(r => r.ok ? r.json() : {films:[]}).then(d => {
+    OSCL = (d.films || []).filter(m => m && m.id && m.t && m.n > 0);
+    for (const m of OSCL) { OSCN[m.id] = m.n; if (!SEEN[m.id]) DETmeta(m); }
+    render(); return OSCL;
+  }).catch(() => { OSCL = []; render(); return OSCL; }));
+}
+// Noch nicht gesehene Oscar-Gewinner, die am besten zum eigenen Geschmack passen (ohne eigene Bewertungen: die bestbewerteten zuerst)
+function oscarPicks() {
+  const g = taste(), pers = PERS();
+  return (OSCL || []).filter(m => m.p && !S.w[m.id] && !S.ni?.[m.id])
+    .map(m => ({m, sc:(pers ? (m.g || []).reduce((a, x) => a + (g[x] || 0), 0) * 1.2 : 0) + (m.v || 0) + Math.min(m.n, 8) * .1}))
+    .sort((a, b) => b.sc - a.sc).map(x => x.m);
+}
+// Reihe für Start und „Filme“
+function oscarRow(skip) {
+  const pers = PERS(), t = pers ? "Oscar-Gewinner für dich" : "Oscar-Gewinner";
+  if (OSCL == null) {
+    // erst laden, wenn die Seite fertig aufgebaut ist (bremst den Start nicht)
+    if (document.readyState == "complete") loadOscars(); else if (!OSCWAIT) { OSCWAIT = true; addEventListener("load", () => loadOscars(), {once:true}); }
+    return `<section aria-labelledby="h-oscar-gewinner"><div class="sec"><div><h2 id="h-oscar-gewinner">${t}</h2></div></div>${skel(6)}</section>`;
+  }
+  const items = oscarPicks();
+  return items.length ? rowSec("oscar-gewinner", {items, skip, t, sub:pers ? "Noch nicht gesehen, passend zu dir" : "Preisgekrönt und noch nicht gesehen"}) : "";
+}
+
 /* ---------- Listen (Angesagt, Demnächst, Top bewertet …) ---------- */
 const inDays = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 const LD = {
@@ -211,6 +244,7 @@ const LD = {
   "beliebte-filme": {t:"Beliebte Filme", sub:"Schon erschienen", get:p => api("movie/popular", {page:p}).then(d => list(d, "movie").filter(released))},
   "beliebte-serien": {t:"Beliebte Serien", get:p => api("tv/popular", {page:p}).then(d => list(d, "tv").filter(released))},
   "laeuft-gerade": {t:"Laufen gerade", sub:"Neue Folgen in den nächsten Tagen", get:p => api("tv/on_the_air", {page:p}).then(d => list(d, "tv"))},
+  "oscar-gewinner": {t:"Oscar-Gewinner", sub:"Noch nicht gesehen, die passendsten zuerst", get:async p => { if (OSCL == null) await loadOscars(); return oscarPicks().slice((p - 1) * 40, p * 40); }, empty:"Du hast schon alle Oscar-Gewinner aus unserer Liste gesehen."},
   "fuer-dich": {t:"Für dich", sub:"Aus deinen Bewertungen", get:async p => p > 1 ? [] : (H.recs || (H.recs = await loadRecs())).map(r => Object.assign({}, r.m, {why:r.why}))},
 };
 const ROWS = {};   // Startseiten-Reihen: {items} | {err} | {busy}
@@ -261,6 +295,8 @@ const meta = id => S.meta[id] || SEEN[id];
 /* ---------- Bausteine ---------- */
 const I = {
  home:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+ award:'<circle cx="12" cy="9" r="6"/><path d="M8.6 14.2L7 22l5-2.8 5 2.8-1.6-7.8"/>',
+ layers:'<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17.5l9 5 9-5"/>',
  clap:'<path d="M4 10h16v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 10l-.6-3.2a1 1 0 0 1 .8-1.2l13.6-2.5a1 1 0 0 1 1.2.8L19.6 7z"/><path d="M8.5 5l2.2 3.2M13.4 4.1l2.2 3.2"/>', search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
  list:'<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
  chat:'<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
@@ -293,11 +329,11 @@ function art(m) {
 // Poster in passender Größe: kleine Karten bekommen kleine Bilder (srcset), Platz ist über das Seitenverhältnis reserviert.
 const img = (m, sizes = "(min-width:760px) 160px, 132px") => m.p ? `<img src="${IMG}w342${esc(m.p)}" srcset="${IMG}w154${esc(m.p)} 154w, ${IMG}w185${esc(m.p)} 185w, ${IMG}w342${esc(m.p)} 342w, ${IMG}w500${esc(m.p)} 500w" sizes="${sizes}" alt="" width="342" height="513" loading="lazy" decoding="async">` : art(m);
 const kindName = m => m.k == "tv" ? "Serie" : "Film";
-const poster = (m, badge, sizes) => `<div class="poster${m.p ? " img" : ""}" aria-hidden="true">${img(m, sizes)}${S.w[m.id] ? `<span class="chk">${ic("check",14)}</span>` : ""}${badge ? `<span class="bad">${badge}</span>` : ""}<div style="position:relative"><div class="pt">${esc(m.t)}</div><div class="py">${esc(m.y)} · ${kindName(m)}</div></div></div>`;
+const poster = (m, badge, sizes) => `<div class="poster${m.p ? " img" : ""}" aria-hidden="true">${img(m, sizes)}${S.w[m.id] ? `<span class="chk">${ic("check",14)}</span>` : ""}${badge ? `<span class="bad">${badge}</span>` : ""}${OSCN[m.id] ? oscBadge(OSCN[m.id]) : ""}<div style="position:relative"><div class="pt">${esc(m.t)}</div><div class="py">${esc(m.y)} · ${kindName(m)}</div></div></div>`;
 const stars = r => `<span class="stars" role="img" aria-label="${String(r).replace(".", ",")} von 5 Sternen">★★★★★<i style="width:${r / 5 * 100}%">★★★★★</i></span>`;
 // Filmkarte: echter Link (Direktlink, neuer Tab), Titel nur einmal für Screenreader, Bewertung als Text.
 const scoreTxt = v => `<span aria-hidden="true">★ </span><span class="sr">TMDB-Bewertung </span>${fmtV(v)}<span class="sr"> von 10 Punkten</span>`;
-const tile = (m, why) => m ? `<a class="tile" href="${hrefOf(m)}" data-open="${m.id}">${poster(m, S.r[m.id] ? S.r[m.id] + "★" : "")}<span class="t">${esc(m.t)}</span><span class="tm">${esc([m.y, kindName(m)].filter(Boolean).join(" · "))}${m.v && m.vc !== 0 && released(m) ? " · " + scoreTxt(m.v) : ""}${m.d && upcoming(m) ? ` · <span class="soon">${fmtDate(m.d) || "Demnächst"}</span>` : ""}</span>${S.r[m.id] || S.w[m.id] ? `<span class="sr">${S.r[m.id] ? `Deine Bewertung: ${String(S.r[m.id]).replace(".", ",")} von 5 Sternen.` : ""}${S.w[m.id] ? " Gesehen." : ""}</span>` : ""}${why ? `<span class="why">${why}</span>` : ""}</a>` : "";
+const tile = (m, why) => m ? `<a class="tile" href="${hrefOf(m)}" data-open="${m.id}">${poster(m, S.r[m.id] ? S.r[m.id] + "★" : "")}<span class="t">${esc(m.t)}</span><span class="tm">${esc([m.y, kindName(m)].filter(Boolean).join(" · "))}${m.v && m.vc !== 0 && released(m) ? " · " + scoreTxt(m.v) : ""}${m.d && upcoming(m) ? ` · <span class="soon">${fmtDate(m.d) || "Demnächst"}</span>` : ""}</span>${S.r[m.id] || S.w[m.id] ? `<span class="sr">${S.r[m.id] ? `Deine Bewertung: ${String(S.r[m.id]).replace(".", ",")} von 5 Sternen.` : ""}${S.w[m.id] ? " Gesehen." : ""}</span>` : ""}${OSCN[m.id] ? `<span class="sr"> Oscar-Gewinner.</span>` : ""}${why ? `<span class="why">${why}</span>` : ""}</a>` : "";
 const skel = n => `<div class="row" aria-busy="true"><span class="sr">Lädt …</span>${'<div class="skel" aria-hidden="true"></div>'.repeat(n)}</div>`;
 const ago = d => d == 0 ? "heute" : d == 1 ? "gestern" : `vor ${d} Tagen`;
 const THN = {auto:"Automatisch (wie dein Gerät)", light:"Hell", dark:"Dunkel"};
@@ -355,6 +391,7 @@ function pStart() {
    (pers ? (H.err ? errBox(H.err, "data-retry") : rowSec("fuer-dich", {items:recs?.map(r => Object.assign({}, r.m, {why:r.why})), skip, sub:`Aus deinen ${nR} Bewertungen${S.subs?.length && S.onlySubs ? ", deine Abos zuerst" : ""}`}))
      : rowSec("top-filme", {t:"Beliebte Empfehlungen", sub:nR ? `Persönliche Tipps ab 5 Bewertungen, dir fehlen noch ${5 - nR}` : "Bewerte 5 Titel, dann bekommst du persönliche Empfehlungen", skip})) +
    aiSection() +
+   oscarRow(skip) +
    rowSec("angesagt", {why:(m, i) => "Platz " + (i + 1), skip}) +
    rowSec("demnaechst") +
    `<section aria-labelledby="h-fr"><div class="sec"><h2 id="h-fr">Deine Freunde lieben gerade</h2></div>` + (!ACC ? joinCard() : FEED == null ? skel(4) : fr.length ? rowWrap("fr", "Deine Freunde lieben gerade", fr.map(it => tile(meta(it.id) || it.m, `${esc(it.f)} · ${String(it.r).replace(".", ",")}★${it.t ? " · " + agoT(it.t) : ""}`)).join("")) : `<p class="empty">Noch nichts da. Füge unter „Freunde“ deine Leute hinzu.</p>`) + `</section>` +
@@ -363,7 +400,7 @@ function pStart() {
 function pMovies() {
   return head() + `<div class="phead"><h1>Filme</h1><p class="note">Beliebt, top bewertet und bald im Kino oder Stream</p></div>` +
    `<div class="chips">${CH.filter(c => typeof c[1] == "number").map(c => `<a class="chip" href="/suche" data-genre="${esc(c[0])}">${esc(c[0])}</a>`).join("")}</div>` +
-   rowSec("beliebte-filme") + rowSec("top-filme") + rowSec("demnaechst");
+   rowSec("beliebte-filme") + rowSec("top-filme") + oscarRow() + rowSec("demnaechst");
 }
 function pSeries() {
   return head() + `<div class="phead"><h1>Serien</h1><p class="note">Beliebt, top bewertet und mit neuen Folgen</p></div>` +
@@ -480,7 +517,7 @@ async function loadDetail(id) {
       setMeta(`${m.t}${m.y ? ` (${m.y})` : ""} - ${kindName(m)} - Shemflix`, (d.overview || "").slice(0, 155));
     }
     const imdb = d.external_ids?.imdb_id;
-    if (imdb) fetch("/api/ratings?imdb=" + imdb).then(r => r.json()).then(x => { RAT[id] = x.ratings || []; if (sheetId == id) refreshSheet(); }).catch(() => {});
+    if (imdb) fetch("/api/ratings?v=2&imdb=" + imdb).then(r => r.json()).then(x => { RAT[id] = x.ratings || []; AWD[id] = {won:x.oscars || 0, nom:x.oscarNoms || 0}; if (x.oscars) OSCN[id] = x.oscars; if (sheetId == id) refreshSheet(); }).catch(() => {});
   } catch (e) { DET[id] = {_err:true, _404:e.message == "404"}; }
   if (sheetId == id) { refreshSheet(); if (WHERE == id) { WHERE = null; setTimeout(() => $("where")?.scrollIntoView({block:"start", behavior:"smooth"}), 60); } }
 }
@@ -496,6 +533,9 @@ function dFilm(id) {
   const title = m.t || d?.title || d?.name || "", orig = d ? (d.original_title || d.original_name || "") : m.ot || "";
   const len = d ? (tv ? (d.episode_run_time?.[0] ? "ca. " + d.episode_run_time[0] + " Min pro Folge" : "") : d.runtime ? hm(d.runtime) : "") : "";
   const gen = d?.genres ? d.genres.map(g => g.name) : m.g.map(g => GN[g]).filter(Boolean);
+  // Staffeln und Folgen stehen bei Serien direkt oben im Kopf (nicht erst unter „Fakten“)
+  const nS = tv && d?.number_of_seasons || 0, nE = tv && d?.number_of_episodes || 0;
+  const sea = nS ? `${nS} ${nS == 1 ? "Staffel" : "Staffeln"}${nE ? ` · ${nE} ${nE == 1 ? "Folge" : "Folgen"}` : ""}` : "";
   const fsk = d ? (tv ? d.content_ratings?.results?.find(x => x.iso_3166_1 == "DE")?.rating : d.release_dates?.results?.find(x => x.iso_3166_1 == "DE")?.release_dates?.map(x => x.certification).find(Boolean)) : "";
   const deStart = !tv && d?.release_dates?.results?.find(x => x.iso_3166_1 == "DE")?.release_dates?.filter(x => x.type == 3).map(x => x.release_date.slice(0, 10)).sort()[0];
   const cc = CC(), pv = d?.["watch/providers"]?.results?.[cc];
@@ -514,13 +554,14 @@ function dFilm(id) {
     ["Erschienen", date ? fmtDate(date) + (soon ? " (noch nicht veröffentlicht)" : "") : "Noch kein Termin"],
     ...(deStart && deStart.slice(0, 4) != date.slice(0, 4) ? [["Kinostart in Deutschland", fmtDate(deStart)]] : []),
     ...(len ? [[tv ? "Folgenlänge" : "Laufzeit", len]] : []),
-    ...(tv && d?.number_of_seasons ? [["Staffeln", `${d.number_of_seasons} (${d.number_of_episodes || "?"} Folgen)`]] : []),
+    ...(nS ? [["Staffeln", `${nS} (${nE || "?"} Folgen)`]] : []),
     ...(tv && d?.status ? [["Status", STATUS[d.status] || d.status]] : []),
     ...(tv && d?.next_episode_to_air?.air_date ? [["Nächste Folge", fmtDate(d.next_episode_to_air.air_date)]] : []),
     ...(fsk ? [["Altersfreigabe", "FSK " + fsk]] : d ? [["Altersfreigabe", "Keine Angabe"]] : []),
     ...(dirs.length ? [[tv ? "Idee" : "Regie", dirs.join(", ")]] : []),
+    ...(OSCN[id] ? [["Auszeichnungen", oscTxt(OSCN[id]) + " gewonnen"]] : AWD[id]?.nom ? [["Auszeichnungen", `Für ${oscTxt(AWD[id].nom)} nominiert`]] : []),
   ];
-  return `<div class="dh"><div class="bg">${m.b ? `<img src="${IMG}w780${esc(m.b)}" alt="" fetchpriority="high">` : art(m)}</div><button class="x" data-close aria-label="Schließen">${ic("x",20)}</button><div style="width:110px;flex:none;z-index:1">${poster(m, "", "110px")}</div><div class="tx"><h2>${esc(title)}</h2>${soon ? `<p class="soonb">Noch nicht veröffentlicht${date ? " · ab " + fmtDate(date) : ""}</p>` : ""}<p class="tag">${[m.y || date.slice(0, 4), kindName(m), len, fsk ? "FSK " + fsk : ""].filter(Boolean).map(esc).join(" · ")}</p><p class="tag">${esc(gen.join(", "))}</p></div></div>
+  return `<div class="dh"><div class="bg">${m.b ? `<img src="${IMG}w780${esc(m.b)}" alt="" fetchpriority="high">` : art(m)}</div><button class="x" data-close aria-label="Schließen">${ic("x",20)}</button><div style="width:110px;flex:none;z-index:1">${poster(m, "", "110px")}</div><div class="tx"><h2>${esc(title)}</h2>${soon ? `<p class="soonb">Noch nicht veröffentlicht${date ? " · ab " + fmtDate(date) : ""}</p>` : ""}${OSCN[id] ? `<p class="osc oscb">${ic("award",14)}${OSCN[id] > 1 ? OSCN[id] + " Oscars gewonnen" : "Oscar-Gewinner"}</p>` : ""}${sea ? `<p class="seab">${ic("layers",14)}${sea}</p>` : tv && !d ? `<p class="seab ld" aria-hidden="true">&nbsp;</p>` : ""}<p class="tag">${[m.y || date.slice(0, 4), kindName(m), len, fsk ? "FSK " + fsk : ""].filter(Boolean).map(esc).join(" · ")}</p><p class="tag">${esc(gen.join(", "))}</p></div></div>
   <div class="db">
   <div class="btns">${soon ? "" : `<button class="btn${S.w[id] ? " on" : ""}" data-w="${id}" aria-pressed="${!!S.w[id]}">${ic(S.w[id] ? "check" : "eye", 18)} ${S.w[id] ? "Gesehen" : "Als gesehen abhaken"}</button>`}<button class="btn g${S.wl[id] ? " on" : ""}" data-wl="${id}" aria-pressed="${!!S.wl[id]}">${ic("book",18)} ${S.wl[id] ? "Gemerkt" : "Merken"}</button><button class="btn g" data-towhere>${ic("tv",18)} Wo ansehen?</button></div>
   ${soon ? "" : `<div><h3 id="rate-h">Deine Bewertung</h3><div class="rate" role="group" aria-labelledby="rate-h">${[1,2,3,4,5].map(n => `<button data-rate="${id}" data-n="${n}" class="${r >= n ? "f" : r >= n - .5 ? "h" : ""}" aria-label="${n} ${n == 1 ? "Stern" : "Sterne"}" aria-pressed="${r >= n - .5}">★</button>`).join("")}</div><p class="note" aria-live="polite">${r ? String(r).replace(".", ",") + " von 5 Sternen · nochmal tippen für halbe Sterne" : "Tippe auf einen Stern"}</p>
@@ -1187,7 +1228,7 @@ document.addEventListener("click", e => {
   if ("close" in d) return close();
   if ("themeNext" in d) { const n = {auto:"light", light:"dark", dark:"auto"}[theme()]; try { n == "auto" ? localStorage.removeItem("shemflix_theme") : localStorage.setItem("shemflix_theme", n); } catch (e) {} window.applyTheme?.(); toast("Darstellung: " + THN[n]); return render(); }
   if (d.tab) return goTab(d.tab);
-  if (d.all) { doClose(); tab = "all"; LISTK = d.all; MINEN = 60; history.pushState(null, "", curPath()); scrollTo(0, 0); render(); $("app").focus({preventScroll:true}); return; }
+  if (d.all) { doClose(); tab = "all"; LISTK = d.all; MINEN = 60; if (d.all == "oscar-gewinner") delete ALL[d.all]; history.pushState(null, "", curPath()); scrollTo(0, 0); render(); $("app").focus({preventScroll:true}); return; }
   if ("allmore" in d) return loadAll(LISTK, true);
   if ("minemore" in d) { MINEN += 60; return render(); }
   if (d.rowretry) { delete ROWS[d.rowretry]; return render(); }
