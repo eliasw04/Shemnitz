@@ -1,28 +1,20 @@
 {
+  "cleanUrls": true,
   "functions": {
-    "api/ai.js": {
-      "maxDuration": 120
-    },
-    "api/import.js": {
-      "maxDuration": 300
-    },
-    "api/fix.js": {
-      "maxDuration": 60
-    }
+    "api/ai.js": { "maxDuration": 120 },
+    "api/import.js": { "maxDuration": 300 },
+    "api/fix.js": { "maxDuration": 60 },
+    "api/page.js": { "includeFiles": "{index.html,404.html}" }
   },
+  "rewrites": [
+    { "source": "/sitemap.xml", "destination": "/api/sitemap" },
+    { "source": "/:kind(film|serie)/:slug", "destination": "/api/page?kind=:kind&slug=:slug" },
+    { "source": "/liste/:k", "destination": "/api/page?r=liste&k=:k" },
+    { "source": "/:r(suche|meine|freunde|filme|serien)", "destination": "/api/page?r=:r" }
+  ],
   "headers": [
-    {
-      "source": "/sw.js",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "no-cache"
-        },
-        {
-          "key": "Service-Worker-Allowed",
-          "value": "/"
-        }
-      ]
-    }
+    { "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }, { "key": "Service-Worker-Allowed", "value": "/" }] },
+    { "source": "/fonts/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
+    { "source": "/(.*)", "headers": [{ "key": "X-Content-Type-Options", "value": "nosniff" }, { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }] }
   ]
 }

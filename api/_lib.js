@@ -36,7 +36,7 @@ export function tmdbKey() {
 }
 export async function tmdb(path, query = {}) {
   const key = tmdbKey(), short = /^[0-9a-f]{32}$/i.test(key);
-  const qs = new URLSearchParams({ language: "de-DE", region: "DE", ...query, ...(short ? { api_key: key } : {}) });
+  const qs = new URLSearchParams({ language: "de-DE", ...query, ...(short ? { api_key: key } : {}) });
   return fetch(`https://api.themoviedb.org/3/${path}?${qs}`, {
     headers: short ? { Accept: "application/json" } : { Authorization: `Bearer ${key}`, Accept: "application/json" },
   });

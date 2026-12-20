@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /meine
+Disallow: /freunde
+
+Sitemap: https://shemflix.vercel.app/sitemap.xml

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Datenschutz - Shemflix</title>
+<meta name="description" content="Welche Daten Shemflix speichert, wofür und welche Dienste dabei helfen.">
+<meta name="robots" content="index,follow">
+<link rel="canonical" href="https://shemflix.vercel.app/datenschutz">
+<meta name="theme-color" content="#1a1612">
+<script>try{var t=localStorage.getItem("shemflix_theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="page">
+<a class="skip" href="#inhalt">Zum Hauptinhalt springen</a>
+<header class="top doc-top"><a class="logo" href="/" aria-label="Shemflix Startseite">shemflix<i></i></a><a class="btn g" href="/">Zur Startseite</a></header>
+<main id="inhalt" class="doc" tabindex="-1">
+<h1>Datenschutz</h1>
+<p class="lead">Kurz gesagt: Shemflix speichert nur, was für Bewertungen, Listen, Empfehlungen und Freunde nötig ist. Es gibt keine Werbung, kein Tracking und keine Cookies zu Analysezwecken.</p>
+
+<h2>Ohne Konto</h2>
+<p>Deine Bewertungen, die Merkliste, gesehene Titel, eigene Listen, deine Abos und Einstellungen (z. B. Hell/Dunkel) werden nur in deinem Browser auf diesem Gerät gespeichert (Local Storage). Wir bekommen davon nichts. Wenn du die Browserdaten löschst, sind sie weg.</p>
+
+<h2>Mit Konto</h2>
+<p>Wenn du ein Konto erstellst, speichern wir auf unserem Server:</p>
+<ul>
+<li>deinen Benutzernamen und dein Passwort, das nur verschlüsselt (als sogenannter Hash) abgelegt wird,</li>
+<li>deine Bewertungen, Kurzkritiken, Listen und Merkliste, damit sie auf all deinen Geräten gleich sind,</li>
+<li>deine Freunde, Freundschaftsanfragen, Gruppen und Chat-Nachrichten,</li>
+<li>ein Profilbild, falls du eins hochlädst,</li>
+<li>falls du Mitteilungen einschaltest: die technische Adresse, über die dein Gerät Mitteilungen empfängt.</li>
+</ul>
+<p>Deine Freunde sehen deinen Benutzernamen, dein Profilbild, deine Bewertungen ab 4 Sternen, deine Kurzkritiken und öffentliche Listen. Private Listen sieht niemand außer dir.</p>
+<p>Du kannst dich jederzeit abmelden. Wenn du dein Konto vollständig löschen lassen möchtest, wende dich an den Betreiber.</p>
+
+<h2>Empfehlungen</h2>
+<p>Empfehlungen werden aus deinen Bewertungen, deiner Merkliste, deinen gewählten Streaming-Diensten und, mit Konto, aus den Lieblingstiteln deiner Freunde berechnet. Das passiert größtenteils direkt in deinem Browser.</p>
+
+<h2>Dienste, die wir nutzen</h2>
+<ul>
+<li><b>Vercel</b> (Hosting): liefert die Seite aus. Dabei wird wie bei jeder Website deine IP-Adresse kurzzeitig in Server-Protokollen verarbeitet.</li>
+<li><b>Upstash</b> (Datenbank über Vercel): speichert die Kontodaten von oben.</li>
+<li><b>TMDB</b> (The Movie Database): liefert Filmdaten und Bilder. Poster und Hintergrundbilder lädt dein Browser direkt von TMDB, dabei wird deine IP-Adresse an TMDB übertragen.</li>
+<li><b>JustWatch</b> (über TMDB): liefert, wo ein Titel gerade läuft. Die Angebote gelten für das gewählte Land und können sich ändern.</li>
+<li><b>OMDb</b>: liefert die Werte von IMDb, Rotten Tomatoes und Metacritic. Die Abfrage läuft über unseren Server, deine IP-Adresse geht nicht an OMDb.</li>
+<li><b>Anthropic (Claude)</b>: nur wenn du „Tipps für dich“ holst, Notizen importierst oder sich die Suche bei einem Tippfehler meldet. Dann gehen die nötigen Filmtitel, Bewertungen oder dein eingefügter Text über unseren Server an Claude. Dein Benutzername wird dabei nicht mitgeschickt.</li>
+<li><b>YouTube (ohne Cookies)</b>: Trailer laden erst, wenn du auf „Trailer ansehen“ tippst. Ab dann gelten die Regeln von YouTube.</li>
+<li><b>Apple, Google oder Mozilla</b>: stellen Mitteilungen zu, falls du sie eingeschaltet hast.</li>
+</ul>
+<p>Schriften werden direkt von Shemflix geladen, nicht von Google.</p>
+
+<h2>Fehlerberichte</h2>
+<p>Wenn in der App ein technischer Fehler passiert, schickt sie eine kurze Fehlermeldung ohne persönliche Daten an unseren Server, damit wir den Fehler beheben können.</p>
+
+<h2>Deine Rechte</h2>
+<p>Du hast das Recht auf Auskunft, Berichtigung, Löschung und Einschränkung der Verarbeitung deiner Daten sowie auf Datenübertragbarkeit und Beschwerde bei einer Datenschutz-Aufsichtsbehörde.</p>
+</main>
+<footer class="foot doc-foot"><nav aria-label="Rechtliches"><a href="/">Start</a><a href="/datenschutz">Datenschutz</a></nav><p>Filmdaten und Bilder von <a href="https://www.themoviedb.org" rel="noopener">TMDB</a>. Diese App nutzt die TMDB-API, ist aber nicht von TMDB unterstützt oder zertifiziert. Streaming-Angebote von JustWatch.</p></footer>
+</body>
+</html>

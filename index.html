@@ -3,27 +3,47 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Shemflix</title>
-<meta name="description" content="Filme und Serien bewerten, abhaken, Listen anlegen und passende Empfehlungen bekommen.">
+<title>Shemflix - Filme und Serien gemeinsam entdecken</title>
+<meta name="description" content="Finde passende Filme und Serien nach Stimmung, verfügbarer Zeit und persönlichem Geschmack.">
+<link rel="canonical" href="https://shemflix.vercel.app/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Shemflix">
+<meta property="og:locale" content="de_DE">
+<meta property="og:title" content="Shemflix - Filme und Serien gemeinsam entdecken">
+<meta property="og:description" content="Finde passende Filme und Serien nach Stimmung, verfügbarer Zeit und persönlichem Geschmack.">
+<meta property="og:url" content="https://shemflix.vercel.app/">
+<meta property="og:image" content="https://shemflix.vercel.app/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Shemflix: Filme und Serien gemeinsam entdecken">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Shemflix - Filme und Serien gemeinsam entdecken">
+<meta name="twitter:description" content="Finde passende Filme und Serien nach Stimmung, verfügbarer Zeit und persönlichem Geschmack.">
+<meta name="twitter:image" content="https://shemflix.vercel.app/og-image.png">
 <meta name="theme-color" content="#1a1612">
 <script>window.applyTheme=function(){var t;try{t=localStorage.getItem("shemflix_theme")}catch(e){}var r=document.documentElement;if(t)r.dataset.theme=t;else delete r.dataset.theme;var d=t?t=="dark":matchMedia("(prefers-color-scheme: dark)").matches;document.querySelector('meta[name=theme-color]').content=d?"#1a1612":"#ece5da"};applyTheme();matchMedia("(prefers-color-scheme: dark)").addEventListener("change",applyTheme)</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Shemflix">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/icon.svg">
-<link rel="apple-touch-icon" href="/icon-512.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preconnect" href="https://image.tmdb.org">
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800;900&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Shemflix","url":"https://shemflix.vercel.app/","description":"Finde passende Filme und Serien nach Stimmung, verfügbarer Zeit und persönlichem Geschmack.","applicationCategory":"EntertainmentApplication","operatingSystem":"Alle (Web-App)","inLanguage":"de","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"}}</script>
+<!--SEO-->
 </head>
 <body>
-<main id="app"><header class="top"><div class="logo" aria-label="Shemflix">shemflix<i></i></div></header><p class="empty">Lädt …</p></main>
-<nav class="tabs"><div id="tabs"></div></nav>
-<div class="sheet" id="sheet"><div class="sc" data-close></div><div class="pa" id="pane"></div></div>
-<div class="toast" id="toast"></div>
-<svg width="0" height="0" style="position:absolute"><defs><linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop offset=".45" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".55"/></linearGradient></defs></svg>
-<script src="/app.js"></script>
+<a class="skip" href="#app">Zum Hauptinhalt springen</a>
+<main id="app" tabindex="-1"><!--APP--><header class="top"><div class="logo">shemflix<i></i></div></header><h1 class="sr">Shemflix: Filme und Serien gemeinsam entdecken</h1><p class="lead">Finde passende Filme und Serien nach Stimmung, verfügbarer Zeit und persönlichem Geschmack.</p><p class="empty" role="status">Lädt …</p><noscript><p class="empty">Shemflix braucht JavaScript. Bitte aktiviere es in deinem Browser.</p></noscript><!--/APP--></main>
+<nav class="tabs" aria-label="Hauptnavigation"><div id="tabs"></div></nav>
+<div class="sheet" id="sheet"><div class="sc" data-close></div><div class="pa" id="pane" role="dialog" aria-modal="true" tabindex="-1"></div></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop offset=".45" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".55"/></linearGradient></defs></svg>
+<script src="/app.js" defer></script>
 </body>
 </html>
