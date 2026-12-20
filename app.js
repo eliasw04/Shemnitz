@@ -297,6 +297,7 @@ const I = {
  home:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
  award:'<circle cx="12" cy="9" r="6"/><path d="M8.6 14.2L7 22l5-2.8 5 2.8-1.6-7.8"/>',
  layers:'<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17.5l9 5 9-5"/>',
+ user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.2 3.6-7 8-7s8 2.8 8 7"/>',
  clap:'<path d="M4 10h16v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 10l-.6-3.2a1 1 0 0 1 .8-1.2l13.6-2.5a1 1 0 0 1 1.2.8L19.6 7z"/><path d="M8.5 5l2.2 3.2M13.4 4.1l2.2 3.2"/>', search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
  list:'<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
  chat:'<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
@@ -486,15 +487,18 @@ function pFriends() {
   const inc = REQ.incoming || [], sent = REQ.sent || [];
   const askPush = !PUSHON && "Notification" in window && Notification.permission == "default" && (STANDALONE || !IOS);
   return head() + `<h1 class="sr">Freunde</h1>` + (askPush ? `<div style="margin-bottom:6px">${pushRow()}</div>` : "") +
-   (inc.length ? `<div class="sec"><h2>Freundschaftsanfragen</h2><p>${inc.length}</p></div><div class="list">${inc.map(f => `<div class="card li">${av(f)}<div class="m"><b>${esc(f)}</b><span>möchte mit dir befreundet sein</span></div><button class="chip a" data-accept="${esc(f)}">Annehmen</button><button class="chip" data-decline="${esc(f)}" aria-label="Ablehnen">${ic("x",14)}</button></div>`).join("")}</div>` : "") +
+   (inc.length ? `<div class="sec"><h2>Freundschaftsanfragen</h2><p>${inc.length}</p></div><div class="list">${inc.map(f => `<div class="card reqc"><div class="li">${av(f)}<div class="m"><b>${esc(f)}</b><span>möchte mit dir befreundet sein</span></div></div><div class="reqb"><button class="btn" data-accept="${esc(f)}">${ic("check",18)} Annehmen</button><button class="btn g" data-decline="${esc(f)}">Ablehnen</button></div></div>`).join("")}</div>` : "") +
    `<div class="sec"><h2>Freunde</h2><p>${FRIENDS?.length || 0}</p></div>
-   <form id="af" class="search" style="margin-bottom:12px">${ic("plus",20)}<input id="afn" placeholder="Benutzername eingeben" autocomplete="off" autocapitalize="none" autocorrect="off"><button class="chip a">Anfrage senden</button></form>
-   ${sent.length ? `<div class="chips" style="padding-top:0;flex-wrap:wrap;margin-bottom:10px"><span class="note" style="align-self:center">Wartet auf Antwort:</span>${sent.map(f => `<button class="chip" data-cancelreq="${esc(f)}">${esc(f)} ${ic("x",12)}</button>`).join("")}</div>` : ""}
+   <div class="card addf">
+    <div><h3 id="af-h">Freund hinzufügen</h3>${FRIENDS && !FRIENDS.length ? `<p class="note">Gib den Benutzernamen deines Freundes ein. Sobald er die Anfrage annimmt, seid ihr befreundet.</p>` : ""}</div>
+    <form id="af" aria-labelledby="af-h"><label class="search" for="afn">${ic("user",20)}<span class="sr">Benutzername deines Freundes</span><input id="afn" placeholder="Benutzername" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="send" maxlength="20"></label><button class="btn">${ic("send",18)} Anfrage senden</button></form>
+    ${sent.length ? `<div class="addf-w"><p class="note">Wartet auf Antwort</p><div class="chips">${sent.map(f => `<button class="chip" data-cancelreq="${esc(f)}" aria-label="Anfrage an ${esc(f)} zurückziehen">${esc(f)} ${ic("x",12)}</button>`).join("")}</div></div>` : ""}
+    <p class="note addf-me">Dein Benutzername zum Weitergeben: <b>${esc(ACC.name)}</b></p>
+   </div>
    <div class="list">${(FRIENDS || []).map(f => { const l = FEED?.find(it => it.f == f), dm = CHATL?.find(c => c.dm && c.members.includes(f)); return `<button class="card li" data-dm="${esc(f)}">${av(f)}<div class="m"><b>${esc(f)}</b><span>${dm?.last ? esc(lastTxt(dm.last)) : l ? "Zuletzt geliebt: " + esc(l.m.t) + " · " + l.r + "★" : "Tippen zum Schreiben"}</span></div>${ic("send",18)}</button>`; }).join("")}</div>
-   ${FRIENDS && !FRIENDS.length && !sent.length ? `<p class="note">Gib den Benutzernamen deines Freundes ein und schick eine Anfrage. Sobald er annimmt, seid ihr befreundet.</p>` : ""}
    <div class="sec"><h2>Gruppen</h2><button class="chip" data-newchat>${ic("plus",14)} Neue Gruppe</button></div>` +
    (CHATL == null ? `<p class="empty">Lädt …</p>` : CHATL.filter(c => !c.dm).length ? `<div class="list">${CHATL.filter(c => !c.dm).map(c => `<button class="card li" data-chat="${esc(c.id)}">${chatAv(c)}<div class="m"><b>${esc(chatName(c))}</b><span>${esc(lastTxt(c.last))}</span></div></button>`).join("")}</div>` : `<p class="empty">Noch keine Gruppen. Erstelle eine für euren nächsten Filmabend.</p>`) +
-   `<p class="note" style="margin-top:10px">Dein Benutzername zum Weitergeben: <b>${esc(ACC.name)}</b></p>` + credit;
+   credit;
 }
 
 /* ---------- Detail ---------- */
@@ -522,7 +526,6 @@ async function loadDetail(id) {
   if (sheetId == id) { refreshSheet(); if (WHERE == id) { WHERE = null; setTimeout(() => $("where")?.scrollIntoView({block:"start", behavior:"smooth"}), 60); } }
 }
 // Sprachnamen auf Deutsch (TMDB liefert Kürzel wie „ko“; „cn“ steht dort für Kantonesisch, „xx“ für ohne Sprache)
-const DACH = ["DE", "AT", "CH"];
 const LNAMES = (() => { try { return new Intl.DisplayNames(["de"], {type:"language"}); } catch (e) { return null; } })();
 const langName = c => { if (c == "cn") return "Kantonesisch"; if (c == "xx") return ""; try { const n = LNAMES?.of(c) || ""; return n && n != c ? n : ""; } catch (e) { return ""; } };
 const STATUS = {"Returning Series":"Läuft noch, weitere Folgen geplant", "Ended":"Abgeschlossen", "Canceled":"Abgesetzt", "In Production":"In Produktion", "Planned":"Geplant", "Pilot":"Pilotfolge"};
@@ -540,12 +543,8 @@ function dFilm(id) {
   // Staffeln und Folgen stehen bei Serien direkt oben im Kopf (nicht erst unter „Fakten“)
   const nS = tv && d?.number_of_seasons || 0, nE = tv && d?.number_of_episodes || 0;
   const sea = nS ? `${nS} ${nS == 1 ? "Staffel" : "Staffeln"}${nE ? ` · ${nE} ${nE == 1 ? "Folge" : "Folgen"}` : ""}` : "";
-  // Sprache: TMDB kennt keine Tonspuren. Der Hinweis „Vermutlich nicht auf Deutsch“ erscheint deshalb nur, wenn nichts auf eine deutsche Fassung hindeutet:
-  // Original nicht deutsch, kein Start und keine Freigabe in DE/AT/CH, kein Anbieter dort, kein deutscher Titel und keine deutsche Beschreibung.
+  // Originalsprache als Fakt. Ob es eine deutsche Tonspur gibt, wissen die Filmdaten nicht, deshalb gibt es dazu keinen Hinweis (Elias, 20.12.2026).
   const ol = d?.original_language || "", olName = ol && ol != "de" ? langName(ol) : "";
-  const deRel = !!d && DACH.some(c => (tv ? d.content_ratings?.results : d.release_dates?.results)?.some(x => x.iso_3166_1 == c));
-  const dePv = !!d && DACH.some(c => d["watch/providers"]?.results?.[c]);
-  const noDe = !!d && !soon && !!ol && ol != "de" && !deRel && !dePv && (d._en || !d.overview) && (tv ? d.name == d.original_name : d.title == d.original_title);
   const fsk = d ? (tv ? d.content_ratings?.results?.find(x => x.iso_3166_1 == "DE")?.rating : d.release_dates?.results?.find(x => x.iso_3166_1 == "DE")?.release_dates?.map(x => x.certification).find(Boolean)) : "";
   const deStart = !tv && d?.release_dates?.results?.find(x => x.iso_3166_1 == "DE")?.release_dates?.filter(x => x.type == 3).map(x => x.release_date.slice(0, 10)).sort()[0];
   const cc = CC(), pv = d?.["watch/providers"]?.results?.[cc];
@@ -565,7 +564,6 @@ function dFilm(id) {
     ...(deStart && deStart.slice(0, 4) != date.slice(0, 4) ? [["Kinostart in Deutschland", fmtDate(deStart)]] : []),
     ...(len ? [[tv ? "Folgenlänge" : "Laufzeit", len]] : []),
     ...(olName ? [["Originalsprache", olName]] : []),
-    ...(noDe ? [["Auf Deutsch", "Vermutlich nicht: kein Start und kein Anbieter in Deutschland, Österreich oder der Schweiz bekannt, auch kein deutscher Titel"]] : []),
     ...(nS ? [["Staffeln", `${nS} (${nE || "?"} Folgen)`]] : []),
     ...(tv && d?.status ? [["Status", STATUS[d.status] || d.status]] : []),
     ...(tv && d?.next_episode_to_air?.air_date ? [["Nächste Folge", fmtDate(d.next_episode_to_air.air_date)]] : []),
@@ -573,7 +571,7 @@ function dFilm(id) {
     ...(dirs.length ? [[tv ? "Idee" : "Regie", dirs.join(", ")]] : []),
     ...(OSCN[id] ? [["Auszeichnungen", oscTxt(OSCN[id]) + " gewonnen"]] : AWD[id]?.nom ? [["Auszeichnungen", `Für ${oscTxt(AWD[id].nom)} nominiert`]] : []),
   ];
-  return `<div class="dh"><div class="bg">${m.b ? `<img src="${IMG}w780${esc(m.b)}" alt="" fetchpriority="high">` : art(m)}</div><button class="x" data-close aria-label="Schließen">${ic("x",20)}</button><div style="width:110px;flex:none;z-index:1">${poster(m, "", "110px")}</div><div class="tx"><h2>${esc(title)}</h2>${soon ? `<p class="soonb">Noch nicht veröffentlicht${date ? " · ab " + fmtDate(date) : ""}</p>` : ""}${OSCN[id] ? `<p class="osc oscb">${ic("award",14)}${OSCN[id] > 1 ? OSCN[id] + " Oscars gewonnen" : "Oscar-Gewinner"}</p>` : ""}${sea ? `<p class="seab">${ic("layers",14)}${sea}</p>` : tv && !d ? `<p class="seab ld" aria-hidden="true">&nbsp;</p>` : ""}${noDe ? `<p class="seab lng">${ic("globe",14)}Vermutlich nicht auf Deutsch</p>` : ""}<p class="tag">${[m.y || date.slice(0, 4), kindName(m), len, fsk ? "FSK " + fsk : ""].filter(Boolean).map(esc).join(" · ")}</p><p class="tag">${esc(gen.join(", "))}</p></div></div>
+  return `<div class="dh"><div class="bg">${m.b ? `<img src="${IMG}w780${esc(m.b)}" alt="" fetchpriority="high">` : art(m)}</div><button class="x" data-close aria-label="Schließen">${ic("x",20)}</button><div style="width:110px;flex:none;z-index:1">${poster(m, "", "110px")}</div><div class="tx"><h2>${esc(title)}</h2>${soon ? `<p class="soonb">Noch nicht veröffentlicht${date ? " · ab " + fmtDate(date) : ""}</p>` : ""}${OSCN[id] ? `<p class="osc oscb">${ic("award",14)}${OSCN[id] > 1 ? OSCN[id] + " Oscars gewonnen" : "Oscar-Gewinner"}</p>` : ""}${sea ? `<p class="seab">${ic("layers",14)}${sea}</p>` : tv && !d ? `<p class="seab ld" aria-hidden="true">&nbsp;</p>` : ""}<p class="tag">${[m.y || date.slice(0, 4), kindName(m), len, fsk ? "FSK " + fsk : ""].filter(Boolean).map(esc).join(" · ")}</p><p class="tag">${esc(gen.join(", "))}</p></div></div>
   <div class="db">
   <div class="btns">${soon ? "" : `<button class="btn${S.w[id] ? " on" : ""}" data-w="${id}" aria-pressed="${!!S.w[id]}">${ic(S.w[id] ? "check" : "eye", 18)} ${S.w[id] ? "Gesehen" : "Als gesehen abhaken"}</button>`}<button class="btn g${S.wl[id] ? " on" : ""}" data-wl="${id}" aria-pressed="${!!S.wl[id]}">${ic("book",18)} ${S.wl[id] ? "Gemerkt" : "Merken"}</button><button class="btn g" data-towhere>${ic("tv",18)} Wo ansehen?</button></div>
   ${soon ? "" : `<div><h3 id="rate-h">Deine Bewertung</h3><div class="rate" role="group" aria-labelledby="rate-h">${[1,2,3,4,5].map(n => `<button data-rate="${id}" data-n="${n}" class="${r >= n ? "f" : r >= n - .5 ? "h" : ""}" aria-label="${n} ${n == 1 ? "Stern" : "Sterne"}" aria-pressed="${r >= n - .5}">★</button>`).join("")}</div><p class="note" aria-live="polite">${r ? String(r).replace(".", ",") + " von 5 Sternen · nochmal tippen für halbe Sterne" : "Tippe auf einen Stern"}</p>
@@ -1163,12 +1161,14 @@ let PAGEKEY = "";
 function renderPage() {
   clearTimeout(renderT); renderT = null; STARTING = false;
   const y = scrollY, f = document.activeElement?.id == "q", keep = tab == "search" ? $("q") : null;
+  const fa = document.activeElement?.id == "afn", keepA = tab == "friends" ? $("afn") : null;   // angefangener Benutzername bleibt stehen, wenn Daten nachkommen
   // Wird dieselbe Seite neu gezeichnet (z. B. weil Daten nachkommen), bleiben zur Seite gescrollte Reihen, wo sie waren.
   const key = tab + "|" + (tab == "all" ? LISTK : ""), rows = key == PAGEKEY ? [...$("app").querySelectorAll(".row,.chips")].map(r => r.scrollLeft) : null;
   PAGEKEY = key;
   paint($("app"), PAGES[tab]() + foot());
   if (rows?.some(Boolean)) { const now = $("app").querySelectorAll(".row,.chips"); if (now.length == rows.length) now.forEach((r, i) => { if (rows[i]) r.scrollLeft = rows[i]; }); }
   if (keep && $("q") && $("q") != keep) { $("q").replaceWith(keep); if (f) keep.focus({preventScroll:true}); }
+  if (keepA && $("afn") && $("afn") != keepA) { $("afn").replaceWith(keepA); if (fa) keepA.focus({preventScroll:true}); }
   const bt = baseTab();
   $("tabs").innerHTML = TABS.map(t => `<a href="${TABPATH[t[0]]}" data-tab="${t[0]}"${t[0] == bt ? ' class="a" aria-current="page"' : ""}>${ic(t[2])}<span>${t[1]}</span>${t[0] == "friends" && REQ.incoming?.length ? `<i class="badge" aria-label="${REQ.incoming.length} neue Anfragen">${REQ.incoming.length}</i>` : ""}</a>`).join("");
   if (f && $("q") && document.activeElement != $("q")) { const e = $("q"); e.focus({preventScroll:true}); e.setSelectionRange(e.value.length, e.value.length); }
@@ -1358,8 +1358,9 @@ document.addEventListener("submit", e => {
     srv("send", {id:CHAT.id, x:v}).then(r => { CHAT = r.chat; }).catch(e => toast(e.message));
   }
   if (e.target.id == "af") {
-    const n = $("afn").value.trim(); if (!n) return;
-    srv("addFriend", {name:n}).then(r => { toast(r.status == "friends" ? "Ihr seid jetzt befreundet" : "Anfrage an " + r.name + " gesendet"); loadSocial(); }).catch(e => toast(e.message));
+    const n = $("afn").value.trim(), b = e.target.querySelector("button"); if (!n) return $("afn").focus();
+    b.disabled = true;   // solange die Anfrage unterwegs ist
+    srv("addFriend", {name:n}).then(r => { if ($("afn")) $("afn").value = ""; toast(r.status == "friends" ? "Ihr seid jetzt befreundet" : "Anfrage an " + r.name + " gesendet"); loadSocial(); }).catch(e => toast(e.message)).finally(() => { b.disabled = false; });
   }
   if (e.target.id == "delf") {
     if (DELBUSY) return;

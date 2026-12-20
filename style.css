@@ -328,4 +328,16 @@ main{touch-action:pan-y pinch-zoom}.row,.chips{touch-action:pan-x pan-y pinch-zo
 .seab{display:inline-flex;align-items:center;gap:6px;margin:8px 0 2px;background:rgba(255,255,255,.18);color:#fff;font-weight:700;font-size:13px;line-height:1.2;border-radius:99px;padding:5px 11px 5px 8px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.22);white-space:nowrap}
 .seab .ic{flex:none}
 .seab.ld{background:none;box-shadow:none;min-width:120px}
-.seab.lng{white-space:normal;border-radius:14px;margin-right:6px}
+/* Freunde: Anfrage senden und eingehende Anfragen (luftig, Feld und Knopf untereinander) */
+.addf{display:grid;gap:14px;padding:16px;margin-bottom:14px}
+.addf h3{font-size:19px}.addf h3+.note{margin:6px 0 0;font-size:14px;line-height:1.45}
+.addf form{display:grid;gap:10px}
+.addf .search{background:var(--bg);min-height:52px;padding:0 14px;gap:10px;cursor:text}
+.addf .search .ic{flex:none;color:var(--mute)}.addf .search input{min-width:0}
+.addf .search:focus-within{border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 25%,transparent)}
+.addf .btn{min-height:50px;font-size:16px}.addf .btn:disabled{opacity:.6}
+.addf-w{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:14px}.addf-w .note{margin:0}
+.addf-w .chips{padding:0;flex-wrap:wrap}
+.addf-me{margin:0;border-top:1px solid var(--line);padding-top:14px;overflow-wrap:anywhere}
+.reqc{display:grid;gap:12px;padding:16px}.reqb{display:flex;gap:8px}.reqb .btn{flex:1}
+@media(min-width:560px){.addf form{grid-template-columns:1fr auto}.addf .btn{padding:0 22px}.reqc{grid-template-columns:1fr auto;align-items:center}.reqb .btn{flex:none}}
