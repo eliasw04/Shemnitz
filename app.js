@@ -43,7 +43,7 @@ function norm(r, kind) {
   const k = kind || r.media_type;
   if (k != "movie" && k != "tv") return null;
   const m = {id:(k == "tv" ? "t" : "m") + r.id, k, t:r.title || r.name || "", y:(r.release_date || r.first_air_date || "").slice(0,4),
-    g:r.genre_ids || (r.genres || []).map(g => g.id), p:r.poster_path || "", b:r.backdrop_path || "", v:Math.round((r.vote_average || 0) * 10) / 10, s:r.overview || ""};
+    g:r.genre_ids || (r.genres || []).map(g => g.id), p:r.poster_path || "", b:r.backdrop_path || "", v:Math.round((r.vote_average || 0) * 10) / 10, vc:r.vote_count || 0, s:r.overview || ""};
   return m;
 }
 const list = (d, kind) => (d.results || []).map(r => norm(r, kind)).filter(Boolean);
@@ -74,7 +74,7 @@ async function loadRecs() {
     jobs.push(api("discover/movie", {with_genres:top.slice(0,2).join("|"), sort_by:"vote_average.desc", "vote_count.gte":800}).then(d => list(d, "movie").map(m => ({m, bonus:0}))));
     jobs.push(api("discover/tv", {with_genres:top.slice(0,2).join("|"), sort_by:"vote_average.desc", "vote_count.gte":400}).then(d => list(d, "tv").map(m => ({m, bonus:0}))));
   }
-  if (!liked.length && !top.length) jobs.push(api("movie/top_rated").then(d => list(d, "movie").map(m => ({m, bonus:0, why:"Top bewertet"}))));
+  if (!liked.length && !top.length) jobs.push(...[1, 2].map(p => api("movie/top_rated", {page:p}).then(d => list(d, "movie").filter(m => m.vc >= 3000).map(m => ({m, bonus:0, why:"Top bewertet"})))));
   const all = (await Promise.allSettled(jobs)).flatMap(r => r.value || []);
   const best = new Map();
   for (const {m, bonus, why} of all) {
