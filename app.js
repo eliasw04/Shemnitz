@@ -42,8 +42,8 @@ async function syncDown() {
 async function loadSocial() {
   if (!ACC) return;
   try {
-    const [f, c, fd] = await Promise.all([srv("friends"), srv("chats"), srv("feed")]);
-    FRIENDS = f.friends; CHATL = c.chats; FEED = fd.items; FEED.forEach(it => DETmeta(it.m));
+    const [f, c, fd, rq] = await Promise.all([srv("friends"), srv("chats"), srv("feed"), srv("requests").catch(() => ({incoming:[], sent:[]}))]);
+    FRIENDS = f.friends; REQ = rq; CHATL = c.chats; FEED = fd.items; FEED.forEach(it => DETmeta(it.m));
     if (!AIR.data) loadAI(false, true);
   } catch (e) { FRIENDS = FRIENDS || []; CHATL = CHATL || []; FEED = FEED || []; }
   render(); refreshSheet();
@@ -63,7 +63,7 @@ let tab = "start", q = "", gf = "Alle", sheetFn = null, sheetId = null;
 const H = {hot:null, recs:null, tv:null, err:null};   // Startseite
 let SR = null, srKey = "";                              // Suche
 const DET = {}, RAT = {}, GN = {};
-let TRON = null; // Trailer, der gerade läuft
+let TRON = null, REQ = {incoming:[], sent:[]}; // Trailer, der gerade läuft
 
 /* ---------- Daten ---------- */
 const cache = new Map();
@@ -225,13 +225,13 @@ const homeBanner = () => STANDALONE || homeOff() ? "" : `<div class="card homeb"
 const homeShare = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 15V3M8 7l4-4 4 4"/><path d="M6 11H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1"/></svg>';
 function dHome() {
   const steps = IOS ? [
-    `Öffne <b>shemnitz.vercel.app</b> in <b>Safari</b> (in Chrome geht es auch, dort ist das Teilen-Symbol oben rechts in der Adresszeile).`,
+    `Öffne <b>shemflix.vercel.app</b> in <b>Safari</b> (in Chrome geht es auch, dort ist das Teilen-Symbol oben rechts in der Adresszeile).`,
     `Tippe auf das <b>Teilen-Symbol</b> ${homeShare}. Beim iPhone ist es unten in der Leiste, beim iPad oben rechts. Siehst du es nicht, tippe zuerst unten auf <b>•••</b> und dann auf <b>Teilen</b>.`,
     `Scrolle in der Liste etwas nach unten und tippe auf <b>„Zum Home-Bildschirm“</b>.`,
     `Achte darauf, dass <b>„Als Web-App öffnen“</b> eingeschaltet ist (falls die Option angezeigt wird), und tippe oben rechts auf <b>„Hinzufügen“</b>.`,
     `Fertig! Shemflix liegt jetzt mit eigenem Symbol auf deinem Home-Bildschirm und öffnet sich ohne Browser-Leiste, wie eine normale App.`,
   ] : [
-    `Öffne <b>shemnitz.vercel.app</b> in Chrome.`,
+    `Öffne <b>shemflix.vercel.app</b> in Chrome.`,
     `Tippe oben rechts auf <b>⋮</b> (drei Punkte).`,
     `Tippe auf <b>„Zum Startbildschirm hinzufügen“</b> oder <b>„App installieren“</b> und bestätige.`,
   ];
@@ -312,12 +312,17 @@ const joinCard = () => `<div class="card" style="display:grid;gap:10px"><b>Mit F
 const lastTxt = l => !l ? "Noch keine Nachrichten" : (l.f == ACC?.name ? "Du" : l.f) + (l.film ? " schlägt " + ((meta(l.film) || l.m)?.t || "einen Titel") + " vor" : ": " + l.x);
 function pFriends() {
   if (!ACC) return head() + `<div class="sec"><h2>Freunde</h2></div>` + joinCard() + credit;
-  return head() + `<div class="sec"><h2>Gruppen</h2><button class="chip" data-newchat>${ic("plus",14)} Neue Gruppe</button></div>` +
-   (CHATL == null ? `<p class="empty">Lädt …</p>` : CHATL.length ? `<div class="list">${CHATL.map(c => `<button class="card li" data-chat="${esc(c.id)}">${chatAv(c)}<div class="m"><b>${esc(c.n)}</b><span>${esc(lastTxt(c.last))}</span></div></button>`).join("")}</div>` : `<p class="empty">Noch keine Gruppen. Füge erst Freunde hinzu und erstelle dann eine Gruppe für euren nächsten Filmabend.</p>`) +
+  const inc = REQ.incoming || [], sent = REQ.sent || [];
+  return head() +
+   (inc.length ? `<div class="sec"><h2>Freundschaftsanfragen</h2><p>${inc.length}</p></div><div class="list">${inc.map(f => `<div class="card li">${av(f)}<div class="m"><b>${esc(f)}</b><span>möchte mit dir befreundet sein</span></div><button class="chip a" data-accept="${esc(f)}">Annehmen</button><button class="chip" data-decline="${esc(f)}" aria-label="Ablehnen">${ic("x",14)}</button></div>`).join("")}</div>` : "") +
    `<div class="sec"><h2>Freunde</h2><p>${FRIENDS?.length || 0}</p></div>
-   <form id="af" class="search" style="margin-bottom:12px">${ic("plus",20)}<input id="afn" placeholder="Benutzername hinzufügen" autocomplete="off" autocapitalize="none" autocorrect="off"><button class="chip a">Hinzufügen</button></form>
-   <div class="list">${(FRIENDS || []).map(f => { const l = FEED?.find(it => it.f == f); return `<button class="card li" data-prof="${esc(f)}">${av(f)}<div class="m"><b>${esc(f)}</b><span>${l ? "Zuletzt geliebt: " + esc(l.m.t) + " · " + l.r + "★" : "Profil ansehen"}</span></div></button>`; }).join("")}</div>
-   <p class="note" style="margin-top:10px">Dein Benutzername zum Weitergeben: <b>${esc(ACC.name)}</b></p>` + credit;
+   <form id="af" class="search" style="margin-bottom:12px">${ic("plus",20)}<input id="afn" placeholder="Benutzername eingeben" autocomplete="off" autocapitalize="none" autocorrect="off"><button class="chip a">Anfrage senden</button></form>
+   ${sent.length ? `<div class="chips" style="padding-top:0;flex-wrap:wrap;margin-bottom:10px"><span class="note" style="align-self:center">Wartet auf Antwort:</span>${sent.map(f => `<button class="chip" data-cancelreq="${esc(f)}">${esc(f)} ${ic("x",12)}</button>`).join("")}</div>` : ""}
+   <div class="list">${(FRIENDS || []).map(f => { const l = FEED?.find(it => it.f == f), dm = CHATL?.find(c => c.dm && c.members.includes(f)); return `<button class="card li" data-dm="${esc(f)}">${av(f)}<div class="m"><b>${esc(f)}</b><span>${dm?.last ? esc(lastTxt(dm.last)) : l ? "Zuletzt geliebt: " + esc(l.m.t) + " · " + l.r + "★" : "Tippen zum Schreiben"}</span></div>${ic("send",18)}</button>`; }).join("")}</div>
+   ${FRIENDS && !FRIENDS.length && !sent.length ? `<p class="note">Gib den Benutzernamen deines Freundes ein und schick eine Anfrage. Sobald er annimmt, seid ihr befreundet.</p>` : ""}
+   <div class="sec"><h2>Gruppen</h2><button class="chip" data-newchat>${ic("plus",14)} Neue Gruppe</button></div>` +
+   (CHATL == null ? `<p class="empty">Lädt …</p>` : CHATL.filter(c => !c.dm).length ? `<div class="list">${CHATL.filter(c => !c.dm).map(c => `<button class="card li" data-chat="${esc(c.id)}">${chatAv(c)}<div class="m"><b>${esc(chatName(c))}</b><span>${esc(lastTxt(c.last))}</span></div></button>`).join("")}</div>` : `<p class="empty">Noch keine Gruppen. Erstelle eine für euren nächsten Filmabend.</p>`) +
+   `<p class="note" style="margin-top:10px">Dein Benutzername zum Weitergeben: <b>${esc(ACC.name)}</b></p>` + credit;
 }
 
 /* ---------- Detail ---------- */
@@ -359,13 +364,13 @@ function dFilm(id) {
   <div><h3>Hier kannst du ${m.k == "tv" ? "sie" : "ihn"} schauen</h3>${d ? (pv ? prov(pv.flatrate, "Im Abo") + prov(pv.free || pv.ads, "Kostenlos") + prov(pv.rent, "Leihen") + (pv.link ? `<p class="note"><a href="${esc(pv.link)}" target="_blank" rel="noopener" style="color:inherit">Alle Angebote ansehen</a></p>` : "") : `<p class="note">Gerade bei keinem Anbieter in Deutschland.</p>`) : `<p class="note">Lädt …</p>`}</div>
   ${fr.length ? `<div><h3>Freunde</h3>${fr.map(x => `<div class="li">${av(x.f, 32)}<div class="m">${esc(x.f)} ${stars(x.r)} <span>${agoT(x.t)}</span></div></div>`).join("")}</div>` : ""}
   <div><h3>In Listen</h3><div class="chips" style="padding-top:0;flex-wrap:wrap">${S.lists.map(l => `<button class="chip${inL.includes(l) ? " a" : ""}" data-tl="${l.id}" data-f="${id}">${inL.includes(l) ? "✓ " : "+ "}${esc(l.n)}</button>`).join("")}</div></div>
-  <div><h3>An Freunde schicken</h3>${!ACC ? `<p class="note">Mit einem Konto kannst du Filme in eure Chats schicken. <button class="chip" data-auth>Konto erstellen</button></p>` : CHATL?.length ? `<div class="chips" style="padding-top:0;flex-wrap:wrap">${CHATL.map(c => `<button class="chip" data-share="${id}" data-c="${esc(c.id)}">${ic("send",14)} ${esc(c.n)}</button>`).join("")}</div>` : `<p class="note">Starte zuerst unter „Freunde“ einen Chat.</p>`}</div>
+  <div><h3>An Freunde schicken</h3>${!ACC ? `<p class="note">Mit einem Konto kannst du Filme in eure Chats schicken. <button class="chip" data-auth>Konto erstellen</button></p>` : CHATL?.length ? `<div class="chips" style="padding-top:0;flex-wrap:wrap">${CHATL.map(c => `<button class="chip" data-share="${id}" data-c="${esc(c.id)}">${ic("send",14)} ${esc(chatName(c))}</button>`).join("")}</div>` : `<p class="note">Starte zuerst unter „Freunde“ einen Chat.</p>`}</div>
   </div>`;
 }
 function dChat() {
   const c = CHAT;
   if (!c) return `<div class="db"><p class="empty">Lädt …</p></div>`;
-  return `<div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)"><button data-close aria-label="Zurück" style="width:40px;height:40px;display:grid;place-items:center">${ic("back")}</button>${chatAv(c)}<div class="m" style="flex:1"><b>${esc(c.n)}</b><div class="note">${c.members.map(m => m == ACC.name ? "Du" : esc(m)).join(", ")}</div></div>${!c.owner || c.owner == ACC.name ? `<button class="chip" data-editgrp>Bearbeiten</button>` : ""}</div>
+  return `<div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)"><button data-close aria-label="Zurück" style="width:40px;height:40px;display:grid;place-items:center">${ic("back")}</button>${chatAv(c)}<div class="m" style="flex:1"><b>${esc(chatName(c))}</b><div class="note">${c.dm ? "Einzelchat" : c.members.map(m => m == ACC.name ? "Du" : esc(m)).join(", ")}</div></div>${c.dm ? `<button class="chip" data-prof="${esc(chatName(c))}">Profil</button>` : !c.owner || c.owner == ACC.name ? `<button class="chip" data-editgrp>Bearbeiten</button>` : ""}</div>
   ${groupWatched(c)}
   <div class="chat">${c.msgs.length ? "" : `<p class="empty">Schick den ersten Filmvorschlag: Öffne einen Film und tippe auf „An Freunde schicken“.</p>`}${c.msgs.map((x, i) => {
     const me = x.f == ACC.name;
@@ -384,7 +389,8 @@ async function openChat(id) {
   await load(true);
   clearInterval(pollT); pollT = setInterval(() => sheetFn == dChat ? load(false) : clearInterval(pollT), 5000);
 }
-const chatAv = (c, size = 40) => c.img && /^data:image\//.test(c.img) ? `<img class="av" src="${esc(c.img)}" alt="" style="width:${size}px;height:${size}px;object-fit:cover">` : av(c.n, size);
+const chatName = c => c.dm ? (c.members.find(m => m != ACC?.name) || "Chat") : c.n;
+const chatAv = (c, size = 40) => c.dm ? av(chatName(c), size) : c.img && /^data:image\//.test(c.img) ? `<img class="av" src="${esc(c.img)}" alt="" style="width:${size}px;height:${size}px;object-fit:cover">` : av(c.n, size);
 let NCIMG = "";
 // Bild auswählen und klein rechnen (256 px, JPEG), damit es schnell lädt
 function pickImage(file) {
@@ -425,8 +431,8 @@ function groupWatched(c) {
 function groupList(c) {
   const id = "grp_" + c.id;
   let l = S.lists.find(l => l.id == id);
-  if (!l) { l = {id, n:"Mit „" + c.n + "“ geschaut", pub:false, items:[]}; S.lists.push(l); }
-  else l.n = "Mit „" + c.n + "“ geschaut";
+  if (!l) { l = {id, n:"Mit „" + chatName(c) + "“ geschaut", pub:false, items:[]}; S.lists.push(l); }
+  else l.n = "Mit „" + chatName(c) + "“ geschaut";
   return l;
 }
 
@@ -612,7 +618,7 @@ function dTonight() {
   ${TN.busy ? `<p class="empty">Sucht passende Titel …</p>` : ""}
   ${TN.note ? `<p class="note" style="margin:0">${esc(TN.note)}</p>` : ""}
   ${TN.res ? (TN.res.length ? `<div class="list">${TN.res.map(m => `<button class="card li" data-open="${m.id}"><div style="width:72px;flex:none">${poster(m)}</div><div class="m"><b>${esc(m.t)}</b><span>${esc([m.y, kindName(m), m.g.map(g => GN[g]).filter(Boolean).slice(0, 2).join(", "), m.v ? "★ " + m.v : ""].filter(Boolean).join(" · "))}</span>${m.on ? `<span class="note" style="color:var(--acc2)">In deinem Abo: ${esc(m.on)}</span>` : ""}${m.why ? `<span class="note"><b>${esc(m.why)}</b></span>` : ""}<span class="note">${esc((m.s || "").slice(0, 120))}${(m.s || "").length > 120 ? " …" : ""}</span></div></button>`).join("")}</div>
-   ${ACC && CHATL?.length ? `<div><h3>Gruppe abstimmen lassen</h3><div class="chips" style="padding-top:0;flex-wrap:wrap">${CHATL.map(c => `<button class="chip" data-tnshare="${esc(c.id)}">${ic("send",14)} ${esc(c.n)}</button>`).join("")}</div></div>` : ""}` : `<p class="empty">Nichts Passendes gefunden. Probier eine andere Auswahl.</p>`) : ""}
+   ${ACC && CHATL?.length ? `<div><h3>Gruppe abstimmen lassen</h3><div class="chips" style="padding-top:0;flex-wrap:wrap">${CHATL.map(c => `<button class="chip" data-tnshare="${esc(c.id)}">${ic("send",14)} ${esc(chatName(c))}</button>`).join("")}</div></div>` : ""}` : `<p class="empty">Nichts Passendes gefunden. Probier eine andere Auswahl.</p>`) : ""}
   </div>`;
 }
 
@@ -829,7 +835,7 @@ const PAGES = {start:pStart, search:pSearch, lists:pLists, friends:pFriends};
 function render() {
   const y = scrollY, f = document.activeElement?.id == "q";
   $("app").innerHTML = PAGES[tab]();
-  $("tabs").innerHTML = TABS.map(t => `<button class="${t[0] == tab ? "a" : ""}" data-tab="${t[0]}">${ic(t[2])}${t[1]}</button>`).join("");
+  $("tabs").innerHTML = TABS.map(t => `<button class="${t[0] == tab ? "a" : ""}" data-tab="${t[0]}">${ic(t[2])}${t[1]}${t[0] == "friends" && REQ.incoming?.length ? `<i class="badge">${REQ.incoming.length}</i>` : ""}</button>`).join("");
   if (f && $("q")) { const e = $("q"); e.focus(); e.setSelectionRange(e.value.length, e.value.length); }
   scrollTo(0, y);
 }
@@ -843,7 +849,7 @@ document.addEventListener("click", e => {
   const b = e.target.closest("button,[data-close]"); if (!b) return; const d = b.dataset;
   if ("close" in d) return close();
   if ("themeNext" in d) { const n = {auto:"light", light:"dark", dark:"auto"}[theme()]; try { n == "auto" ? localStorage.removeItem("shemflix_theme") : localStorage.setItem("shemflix_theme", n); } catch (e) {} window.applyTheme?.(); toast("Darstellung: " + THN[n]); return render(); }
-  if (d.tab) { tab = d.tab; close(); scrollTo(0, 0); return render(); }
+  if (d.tab) { tab = d.tab; close(); scrollTo(0, 0); if (tab == "friends") loadSocial(); return render(); }
   if ("retry" in d) { H.err = null; render(); return loadHome(); }
   if (d.open) { TRON = null; open(() => dFilm(d.open), d.open); return loadDetail(d.open); }
   if (d.w) { keep(d.w); if (S.w[d.w]) delete S.w[d.w]; else { S.w[d.w] = Date.now(); delete S.wl[d.w]; toast("Abgehakt. Wie fandest du ihn?"); } return upd(); }
@@ -870,6 +876,10 @@ document.addEventListener("click", e => {
   if ("year" in d) return open(dYear);
   if ("import" in d) return open(dImport);
   if ("home" in d) return open(dHome);
+  if (d.accept) { srv("acceptFriend", {name:d.accept}).then(() => { toast("Ihr seid jetzt befreundet"); loadSocial(); }).catch(e => toast(e.message)); return; }
+  if (d.decline) { srv("declineFriend", {name:d.decline}).then(loadSocial); return; }
+  if (d.cancelreq) { srv("cancelRequest", {name:d.cancelreq}).then(() => { toast("Anfrage zurückgezogen"); loadSocial(); }); return; }
+  if (d.dm) { srv("dm", {name:d.dm}).then(r => { if (!CHATL?.some(c => c.id == r.chat.id)) CHATL = [r.chat, ...(CHATL || [])]; openChat(r.chat.id); }).catch(e => toast(e.message)); return; }
   if ("avdel" in d) { srv("setAvatar", {img:""}).then(() => { AVV = String(Date.now()); try { localStorage.setItem("shemflix_avv", AVV); } catch (e) {} AVOFF.add(ACC.name); toast("Profilbild entfernt"); refreshSheet(); render(); }).catch(e => toast(e.message)); return; }
   if ("homeoff" in d) { try { localStorage.setItem("shemflix_home_off", "1"); } catch (e) {} toast("Findest du jederzeit unter Meine"); return render(); }
   if ("install" in d && A2HS) { A2HS.prompt(); A2HS = null; return close(); }
@@ -933,7 +943,7 @@ document.addEventListener("submit", e => {
   }
   if (e.target.id == "af") {
     const n = $("afn").value.trim(); if (!n) return;
-    srv("addFriend", {name:n}).then(r => { toast(r.name + " ist jetzt dein Freund"); loadSocial(); }).catch(e => toast(e.message));
+    srv("addFriend", {name:n}).then(r => { toast(r.status == "friends" ? "Ihr seid jetzt befreundet" : "Anfrage an " + r.name + " gesendet"); loadSocial(); }).catch(e => toast(e.message));
   }
   if (e.target.id == "authf") {
     if (authBusy) return;

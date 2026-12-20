@@ -16,6 +16,7 @@ async function limit(req, what, max) {
   const [n] = await redis(["INCR", `rl:${what}:${ip}`], ["EXPIRE", `rl:${what}:${ip}`, 900, "NX"]);
   if (n > max) throw new Fail("Zu viele Versuche. Bitte in 15 Minuten nochmal.", 429);
 }
+const befriend = (a, b) => redis(["SADD", "friends:" + a, b], ["SADD", "friends:" + b, a], ["SREM", "req:" + a, b], ["SREM", "req:" + b, a], ["SREM", "sent:" + a, b], ["SREM", "sent:" + b, a]);
 const isFriend = async (a, b) => (await one("SISMEMBER", "friends:" + a, b)) == 1;
 const chatOf = async (id, u) => {
   const c = await getJSON("chat:" + id);
@@ -62,17 +63,51 @@ const A = {
     const u = await who(req);
     return { friends: ((await one("SMEMBERS", "friends:" + u)) || []).sort() };
   },
+  // Freundschaftsanfrage schicken. Hat der andere mich schon angefragt, seid ihr sofort befreundet.
   async addFriend(req, b) {
     const u = await who(req), f = String(b.name || "").trim().toLowerCase();
     if (f == u) throw new Fail("Das bist du selbst 🙂");
     if (!NAME.test(f) || !(await one("EXISTS", "user:" + f))) throw new Fail("Diesen Benutzer gibt es nicht.");
-    await redis(["SADD", "friends:" + u, f], ["SADD", "friends:" + f, u]);
+    if (await isFriend(u, f)) return { name: f, status: "friends" };
+    if ((await one("SISMEMBER", "req:" + u, f)) == 1) { await befriend(u, f); return { name: f, status: "friends" }; }
+    await redis(["SADD", "req:" + f, u], ["SADD", "sent:" + u, f]);
+    return { name: f, status: "sent" };
+  },
+  async requests(req) {
+    const u = await who(req);
+    const [inc, sent] = await redis(["SMEMBERS", "req:" + u], ["SMEMBERS", "sent:" + u]);
+    return { incoming: (inc || []).sort(), sent: (sent || []).sort() };
+  },
+  async acceptFriend(req, b) {
+    const u = await who(req), f = String(b.name || "").toLowerCase();
+    if ((await one("SISMEMBER", "req:" + u, f)) != 1) throw new Fail("Diese Anfrage gibt es nicht mehr.");
+    await befriend(u, f);
     return { name: f };
+  },
+  async declineFriend(req, b) {
+    const u = await who(req), f = String(b.name || "").toLowerCase();
+    await redis(["SREM", "req:" + u, f], ["SREM", "sent:" + f, u]);
+    return {};
+  },
+  async cancelRequest(req, b) {
+    const u = await who(req), f = String(b.name || "").toLowerCase();
+    await redis(["SREM", "sent:" + u, f], ["SREM", "req:" + f, u]);
+    return {};
   },
   async removeFriend(req, b) {
     const u = await who(req), f = String(b.name || "").toLowerCase();
     await redis(["SREM", "friends:" + u, f], ["SREM", "friends:" + f, u]);
     return {};
+  },
+  // Einzelchat mit einem Freund öffnen (wird beim ersten Mal angelegt)
+  async dm(req, b) {
+    const u = await who(req), f = String(b.name || "").toLowerCase();
+    if (!(await isFriend(u, f))) throw new Fail("Nur mit Freunden möglich", 403);
+    const key = "dm:" + [u, f].sort().join(":"), id = await one("GET", key);
+    if (id) { const c = await getJSON("chat:" + id); if (c && c.members.includes(u)) { if (!c.members.includes(f)) c.members.push(f); await redis(["SADD", "chats:" + u, id], ["SADD", "chats:" + f, id]); return { chat: c }; } }
+    const nid = crypto.randomBytes(8).toString("hex"), c = { id: nid, n: "", dm: true, members: [u, f], owner: null, img: "", msgs: [], t: Date.now() };
+    await redis(["SET", "chat:" + nid, JSON.stringify(c)], ["SET", key, nid], ["SADD", "chats:" + u, nid], ["SADD", "chats:" + f, nid]);
+    return { chat: c };
   },
   // Was Freunde zuletzt gut bewertet haben
   async feed(req) {
@@ -115,7 +150,7 @@ const A = {
     const u = await who(req), ids = (await one("SMEMBERS", "chats:" + u)) || [];
     if (!ids.length) return { chats: [] };
     const raw = await redis(...ids.map(id => ["GET", "chat:" + id]));
-    const chats = raw.filter(Boolean).map(JSON.parse).filter(c => c.members.includes(u)).map(c => ({ id: c.id, n: c.n, img: c.img || "", owner: c.owner, members: c.members, last: c.msgs[c.msgs.length - 1] || null, t: c.t }));
+    const chats = raw.filter(Boolean).map(JSON.parse).filter(c => c.members.includes(u)).map(c => ({ id: c.id, n: c.n, dm: !!c.dm, img: c.img || "", owner: c.owner, members: c.members, last: c.msgs[c.msgs.length - 1] || null, t: c.t }));
     chats.sort((a, b) => (b.t || 0) - (a.t || 0));
     return { chats };
   },
@@ -158,6 +193,7 @@ const A = {
   // Ersteller ändert Name, Bild oder lädt Freunde dazu ein
   async updateChat(req, b) {
     const u = await who(req), c = await chatOf(String(b.id), u);
+    if (c.dm) throw new Fail("Einzelchats kann man nicht bearbeiten.", 403);
     if (c.owner && c.owner != u) throw new Fail("Nur wer die Gruppe erstellt hat, kann sie bearbeiten.", 403);
     if (b.n != null) c.n = cleanText(b.n, 60) || c.n;
     if (b.img !== undefined) c.img = cleanImg(b.img);
