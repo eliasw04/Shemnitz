@@ -1,6 +1,7 @@
 // Konten, Freunde und Chats. Speicher: Upstash Redis (über Vercel verbunden).
 import crypto from "node:crypto";
 import { redis, one, getJSON, Fail, who, hasRedis, storageNames } from "./_lib.js";
+import { vapid, notify } from "./_push.js";
 
 const hash = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString("hex");
 const NAME = /^[a-z0-9_.]{3,20}$/;
@@ -60,6 +61,23 @@ const A = {
     await one("SET", "state:" + u, s);
     return {};
   },
+  // Mitteilungen
+  async pushKey(req) { await who(req); return { key: (await vapid()).publicKey }; },
+  async pushSub(req, b) {
+    const u = await who(req), sub = b.sub;
+    if (!sub || typeof sub.endpoint != "string" || !/^https:\/\//.test(sub.endpoint) || !sub.keys?.p256dh || !sub.keys?.auth) throw new Fail("Ungültig");
+    const clean = { endpoint: sub.endpoint.slice(0, 1000), keys: { p256dh: String(sub.keys.p256dh).slice(0, 200), auth: String(sub.keys.auth).slice(0, 100) } };
+    const list = ((await getJSON("push:" + u)) || []).filter(s => s.endpoint != clean.endpoint);
+    list.push(clean);
+    await one("SET", "push:" + u, JSON.stringify(list.slice(-5)));
+    return { ok: true };
+  },
+  async pushUnsub(req, b) {
+    const u = await who(req), ep = String(b.endpoint || "");
+    const list = ((await getJSON("push:" + u)) || []).filter(s => s.endpoint != ep);
+    await one("SET", "push:" + u, JSON.stringify(list));
+    return { ok: true };
+  },
   async friends(req) {
     const u = await who(req);
     return { friends: ((await one("SMEMBERS", "friends:" + u)) || []).sort() };
@@ -70,8 +88,9 @@ const A = {
     if (f == u) throw new Fail("Das bist du selbst 🙂");
     if (!NAME.test(f) || !(await one("EXISTS", "user:" + f))) throw new Fail("Diesen Benutzer gibt es nicht.");
     if (await isFriend(u, f)) return { name: f, status: "friends" };
-    if ((await one("SISMEMBER", "req:" + u, f)) == 1) { await befriend(u, f); return { name: f, status: "friends" }; }
-    await redis(["SADD", "req:" + f, u], ["SADD", "sent:" + u, f]);
+    if ((await one("SISMEMBER", "req:" + u, f)) == 1) { await befriend(u, f); await notify([f], { title: "Neue Freundschaft", body: `${u} hat deine Anfrage angenommen`, url: "/?tab=friends", tag: "friend-" + u }); return { name: f, status: "friends" }; }
+    const [added] = await redis(["SADD", "req:" + f, u], ["SADD", "sent:" + u, f]);
+    if (added) await notify([f], { title: "Freundschaftsanfrage", body: `${u} möchte mit dir befreundet sein`, url: "/?tab=friends", tag: "req-" + u });
     return { name: f, status: "sent" };
   },
   async requests(req) {
@@ -83,6 +102,7 @@ const A = {
     const u = await who(req), f = String(b.name || "").toLowerCase();
     if ((await one("SISMEMBER", "req:" + u, f)) != 1) throw new Fail("Diese Anfrage gibt es nicht mehr.");
     await befriend(u, f);
+    await notify([f], { title: "Neue Freundschaft", body: `${u} hat deine Anfrage angenommen`, url: "/?tab=friends", tag: "friend-" + u });
     return { name: f };
   },
   async declineFriend(req, b) {
@@ -118,10 +138,10 @@ const A = {
     const items = [];
     fr.forEach((f, i) => {
       const s = states[i] ? JSON.parse(states[i]) : null; if (!s) return;
-      for (const [id, r] of Object.entries(s.r || {})) if (r >= 4 && s.meta?.[id]) items.push({ f, id, r, t: s.rt?.[id] || s.w?.[id] || 0, m: s.meta[id] });
+      for (const [id, r] of Object.entries(s.r || {})) if ((r >= 4 || s.rv?.[id]?.x) && s.meta?.[id]) items.push({ f, id, r, x: s.rv?.[id]?.x || "", t: s.rv?.[id]?.t || s.rt?.[id] || s.w?.[id] || 0, m: s.meta[id] });
     });
     items.sort((a, b) => b.t - a.t);
-    return { items: items.slice(0, 40) };
+    return { items: items.slice(0, 60) };
   },
   async profile(req, b) {
     const u = await who(req), f = String(b.name || "").toLowerCase();
@@ -145,7 +165,8 @@ const A = {
       forMe = Object.entries(s.r || {}).filter(([id, r]) => r >= 4 && !me.w?.[id] && s.meta?.[id]).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([id, r]) => ({ ...s.meta[id], r }));
       both = Object.keys(s.wl || {}).filter(id => me.wl?.[id] && s.meta?.[id]).slice(0, 15).map(id => s.meta[id]);
     }
-    return { name: f, seen: Object.keys(s.w || {}).length, lists, top, match, common, forMe, both };
+    const reviews = Object.entries(s.rv || {}).filter(([id, v]) => v?.x && s.meta?.[id]).sort((a, b) => (b[1].t || 0) - (a[1].t || 0)).slice(0, 15).map(([id, v]) => ({ ...s.meta[id], r: s.r?.[id] || 0, x: String(v.x).slice(0, 600), ts: v.t || 0 }));
+    return { name: f, seen: Object.keys(s.w || {}).length, lists, top, match, common, forMe, both, reviews };
   },
   async chats(req) {
     const u = await who(req), ids = (await one("SMEMBERS", "chats:" + u)) || [];
@@ -174,6 +195,7 @@ const A = {
     if (c.msgs.length > 500) c.msgs = c.msgs.slice(-500);
     c.t = Date.now();
     await one("SET", "chat:" + c.id, JSON.stringify(c));
+    await notify(c.members.filter(m => m != u), { title: c.dm ? u : `${u} in „${c.n}“`, body: meta ? `schlägt „${meta.t}“ vor` : x.slice(0, 140), url: "/?chat=" + c.id, tag: "chat-" + c.id });
     return { chat: c };
   },
   async vote(req, b) {

@@ -176,3 +176,6 @@ input,textarea,select{font-size:16px}
 .sheet.full.closing .pa{animation:slideout .17s ease forwards}
 @keyframes down{to{transform:translateY(60px);opacity:0}}
 @keyframes slideout{to{transform:translateX(100%)}}
+.rvx{margin-top:10px;font-size:15px;resize:vertical;min-height:60px}
+.rvq{margin:4px 0 0;font-style:italic;color:var(--ink);font-size:14px;line-height:1.45;white-space:pre-wrap}
+.sheet .pa{touch-action:pan-y}
