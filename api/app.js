@@ -148,6 +148,13 @@ const A = {
     await one("SET", "chat:" + c.id, JSON.stringify(c));
     return { chat: c };
   },
+  // Eigenes Profilbild setzen oder entfernen
+  async setAvatar(req, b) {
+    const u = await who(req), img = cleanImg(b.img);
+    if (b.img && !img) throw new Fail("Das Bild ist zu groß oder hat ein falsches Format.");
+    await (img ? one("SET", "avatar:" + u, img) : one("DEL", "avatar:" + u));
+    return { ok: true };
+  },
   // Ersteller ändert Name, Bild oder lädt Freunde dazu ein
   async updateChat(req, b) {
     const u = await who(req), c = await chatOf(String(b.id), u);

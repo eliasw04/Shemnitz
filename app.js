@@ -21,7 +21,11 @@ async function srv(action, data = {}) {
 function setAcc(a) { ACC = a; synced = false; FRIENDS = CHATL = FEED = null; try { a ? localStorage.setItem("shemflix_auth", JSON.stringify(a)) : localStorage.removeItem("shemflix_auth"); } catch (e) {} }
 const COLS = ["#8a6f55","#6b7254","#a0826d","#5c4636","#9c8463","#7d6b5d","#7f7a5c","#6e5a4a"];
 const col = n => COLS[[...n].reduce((a, c) => a + c.charCodeAt(0), 0) % COLS.length];
-const av = (n, s = 40) => `<div class="av" style="background:${col(n)};width:${s}px;height:${s}px">${esc(n[0].toUpperCase())}</div>`;
+// Profilbild: Anfangsbuchstabe als Hintergrund, eigenes Bild (falls vorhanden) darüber
+const AVOFF = new Set(); window.__avoff = n => AVOFF.add(n);
+let AVV = (() => { try { return localStorage.getItem("shemflix_avv") || ""; } catch (e) { return ""; } })();
+const avVer = n => ACC && n == ACC.name && AVV ? AVV : Math.floor(Date.now() / 3.6e6);
+const av = (n, s = 40) => `<div class="av" style="background:${col(n)};width:${s}px;height:${s}px;font-size:${Math.round(s * .42)}px">${esc(n[0].toUpperCase())}${AVOFF.has(n) ? "" : `<img src="/api/avatar?u=${encodeURIComponent(n)}&v=${avVer(n)}" alt="" loading="lazy" onerror="this.remove();window.__avoff&&window.__avoff('${esc(n)}')">`}</div>`;
 const agoT = t => t ? ago(Math.max(0, Math.floor((Date.now() - t) / 864e5))) : "";
 async function syncDown() {
   try {
@@ -391,7 +395,7 @@ function pickImage(file) {
     im.src = url;
   });
 }
-const imgPicker = (cur, name) => `<label class="imgpick">${cur ? `<img src="${esc(cur)}" alt="">` : `<span class="av" style="width:72px;height:72px;background:var(--card2);color:var(--mute)">${ic("plus",24)}</span>`}<span><b>Gruppenbild</b><span class="note">${cur ? "Tippen zum Ändern" : "Tippen, um ein Bild zu wählen"}</span></span><input type="file" id="grpimg" accept="image/*" hidden></label>`;
+const imgPicker = (cur, name) => `<label class="imgpick">${cur ? `<img src="${esc(cur)}" alt="">` : `<span class="av" style="width:72px;height:72px;background:var(--card2);color:var(--mute)">${ic("plus",24)}</span>`}<span><b>${name || "Gruppenbild"}</b><span class="note">${cur ? "Tippen zum Ändern" : "Tippen, um ein Bild zu wählen"}</span></span><input type="file" id="${name == "Profilbild" ? "avimg" : "grpimg"}" accept="image/*" hidden></label>`;
 function dNewChat() {
   return `<div class="db"><h2>Neue Gruppe</h2>${imgPicker(NCIMG)}
   <input class="field" id="ncn" placeholder="Gruppenname, z. B. Filmabend Freitag" autocomplete="off" value="${esc(NCNAME)}">
@@ -457,7 +461,8 @@ function dAuth() {
   </div>`;
 }
 const dAccount = () => `<div class="db" style="padding-top:22px"><button class="x" data-close aria-label="Schließen" style="background:var(--card2);color:var(--ink)">${ic("x",20)}</button>
-  <div class="li">${av(ACC.name, 56)}<div class="m"><b style="font-size:22px">${esc(ACC.name)}</b><span>${Object.keys(S.w).length} gesehen · ${Object.keys(S.r).length} bewertet · ${FRIENDS?.length || 0} Freunde</span></div></div>
+  <label class="li" style="cursor:pointer">${av(ACC.name, 64)}<input type="file" id="avimg" accept="image/*" hidden><div class="m"><b style="font-size:22px">${esc(ACC.name)}</b><span>${Object.keys(S.w).length} gesehen · ${Object.keys(S.r).length} bewertet · ${FRIENDS?.length || 0} Freunde</span><span class="note" style="color:var(--acc);display:block">Profilbild ${AVOFF.has(ACC.name) ? "hinzufügen" : "ändern"} (antippen)</span></div></label>
+  ${AVOFF.has(ACC.name) ? "" : `<button class="btn g" data-avdel>Profilbild entfernen</button>`}
   <button class="btn g" data-prof="${esc(ACC.name)}">So sehen Freunde dein Profil</button>
   <button class="btn g" data-import>Filme importieren</button>
   <button class="btn g" data-subs>Meine Abos</button>
@@ -865,6 +870,7 @@ document.addEventListener("click", e => {
   if ("year" in d) return open(dYear);
   if ("import" in d) return open(dImport);
   if ("home" in d) return open(dHome);
+  if ("avdel" in d) { srv("setAvatar", {img:""}).then(() => { AVV = String(Date.now()); try { localStorage.setItem("shemflix_avv", AVV); } catch (e) {} AVOFF.add(ACC.name); toast("Profilbild entfernt"); refreshSheet(); render(); }).catch(e => toast(e.message)); return; }
   if ("homeoff" in d) { try { localStorage.setItem("shemflix_home_off", "1"); } catch (e) {} toast("Findest du jederzeit unter Meine"); return render(); }
   if ("install" in d && A2HS) { A2HS.prompt(); A2HS = null; return close(); }
   if (d.imptab) { IMP.tab = d.imptab; IMP.err = ""; return refreshSheet(); }
@@ -909,6 +915,10 @@ document.addEventListener("input", e => {
   if (e.target.id == "ln") { const l = S.lists.find(l => l.id == e.target.dataset.l); l.n = e.target.value || "Ohne Namen"; save(); $("app").innerHTML = pLists(); }
 });
 document.addEventListener("change", async e => {
+  if (e.target.id == "avimg" && e.target.files[0]) {
+    try { const img = await pickImage(e.target.files[0]); await srv("setAvatar", {img}); AVV = String(Date.now()); try { localStorage.setItem("shemflix_avv", AVV); } catch (er) {} AVOFF.delete(ACC.name); toast("Profilbild gespeichert"); refreshSheet(); render(); } catch (err) { toast(err.message); }
+    return;
+  }
   if (e.target.id == "grpimg" && e.target.files[0]) {
     try { NCIMG = await pickImage(e.target.files[0]); if ($("ncn")) NCNAME = $("ncn").value; if ($("egn")) NCNAME = $("egn").value; refreshSheet(); } catch (err) { toast(err.message); }
   }
