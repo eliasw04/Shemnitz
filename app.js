@@ -68,13 +68,40 @@ async function api(path, params = {}) {
   if (!cache.has(qs)) cache.set(qs, fetch("/api/tmdb?" + qs).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(e => { cache.delete(qs); throw e; }));
   return cache.get(qs);
 }
+/* ---------- Unscharfe Suche (Tippfehler) ---------- */
+const nz = t => (t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9ß ]/g, " ").replace(/\s+/g, " ").trim();
+const bigr = t => { t = " " + nz(t) + " "; const o = new Map(); for (let i = 0; i < t.length - 1; i++) { const k = t.slice(i, i + 2); o.set(k, (o.get(k) || 0) + 1); } return o; };
+const dice = (a, b) => { const A = bigr(a), B = bigr(b); let n = 0, ta = 0, tb = 0; for (const v of A.values()) ta += v; for (const v of B.values()) tb += v; for (const [k, v] of A) n += Math.min(v, B.get(k) || 0); return 2 * n / (ta + tb || 1); };
+const simTo = (q, m) => Math.max(dice(q, m.t), m.ot ? dice(q, m.ot) : 0);
+const FIXC = new Map();
+// Liefert Titel, die dem (vermutlich falsch geschriebenen) Suchtext am nächsten kommen
+async function fuzzyHits(q) {
+  if (FIXC.has(q)) return FIXC.get(q);
+  const job = (async () => {
+    const w = nz(q).split(" ").filter(Boolean), qs = new Set();
+    for (const x of w.filter(x => !["the","der","die","das","of","a","and","und"].includes(x))) for (const n of [3, 4, 5]) if (x.length > n + 1) qs.add(x.slice(0, n));
+    if (w.length > 1) w.forEach((_, i) => qs.add(w.filter((_, j) => j != i).join(" ")));
+    const heur = Promise.all([...qs].slice(0, 10).map(x => api("search/multi", {query:x, include_adult:"false"}).then(d => list(d)).catch(() => []))).then(a => a.flat());
+    const ai = fetch("/api/fix?q=" + encodeURIComponent(q)).then(r => r.json()).then(d => Promise.all((d.picks || []).map(async p => {
+      for (const t of [p.title, p.original_title]) { try { const h = list(await api("search/" + p.type, {query:t, ...(p.year ? {[p.type == "tv" ? "first_air_date_year" : "primary_release_year"]:p.year} : {}), include_adult:"false"}), p.type)[0]; if (h) return h; } catch (e) {} }
+      return null;
+    }))).then(a => a.filter(Boolean)).catch(() => []);
+    const [h, a] = await Promise.all([heur, ai]);
+    const score = m => simTo(q, m) + Math.min(.3, Math.log10((m.vc || 0) + 1) / 12);
+    const good = h.filter(m => simTo(q, m) >= .72).sort((x, y) => score(y) - score(x));
+    const seen = new Set();
+    return [...a, ...good].filter(m => !seen.has(m.id) && seen.add(m.id)).slice(0, 6);
+  })();
+  FIXC.set(q, job); job.catch(() => FIXC.delete(q));
+  return job;
+}
 const kindOf = id => id[0] == "t" ? "tv" : "movie";
 const numOf = id => id.slice(1);
 function norm(r, kind) {
   const k = kind || r.media_type;
   if (k != "movie" && k != "tv") return null;
   const m = {id:(k == "tv" ? "t" : "m") + r.id, k, t:r.title || r.name || "", y:(r.release_date || r.first_air_date || "").slice(0,4),
-    g:r.genre_ids || (r.genres || []).map(g => g.id), p:r.poster_path || "", b:r.backdrop_path || "", v:Math.round((r.vote_average || 0) * 10) / 10, vc:r.vote_count || 0, s:r.overview || ""};
+    g:r.genre_ids || (r.genres || []).map(g => g.id), p:r.poster_path || "", b:r.backdrop_path || "", v:Math.round((r.vote_average || 0) * 10) / 10, vc:r.vote_count || 0, s:r.overview || "", ot:r.original_title || r.original_name || ""};
   return m;
 }
 const list = (d, kind) => (d.results || []).map(r => norm(r, kind)).filter(Boolean);
@@ -230,7 +257,7 @@ function pStart() {
    `<div class="sec"><h2>Serien im Trend</h2></div>` + (H.tv ? `<div class="row">${H.tv.map(m => tile(m, m.v ? "Bewertung " + m.v : "")).join("")}</div>` : skel(6)) + credit;
 }
 const CH = [["Alle", null], ["Filme", "movie/popular"], ["Serien", "tv/popular"], ["Action", 28], ["Komödie", 35], ["Drama", 18], ["Thriller", 53], ["Horror", 27], ["Science Fiction", 878], ["Animation", 16], ["Krimi", 80], ["Liebesfilm", 10749], ["Dokumentarfilm", 99]];
-let srT;
+let srT, SRFIX = null;
 function loadSearch() {
   const n = q.trim(), key = n + "|" + gf;
   if (key == srKey && SR) return;
@@ -239,12 +266,24 @@ function loadSearch() {
   const p = n ? api("search/multi", {query:n, include_adult:"false"}).then(d => list(d))
     : typeof c == "number" ? api("discover/movie", {with_genres:c, sort_by:"popularity.desc", "vote_count.gte":200}).then(d => list(d, "movie"))
     : c ? api(c).then(d => list(d, c.split("/")[0])) : api("trending/all/day").then(d => list(d));
-  p.then(r => { if (srKey == key) { SR = r; r.forEach(DETmeta); renderSearch(); } }).catch(() => { if (srKey == key) { SR = []; renderSearch(); } });
+  SRFIX = null;
+  p.then(r => {
+    if (srKey != key) return;
+    SR = r; r.forEach(DETmeta);
+    // Nichts wirklich Passendes? Dann nach ähnlich geschriebenen Titeln suchen
+    if (n.length >= 3 && !r.slice(0, 5).some(m => simTo(n, m) >= .8)) {
+      SRFIX = "…";
+      fuzzyHits(n).then(f => { if (srKey != key) return; const ids = new Set(r.slice(0, 3).map(m => m.id)); SRFIX = f.filter(m => !ids.has(m.id)); SRFIX.forEach(DETmeta); renderSearch(); });
+    }
+    renderSearch();
+  }).catch(() => { if (srKey == key) { SR = []; renderSearch(); } });
 }
 function resHtml() {
   if (!SR) return skel(3);
-  if (!SR.length) return `<p class="empty">Nichts gefunden.</p>`;
-  return `<div class="grid" style="margin-top:12px">${SR.map(m => tile(m, [m.y, kindName(m)].filter(Boolean).join(" · "))).join("")}</div>`;
+  const g = a => `<div class="grid" style="margin-top:12px">${a.map(m => tile(m, [m.y, kindName(m)].filter(Boolean).join(" · "))).join("")}</div>`;
+  const fix = SRFIX == "…" ? `<p class="note" style="margin:14px 0 0">Suche ähnlich geschriebene Titel …</p>` : SRFIX?.length ? `<div class="sec"><h2>Meintest du …</h2></div>${g(SRFIX)}` : "";
+  if (!SR.length) return fix || `<p class="empty">Nichts gefunden.</p>`;
+  return fix + (fix ? `<div class="sec"><h2>Weitere Treffer</h2></div>` : "") + g(SR);
 }
 const renderSearch = () => { const r = $("res"); if (r) r.innerHTML = resHtml(); };
 function pSearch() {
@@ -665,6 +704,7 @@ async function resolveImport(items) {
     if (!x.m && x.type != "movie") tries.push(["search/tv", x.year ? {query:x.title, first_air_date_year:x.year} : {query:x.title}, "tv"]);
     if (!x.m && x.year) tries.push(["search/multi", {query:x.title}, null]);
     for (const [p, q, k] of tries) { try { const hit = list(await api(p, {...q, include_adult:"false"}), k)[0]; if (hit) { x.m = hit; break; } } catch (e) {} }
+    if (!x.m) { try { const f = await fuzzyHits(x.title); if (f[0]) x.m = f[0]; } catch (e) {} }
     if (!x.m) { x.m = null; x.on = false; }
     IMP.done++; if (IMP.done % 5 == 0 || IMP.done == items.length) { IMP.busy = `Titel werden gesucht … ${IMP.done} von ${items.length}`; refreshSheet(); }
   };

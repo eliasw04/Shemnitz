@@ -1,6 +1,13 @@
 {
   "functions": {
-    "api/ai.js": { "maxDuration": 120 },
-    "api/import.js": { "maxDuration": 300 }
+    "api/ai.js": {
+      "maxDuration": 120
+    },
+    "api/import.js": {
+      "maxDuration": 300
+    },
+    "api/fix.js": {
+      "maxDuration": 60
+    }
   }
 }
