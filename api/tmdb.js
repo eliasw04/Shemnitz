@@ -5,10 +5,13 @@ export default async function handler(req, res) {
   const { path = "", ...query } = req.query;
   if (!OK.test(path)) return res.status(400).json({ error: "Pfad nicht erlaubt" });
   if (!process.env.TMDB_TOKEN) return res.status(500).json({ error: "TMDB_TOKEN fehlt" });
-  const qs = new URLSearchParams({ language: "de-DE", region: "DE", ...query });
+  const key = process.env.TMDB_TOKEN.trim();
+  // Kurzer API-Schlüssel (32 Zeichen) oder langer Lesezugriffs-Token – beides geht.
+  const short = /^[0-9a-f]{32}$/i.test(key);
+  const qs = new URLSearchParams({ language: "de-DE", region: "DE", ...query, ...(short ? { api_key: key } : {}) });
   try {
     const r = await fetch(`https://api.themoviedb.org/3/${path}?${qs}`, {
-      headers: { Authorization: `Bearer ${process.env.TMDB_TOKEN}`, Accept: "application/json" },
+      headers: short ? { Accept: "application/json" } : { Authorization: `Bearer ${key}`, Accept: "application/json" },
     });
     const body = await r.text();
     res.setHeader("Content-Type", "application/json; charset=utf-8");

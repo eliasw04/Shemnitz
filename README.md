@@ -10,7 +10,7 @@ Film- und Serien-App: bewerten, abhaken, Listen, Empfehlungen nach Geschmack, An
 ## Einrichten auf Vercel
 1. Bei vercel.com mit GitHub anmelden, „Add New… → Project“, dieses Repository importieren.
 2. Unter „Environment Variables“ eintragen:
-   - `TMDB_TOKEN` = API-Lesezugriffstoken von themoviedb.org (Einstellungen → API)
+   - `TMDB_TOKEN` = API-Schlüssel (kurz, 32 Zeichen) oder API-Lesezugriffstoken von themoviedb.org (Einstellungen → API)
    - optional `OMDB_KEY` = Schlüssel von omdbapi.com
 3. „Deploy“ klicken.
 
