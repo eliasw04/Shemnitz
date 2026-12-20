@@ -1,0 +1,6 @@
+{
+  "name": "shemflix",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=18" }
+}
