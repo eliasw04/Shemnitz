@@ -158,7 +158,7 @@ const I = {
  up:'<path d="M7 10v11H3V10zM7 10l5-8a2.5 2.5 0 0 1 3 3l-1 5h6a2 2 0 0 1 2 2.3l-1.4 7A2 2 0 0 1 18.6 21H7"/>',
  down:'<path d="M17 14V3h4v11zM17 14l-5 8a2.5 2.5 0 0 1-3-3l1-5H4a2 2 0 0 1-2-2.3l1.4-7A2 2 0 0 1 5.4 3H17"/>',
  x:'<path d="M6 6l12 12M18 6L6 18"/>',
- info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', play:'<path d="M7 4l13 8-13 8z"/>', upload:'<path d="M12 16V4M6 10l6-6 6 6M4 20h16"/>', eyeoff:'<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>', dice:'<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/>',
+ info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', phone:'<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>', play:'<path d="M7 4l13 8-13 8z"/>', upload:'<path d="M12 16V4M6 10l6-6 6 6M4 20h16"/>', eyeoff:'<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>', dice:'<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/>',
  chart:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', tv:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M8 2l4 3 4-3"/>', back:'<path d="M15 5l-7 7 7 7"/>',
  lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
@@ -185,13 +185,42 @@ const head = sub => `<header class="top"><div class="logo" aria-label="Shemflix"
 const credit = `<p class="credit">Filmdaten und Bilder von <a href="https://www.themoviedb.org" target="_blank" rel="noopener">TMDB</a>, Streaming-Angebote von JustWatch. Diese App nutzt die TMDB-API, ist aber nicht von TMDB unterstützt oder zertifiziert.</p>`;
 
 /* ---------- Seiten ---------- */
+/* ---------- Als App auf den Home-Bildschirm ---------- */
+const STANDALONE = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform == "MacIntel" && navigator.maxTouchPoints > 1);
+let A2HS = null; addEventListener("beforeinstallprompt", e => { e.preventDefault(); A2HS = e; });
+const homeOff = () => { try { return localStorage.getItem("shemflix_home_off") == "1"; } catch (e) { return false; } };
+const homeBanner = () => STANDALONE || homeOff() ? "" : `<div class="card homeb"><button class="homeb-in" data-home><span>${ic("phone",26)}</span><span><b>Shemflix als App speichern</b><span class="note">Mit eigenem Symbol auf dem Home-Bildschirm, startet wie eine richtige App</span></span></button><button class="x2" data-homeoff aria-label="Hinweis ausblenden">${ic("x",16)}</button></div>`;
+const homeShare = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 15V3M8 7l4-4 4 4"/><path d="M6 11H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1"/></svg>';
+function dHome() {
+  const steps = IOS ? [
+    `Öffne <b>shemnitz.vercel.app</b> in <b>Safari</b> (in Chrome geht es auch, dort ist das Teilen-Symbol oben rechts in der Adresszeile).`,
+    `Tippe auf das <b>Teilen-Symbol</b> ${homeShare}. Beim iPhone ist es unten in der Leiste, beim iPad oben rechts. Siehst du es nicht, tippe zuerst unten auf <b>•••</b> und dann auf <b>Teilen</b>.`,
+    `Scrolle in der Liste etwas nach unten und tippe auf <b>„Zum Home-Bildschirm“</b>.`,
+    `Achte darauf, dass <b>„Als Web-App öffnen“</b> eingeschaltet ist (falls die Option angezeigt wird), und tippe oben rechts auf <b>„Hinzufügen“</b>.`,
+    `Fertig! Shemflix liegt jetzt mit eigenem Symbol auf deinem Home-Bildschirm und öffnet sich ohne Browser-Leiste, wie eine normale App.`,
+  ] : [
+    `Öffne <b>shemnitz.vercel.app</b> in Chrome.`,
+    `Tippe oben rechts auf <b>⋮</b> (drei Punkte).`,
+    `Tippe auf <b>„Zum Startbildschirm hinzufügen“</b> oder <b>„App installieren“</b> und bestätige.`,
+  ];
+  return `<div class="db" style="padding-top:22px"><button class="x" data-close aria-label="Schließen" style="background:var(--card2);color:var(--ink)">${ic("x",20)}</button>
+  <h2 style="font-size:28px">Als App speichern</h2>
+  ${STANDALONE ? `<p class="card">Du nutzt Shemflix schon als App. 🎉</p>` : `
+  ${A2HS ? `<button class="btn" data-install>${ic("phone",18)} Jetzt installieren</button><p class="note" style="margin:0">Oder von Hand:</p>` : ""}
+  <ol class="steps">${steps.map(x => `<li>${x}</li>`).join("")}</ol>
+  <p class="note" style="margin:0">Deine Bewertungen und Listen bleiben dabei erhalten. Mit Konto bist du in der App direkt wieder angemeldet, sonst melde dich dort einmal an.</p>`}
+  </div>`;
+}
+
+
 function pStart() {
   const seen = Object.keys(S.w).length, fg = favGenres().map(g => GN[g]).filter(Boolean);
   if (H.err) return head() + `<p class="empty">${esc(H.err)}<br><br><button class="btn" data-retry>Nochmal versuchen</button></p>`;
   const hero = H.recs?.[0]?.m || H.hot?.[0];
   return head(`<span class="pill">${ic("eye",16)} ${seen} gesehen</span>`) +
    (hero ? `<section class="hero"><div class="bg">${hero.b ? `<img src="${IMG}w1280${esc(hero.b)}" alt="">` : art(hero)}</div><div class="in"><div class="tag">${fg.length ? "Für dich · " + esc(fg.join(", ")) : "Unser Tipp zum Start"}</div><h1>${esc(hero.t)}</h1><p>${esc((hero.s || "").slice(0, 220))}${(hero.s || "").length > 220 ? " …" : ""}</p><div class="btns"><button class="btn" data-open="${hero.id}">Ansehen</button><button class="btn g" data-wl="${hero.id}">${ic("book",18)} ${S.wl[hero.id] ? "Gemerkt" : "Merken"}</button></div></div></section>` : `<div class="hero" style="background:var(--card2)"></div>`) +
-   `<button class="card tonight" data-tonight><span>${ic("dice",28)}</span><span><b>Was schauen wir heute?</b><span class="note">Stimmung, Zeit und Lust wählen, drei passende Titel bekommen</span></span></button>` +
+   homeBanner() + `<button class="card tonight" data-tonight><span>${ic("dice",28)}</span><span><b>Was schauen wir heute?</b><span class="note">Stimmung, Zeit und Lust wählen, drei passende Titel bekommen</span></span></button>` +
    aiSection() +
    `<div class="sec"><h2>Für dich</h2><p>${fg.length ? "Nach deinem Geschmack und Kritiken" : "Bewerte ein paar Titel, dann passt es besser"}${S.subs?.length && S.onlySubs ? " · deine Abos zuerst" : ""}</p></div>` +
    (H.recs ? `<div class="row">${H.recs.slice(1).map(r => tile(r.m, esc(r.why))).join("")}</div>` : skel(6)) +
@@ -230,7 +259,7 @@ function pLists() {
   const yr = new Date().getFullYear(), watching = Object.entries(S.ep || {}).filter(([id, e]) => S.meta[id] && !e.done);
   return head(`<button class="btn" data-newlist>${ic("plus",18)} Liste</button>`) +
    `<div class="btns" style="margin-top:4px"><button class="card tonight" data-year style="flex:1"><span>${ic("chart",26)}</span><span><b>Dein Jahr ${yr}</b><span class="note">Stunden, Genres, Highlights</span></span></button><button class="card tonight" data-subs style="flex:1"><span>${ic("tv",26)}</span><span><b>Meine Abos</b><span class="note">${S.subs?.length ? S.subs.length + " ausgewählt" : "Noch keine gewählt"}</span></span></button></div>` +
-   `<button class="card tonight" data-import><span>${ic("upload",26)}</span><span><b>Filme importieren</b><span class="note">Aus deinen Notizen oder anderen Film-Apps wie Letterboxd oder IMDb</span></span></button>` +
+   (STANDALONE ? "" : `<button class="card tonight" data-home><span>${ic("phone",26)}</span><span><b>Als App speichern</b><span class="note">Shemflix auf den Home-Bildschirm legen</span></span></button>`) + `<button class="card tonight" data-import><span>${ic("upload",26)}</span><span><b>Filme importieren</b><span class="note">Aus deinen Notizen oder anderen Film-Apps wie Letterboxd oder IMDb</span></span></button>` +
    (watching.length ? `<div class="sec"><h2>Serien, die du schaust</h2></div><div class="row">${watching.map(([id, e]) => tile(S.meta[id], e.e == 0 ? `Weiter mit Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`)).join("")}</div>` : "") +
    `<div class="sec"><h2>Gesehen</h2><p>${seen.length} Titel</p></div>` + strip(seen, "Noch nichts abgehakt. Öffne einen Film und tippe auf „Als gesehen abhaken“.") +
    `<div class="sec"><h2>Merkliste</h2><p>${wl.length} Titel</p></div>` + strip(wl, "Hier landet alles, was du noch schauen willst.") +
@@ -393,6 +422,7 @@ const dAccount = () => `<div class="db" style="padding-top:22px"><button class="
   <button class="btn g" data-prof="${esc(ACC.name)}">So sehen Freunde dein Profil</button>
   <button class="btn g" data-import>Filme importieren</button>
   <button class="btn g" data-subs>Meine Abos</button>
+  ${STANDALONE ? "" : `<button class="btn g" data-home>Als App auf den Home-Bildschirm</button>`}
   <button class="btn g" data-logout>Abmelden</button></div>`;
 function dList(lid) {
   const l = S.lists.find(l => l.id == lid);
@@ -541,6 +571,7 @@ function dTonight() {
    ${ACC && CHATL?.length ? `<div><h3>Gruppe abstimmen lassen</h3><div class="chips" style="padding-top:0;flex-wrap:wrap">${CHATL.map(c => `<button class="chip" data-tnshare="${esc(c.id)}">${ic("send",14)} ${esc(c.n)}</button>`).join("")}</div></div>` : ""}` : `<p class="empty">Nichts Passendes gefunden. Probier eine andere Auswahl.</p>`) : ""}
   </div>`;
 }
+
 
 /* ---------- Import ---------- */
 let IMP = {tab:"notes", text:"", busy:"", err:"", items:null, done:0, info:false};
@@ -783,6 +814,9 @@ document.addEventListener("click", e => {
   if (d.tnshare) { const id = d.tnshare, films = TN.res.slice(); (async () => { try { await srv("send", {id, x:"Was schauen wir heute? Stimmt ab!"}); for (const m of films) await srv("send", {id, film:m}); toast("An die Gruppe geschickt"); openChat(id); } catch (e) { toast(e.message); } })(); return; }
   if ("year" in d) return open(dYear);
   if ("import" in d) return open(dImport);
+  if ("home" in d) return open(dHome);
+  if ("homeoff" in d) { try { localStorage.setItem("shemflix_home_off", "1"); } catch (e) {} toast("Findest du jederzeit unter Meine"); return render(); }
+  if ("install" in d && A2HS) { A2HS.prompt(); A2HS = null; return close(); }
   if (d.imptab) { IMP.tab = d.imptab; IMP.err = ""; return refreshSheet(); }
   if ("impinfo" in d) { IMP.info = !IMP.info; return refreshSheet(); }
   if ("readnotes" in d) return readNotes();
