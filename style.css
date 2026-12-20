@@ -102,7 +102,7 @@ nav svg,.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;
 .sw.on{background:var(--acc2)}.sw.on::after{left:21px}
 .field{width:100%;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:12px;outline:none}
 .empty{color:var(--mute);text-align:center;padding:24px 8px}
-.toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast{position:fixed;left:16px;right:16px;margin-inline:auto;width:fit-content;max-width:min(calc(100% - 32px),480px);bottom:calc(84px + env(safe-area-inset-bottom));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.o{opacity:1}
 .demo{font-size:12px;color:var(--mute);margin-top:28px;text-align:center}
 @media(min-width:760px){.tile{width:160px}.hero{min-height:420px}}
@@ -288,7 +288,7 @@ details.step summary{cursor:pointer;font-weight:600;min-height:44px;display:flex
 .sub[aria-pressed]{min-height:44px}
 /* Rückmeldung mit Rückgängig */
 .toast.act{pointer-events:auto;display:flex;gap:12px;align-items:center}
-.undo{font-weight:700;text-decoration:underline;color:inherit;min-height:36px}
+.undo{flex:none;font-weight:700;text-decoration:underline;color:inherit;min-height:36px}
 /* Fuß */
 .foot{margin-top:36px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;color:var(--mute);text-align:center}
 .foot nav{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 16px;margin-bottom:8px}
@@ -451,4 +451,13 @@ nav.tabs div{grid-template-columns:repeat(5,minmax(0,1fr))}
 .gifb button{display:block;width:100%;height:100%}
 .gifb button span{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,.6);color:#fff;font-weight:700;font-size:13px;padding:8px 12px;border-radius:99px}
 @media(min-width:700px){.gifgrid{columns:3}}
+/* Eigene Liste: Kopf mit Titelbild, Auswahlfelder, Filter, Rangnummer */
+.lhead{display:flex;gap:14px;align-items:flex-start}.lcover{width:84px;flex:none}.lcover .poster{padding:0}
+.lmeta{flex:1;min-width:0;display:grid;gap:8px}.lmeta textarea{font-size:15px;resize:vertical;min-height:60px}
+.lbar{display:flex;align-items:center;gap:12px}.lbar label{flex:none;color:var(--mute);font-size:14px;min-width:72px}.lbar select{flex:1;min-width:0}
+select.field{min-height:44px;appearance:auto;font:inherit;font-size:16px;color:var(--ink)}
+.lopt{display:grid;gap:10px}
+.lfil{flex-wrap:wrap;padding:0;overflow:visible}.lfil select{flex:1 1 140px;min-width:0;width:auto;border-radius:99px;padding:0 14px;font-size:14px}
+.lrow{gap:8px}.lrow .chip{flex:none;min-width:44px;justify-content:center;padding:8px 10px}.lrow .chip[disabled]{opacity:.35}
+.lno{flex:none;width:26px;text-align:center;font-family:var(--fh,inherit);font-weight:800;font-size:18px;color:var(--mute)}
 

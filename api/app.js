@@ -226,7 +226,9 @@ const A = {
     const u = await who(req), f = String(b.name || "").toLowerCase();
     if (f != u && !(await isFriend(u, f))) throw new Fail("Nur für Freunde sichtbar", 403);
     const s = (await getJSON("state:" + f)) || {};
-    const lists = (s.lists || []).filter(l => l.pub).map(l => ({ n: l.n, items: l.items.map(id => s.meta?.[id]).filter(Boolean) }));
+    // Öffentliche Listen in der gewählten Sortierung, mit Beschreibung und Kennzeichen „nummeriert“
+    const sortL = (l, ms) => (l.s == "t" ? [...ms].sort((a, b) => String(a.t).localeCompare(String(b.t), "de")) : l.s == "r" ? [...ms].sort((a, b) => (s.r?.[b.id] || 0) - (s.r?.[a.id] || 0)) : l.s == "y" ? [...ms].sort((a, b) => (+b.y || 0) - (+a.y || 0)) : ms);
+    const lists = (s.lists || []).filter(l => l.pub).map(l => ({ n: l.n, d: cleanText(l.d, 280), num: !!l.num, items: sortL(l, (l.items || []).map(id => s.meta?.[id]).filter(Boolean)) }));
     const top = Object.entries(s.r || {}).filter(e => s.meta?.[e[0]]).sort((a, b) => b[1] - a[1] || (s.rt?.[b[0]] || 0) - (s.rt?.[a[0]] || 0)).slice(0, 20).map(([id, r]) => ({ ...s.meta[id], r }));
     // Geschmacks-Match: gemeinsame Bewertungen vergleichen, sonst Genres
     let match = null, common = 0, dev = null, forMe = [], both = [];

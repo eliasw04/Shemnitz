@@ -306,6 +306,7 @@ const I = {
  check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>', plus:'<path d="M12 5v14M5 12h14"/>', minus:'<path d="M5 12h14"/>',
  eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
  book:'<path d="M6 3h12v18l-6-4-6 4z"/>', send:'<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>',
+ arrup:'<path d="M12 19V5M6 11l6-6 6 6"/>', arrdn:'<path d="M12 5v14M6 13l6 6 6-6"/>',
  up:'<path d="M7 10v11H3V10zM7 10l5-8a2.5 2.5 0 0 1 3 3l-1 5h6a2 2 0 0 1 2 2.3l-1.4 7A2 2 0 0 1 18.6 21H7"/>',
  down:'<path d="M17 14V3h4v11zM17 14l-5 8a2.5 2.5 0 0 1-3-3l1-5H4a2 2 0 0 1-2-2.3l1.4-7A2 2 0 0 1 5.4 3H17"/>',
  x:'<path d="M6 6l12 12M18 6L6 18"/>', smile:'<circle cx="12" cy="12" r="9"/><path d="M8.4 14.2a4.6 4.6 0 0 0 7.2 0M9 9.8h.01M15 9.8h.01"/>', heart:'<path d="M12 20.3s-7.6-4.5-7.6-10.1a4.4 4.4 0 0 1 7.6-3 4.4 4.4 0 0 1 7.6 3c0 5.6-7.6 10.1-7.6 10.1z"/>', ask:'<path d="M8.5 8.5a3.5 3.5 0 1 1 5.3 3c-1.1.7-1.8 1.4-1.8 2.8M12 18.2h.01"/>',
@@ -867,7 +868,7 @@ function ownProfile() {
     recent:Object.keys(S.w).filter(m).sort((a, b) => S.w[b] - S.w[a]).slice(0, 12).map(id => ({...m(id), r:S.r[id] || 0})),
     top:rated.sort((a, b) => b[1] - a[1] || (S.rt?.[b[0]] || 0) - (S.rt?.[a[0]] || 0)).slice(0, 20).map(([id, r]) => ({...m(id), r})),
     reviews:Object.keys(S.rv || {}).filter(m).sort((a, b) => (S.rv[b].t || 0) - (S.rv[a].t || 0)).slice(0, 15).map(id => { const v = rvOf(id); return {...m(id), r:S.r[id] || 0, x:v.x, l:v.l, sp:v.sp ? 1 : 0, e:v.e || 0, ts:v.t || 0, own:true}; }),
-    lists:S.lists.map(l => ({n:l.n, d:l.d || "", pub:l.pub, items:l.items.map(m).filter(Boolean)})),
+    lists:S.lists.map(l => ({n:l.n, d:l.d || "", num:!!l.num, pub:l.pub, items:listSorted(l)})),
     wl:Object.keys(S.wl).filter(m).sort((a, b) => S.wl[b] - S.wl[a]).slice(0, 30).map(m), match:null};
 }
 function dProfile() {
@@ -888,7 +889,7 @@ function dProfile() {
   ${p.reviews?.length ? `<div><h3>Kritiken</h3><div class="list">${p.reviews.map(m => `<div class="card li" style="align-items:flex-start"><button data-open="${esc(m.id)}" aria-label="${esc(m.t)} öffnen" style="width:44px;flex:none">${poster(m)}</button><div class="m"><button data-open="${esc(m.id)}" class="rvt"><b>${esc(m.t)}</b>${m.r ? stars(m.r) : ""}</button>${rvHtml(p.name + m.id, own ? {...m, sp:0} : m)}${own && m.sp ? `<p class="note" style="margin:2px 0 0">Als Spoiler markiert</p>` : ""}</div></div>`).join("")}</div></div>` : ""}
   ${p.forMe?.length ? row(`Tipps von ${esc(p.name)} für dich`, p.forMe, m => stars(m.r)) : ""}
   ${p.both?.length ? row("Wollt ihr beide sehen", p.both) : ""}
-  ${p.lists.map(l => `<div><h3>${esc(l.n)}${own ? ` <span class="note">· ${l.pub ? "öffentlich" : "privat"}</span>` : ""}</h3>${l.d ? `<p class="note" style="margin:0 0 8px">${esc(l.d)}</p>` : ""}${l.items.length ? `<div class="row">${l.items.map(m => tile(m)).join("")}</div>` : `<p class="note" style="margin:0">Noch leer</p>`}</div>`).join("")}
+  ${p.lists.map(l => `<div><h3>${esc(l.n)}${own ? ` <span class="note">· ${l.pub ? "öffentlich" : "privat"}</span>` : ""}</h3>${l.d ? `<p class="note" style="margin:0 0 8px">${esc(l.d)}</p>` : ""}${l.items.length ? `<div class="row">${l.items.map((m, i) => tile(m, l.num ? "Platz " + (i + 1) : "")).join("")}</div>` : `<p class="note" style="margin:0">Noch leer</p>`}</div>`).join("")}
   ${p.wl ? `<div><h3>Merkliste${own ? ` <span class="note">· ${S.wlPub ? "für Freunde sichtbar" : "privat"}</span>` : ""}</h3>${p.wl.length ? `<div class="row">${p.wl.map(m => tile(m)).join("")}</div>` : `<p class="note" style="margin:0">Leer</p>`}</div>` : ""}
   ${own ? `<button class="li card" data-wlpub aria-pressed="${!!S.wlPub}"><div class="m"><b>Merkliste für Freunde sichtbar</b><span>${S.wlPub ? "Freunde sehen auf deinem Profil, was du noch schauen willst" : "Deine Merkliste siehst nur du"}</span></div><span class="sw${S.wlPub ? " on" : ""}"></span></button>` : ""}
   ${!own && p.name != ACC.name ? `<div><button class="chip" data-unfriend="${esc(p.name)}">Als Freund entfernen</button></div>` : ""}
@@ -934,12 +935,41 @@ const dDelete = () => `<div class="db" style="padding-top:22px"><button class="x
    <button class="btn danger" ${DELBUSY ? "disabled" : ""}>${DELBUSY ? "Wird gelöscht …" : "Konto endgültig löschen"}</button>
   </form>
   <button class="btn g" data-acc>Abbrechen</button></div>`;
+// Eigene Liste: Name, Beschreibung, Titelbild, öffentlich/privat, nummeriert, Sortierung, Filter, Reihenfolge ändern, duplizieren.
+// Filter gelten nur für die Ansicht (LF), Sortierung und alles andere gehört zur Liste und wird gespeichert.
+const LSORT = [["", "Eigene Reihenfolge"], ["t", "Titel A bis Z"], ["r", "Meine Bewertung"], ["y", "Jahr, neueste zuerst"]];
+let LF = {id:null}, LORD = false, LBUSY = false, ldT = null;
+const listSorted = l => { const ms = l.items.map(i => S.meta[i]).filter(Boolean); return l.s == "t" ? [...ms].sort((a, b) => a.t.localeCompare(b.t, "de")) : l.s == "r" ? [...ms].sort((a, b) => (S.r[b.id] || 0) - (S.r[a.id] || 0)) : l.s == "y" ? [...ms].sort((a, b) => (+b.y || 0) - (+a.y || 0)) : ms; };
+const listShown = l => listSorted(l).filter(m => (!LF.kind || m.k == LF.kind) && (!LF.unseen || !S.w[m.id]) && (!LF.genre || (m.g || []).includes(LF.genre)) && (!LF.subs || (PV[m.id] || []).some(p => S.subs.includes(p.id))) && (!LF.short || m.k == "tv" || (m.rn > 0 && m.rn < 120)));
+// Laufzeit und Anbieter kennt die App nur von Titeln, die schon einmal geöffnet waren. Für die Filter „In meinen Abos“ und „Unter 2 Std.“ wird der Rest nachgeladen (höchstens fünf gleichzeitig).
+async function listInfo(l) {
+  const todo = l.items.filter(id => S.meta[id] && (!PV[id] || (S.meta[id].k != "tv" && S.meta[id].rn == null)));
+  if (!todo.length || LBUSY) return;
+  LBUSY = true; refreshSheet();
+  const one = async id => { try { const d = await api(kindOf(id) + "/" + numOf(id), {append_to_response:"watch/providers"}); PV[id] = pvOf(d["watch/providers"]?.results?.DE); if (S.meta[id]) { S.meta[id].rn = d.runtime || 0; S.meta[id].er = d.episode_run_time?.[0] || 0; } } catch (e) { PV[id] = PV[id] || []; } };
+  const q = [...todo]; await Promise.all(Array.from({length:5}, async () => { while (q.length) await one(q.shift()); }));
+  LBUSY = false; save(); refreshSheet();
+}
 function dList(lid) {
   const l = S.lists.find(l => l.id == lid);
-  return `<div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)"><button data-close aria-label="Zurück" style="width:40px;height:40px;display:grid;place-items:center">${ic("back")}</button><b style="flex:1">Liste</b><button class="chip" data-dellist="${lid}">Löschen</button></div>
-  <div class="db"><input class="field" id="ln" data-l="${lid}" value="${esc(l.n)}" aria-label="Name der Liste">
-  <button class="li card" data-pub="${lid}"><div class="m"><b>Öffentlich</b><span>${l.pub ? "Freunde und andere können die Liste sehen" : "Nur du siehst diese Liste"}</span></div><span class="sw${l.pub ? " on" : ""}"></span></button>
-  <div class="list">${l.items.length ? l.items.map(i => S.meta[i]).filter(Boolean).map(m => `<div class="li"><button class="li" data-open="${m.id}" style="flex:1">${poster(m)}<div class="m"><b>${esc(m.t)}</b><span>${S.r[m.id] ? stars(S.r[m.id]) : "Noch nicht bewertet"}</span></div></button><button class="chip" data-tl="${lid}" data-f="${m.id}" aria-label="Entfernen">${ic("x",14)}</button></div>`).join("") : `<p class="empty">Leer. Öffne einen Film und tippe bei „In Listen“ auf diese Liste.</p>`}</div></div>`;
+  if (!l) return `<div class="db"><p class="empty">Diese Liste gibt es nicht mehr.</p><div class="btns"><button class="btn g" data-close>Schließen</button></div></div>`;
+  if (LF.id != lid) { LF = {id:lid, kind:"", unseen:false, subs:false, short:false, genre:0, fo:false, oo:false}; LORD = false; }
+  const all = listSorted(l), ms = listShown(l), nf = (LF.kind ? 1 : 0) + (LF.unseen ? 1 : 0) + (LF.subs ? 1 : 0) + (LF.short ? 1 : 0) + (LF.genre ? 1 : 0), filtered = nf > 0, canOrd = !l.s && !filtered && all.length > 1, ord = LORD && canOrd;
+  const rank = new Map(all.map((m, i) => [m.id, i + 1])), genres = [...new Set(all.flatMap(m => m.g || []))].filter(g => GN[g]).sort((a, b) => GN[a].localeCompare(GN[b], "de"));
+  const cover = S.meta[l.c] && l.items.includes(l.c) ? S.meta[l.c] : all[0];
+  const chip = (k, on, t) => `<button class="chip${on ? " a" : ""}" data-lf="${k}" aria-pressed="${!!on}">${t}</button>`;
+  // Damit die Titel schnell zu sehen sind, liegen Filter und Darstellung hinter zwei kleinen Knöpfen.
+  return `<div style="display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)"><button data-close aria-label="Zurück" style="width:44px;height:44px;display:grid;place-items:center;margin-left:-6px">${ic("back")}</button><h2 style="flex:1;font:inherit;font-weight:700">Liste<span class="sr">: ${esc(l.n)}</span></h2><button class="chip" data-duplist="${lid}">Duplizieren</button><button class="chip" data-dellist="${lid}">Löschen</button></div>
+  <div class="db">
+  <div class="lhead">${cover ? `<div class="lcover">${poster(cover)}</div>` : ""}<div class="lmeta"><label class="sr" for="ln">Name der Liste</label><input class="field" id="ln" data-l="${lid}" value="${esc(l.n)}" maxlength="80" autocomplete="off"><label class="sr" for="ld">Beschreibung</label><textarea class="field" id="ld" data-l="${lid}" rows="2" maxlength="280" placeholder="Beschreibung (optional)">${esc(l.d || "")}</textarea></div></div>
+  <button class="li card" data-pub="${lid}" role="switch" aria-checked="${!!l.pub}"><div class="m"><b>Öffentlich</b><span>${l.pub ? "Freunde sehen die Liste in deinem Profil" : "Nur du siehst diese Liste"}</span></div><span class="sw${l.pub ? " on" : ""}"></span></button>
+  ${all.length > 1 ? `<div class="lbar"><label for="ls">Sortieren</label><select class="field" id="ls" data-l="${lid}">${LSORT.map(([v, n]) => `<option value="${v}"${(l.s || "") == v ? " selected" : ""}>${n}</option>`).join("")}</select></div>` : ""}
+  <div class="chips lfil">${all.length > 1 ? `<button class="chip${filtered ? " a" : ""}" data-lfo aria-expanded="${!!LF.fo}">Filter${nf ? " · " + nf : ""}</button>` : ""}${canOrd || ord ? `<button class="chip${ord ? " a" : ""}" data-lord aria-pressed="${ord}">${ord ? "Fertig" : "Reihenfolge ändern"}</button>` : ""}<button class="chip" data-loo aria-expanded="${!!LF.oo}">Darstellung</button></div>
+  ${LF.fo && all.length > 1 ? `<div class="chips lfil" role="group" aria-label="Liste filtern">${chip("movie", LF.kind == "movie", "Filme")}${chip("tv", LF.kind == "tv", "Serien")}${chip("unseen", LF.unseen, "Noch nicht gesehen")}${S.subs?.length ? chip("subs", LF.subs, "In meinen Abos") : ""}${chip("short", LF.short, "Unter 2 Std.")}${genres.length > 1 ? `<select class="field" id="lg" aria-label="Nach Genre filtern"><option value="0">Alle Genres</option>${genres.map(g => `<option value="${g}"${LF.genre == g ? " selected" : ""}>${esc(GN[g])}</option>`).join("")}</select>` : ""}${filtered ? `<button class="chip" data-lfx>Filter zurücksetzen</button>` : ""}</div>` : ""}
+  ${LF.oo ? `<div class="lopt" role="group" aria-label="Darstellung">${all.length > 1 ? `<div class="lbar"><label for="lc">Titelbild</label><select class="field" id="lc" data-l="${lid}"><option value="">Erster Titel der Liste</option>${all.map(m => `<option value="${m.id}"${l.c == m.id ? " selected" : ""}>${esc(m.t)}</option>`).join("")}</select></div>` : ""}
+  <button class="li card" data-lnum="${lid}" role="switch" aria-checked="${!!l.num}"><div class="m"><b>Nummeriert</b><span>${l.num ? "Rangliste mit Platz 1, 2, 3 …" : "Ohne Platzierung"}</span></div><span class="sw${l.num ? " on" : ""}"></span></button></div>` : ""}
+  ${LBUSY ? `<p class="note" role="status" style="margin:0">Prüft Laufzeiten und Anbieter …</p>` : filtered ? `<p class="note" role="status" style="margin:0">${ms.length} von ${all.length} Titeln passen${LF.short && all.some(m => m.k != "tv" && !(m.rn > 0)) ? ". Bei manchen Filmen ist keine Laufzeit bekannt, sie fehlen hier" : ""}.</p>` : ""}
+  <div class="list">${ms.length ? ms.map(m => { const n = rank.get(m.id); return `<div class="li lrow">${l.num ? `<span class="lno" aria-label="Platz ${n}">${n}</span>` : ""}<button class="li" data-open="${m.id}" style="flex:1;min-width:0">${poster(m)}<div class="m"><b>${esc(m.t)}</b><span>${S.r[m.id] ? stars(S.r[m.id]) : esc([m.y, kindName(m)].filter(Boolean).join(" · "))}</span></div></button>${ord ? `<button class="chip" data-lmv="${m.id}" data-dir="-1" aria-label="${esc(m.t)} nach oben"${n == 1 ? " disabled" : ""}>${ic("arrup",16)}</button><button class="chip" data-lmv="${m.id}" data-dir="1" aria-label="${esc(m.t)} nach unten"${n == all.length ? " disabled" : ""}>${ic("arrdn",16)}</button>` : `<button class="chip" data-tl="${lid}" data-f="${m.id}" aria-label="${esc(m.t)} aus der Liste entfernen">${ic("x",14)}</button>`}</div>`; }).join("") : all.length ? `<p class="empty">Kein Titel passt zu diesen Filtern.</p>` : `<p class="empty">Leer. Öffne einen Film und tippe bei „In Listen“ auf diese Liste.</p>`}</div></div>`;
 }
 const dNewList = () => `<div class="db"><h2>Neue Liste</h2><input class="field" id="nl" placeholder="z. B. Beste Filme 2026" autocomplete="off"><div class="btns"><button class="btn" data-mklist>Anlegen</button><button class="btn g" data-close>Abbrechen</button></div></div>`;
 
@@ -1731,6 +1761,14 @@ document.addEventListener("click", e => {
   if ("mklist" in d) { const n = $("nl").value.trim(); if (!n) return $("nl").focus(); const id = "l" + Date.now(); S.lists.push({id, n, pub:false, items:[]}); save(); open(() => dList(id)); return render(); }
   if (d.list) return open(() => dList(d.list));
   if (d.pub) { const l = S.lists.find(l => l.id == d.pub); l.pub = !l.pub; toast(l.pub ? "Liste ist jetzt öffentlich" : "Liste ist jetzt privat"); return upd(); }
+  if (d.lf) { const k = d.lf; if (k == "movie" || k == "tv") LF.kind = LF.kind == k ? "" : k; else LF[k] = !LF[k]; refreshSheet(); if ((k == "subs" || k == "short") && LF[k]) { const l = S.lists.find(l => l.id == LF.id); if (l) listInfo(l); } return; }
+  if (d.lnum) { const l = S.lists.find(l => l.id == d.lnum); if (!l) return; l.num = !l.num; return upd(); }
+  if ("lord" in d) { LORD = !LORD; return refreshSheet(); }
+  if ("lfo" in d) { LF.fo = !LF.fo; if (LF.fo) LF.oo = false; return refreshSheet(); }
+  if ("loo" in d) { LF.oo = !LF.oo; if (LF.oo) LF.fo = false; return refreshSheet(); }
+  if ("lfx" in d) { Object.assign(LF, {kind:"", unseen:false, subs:false, short:false, genre:0}); refreshSheet(); return document.querySelector("[data-lfo]")?.focus({preventScroll:true}); }
+  if (d.lmv) { const l = S.lists.find(l => l.id == LF.id), i = l ? l.items.indexOf(d.lmv) : -1, k = i + +d.dir; if (i < 0 || k < 0 || k >= l.items.length) return; [l.items[i], l.items[k]] = [l.items[k], l.items[i]]; upd(); const sel = `[data-lmv="${CSS.escape(d.lmv)}"]`; return (document.querySelector(`${sel}[data-dir="${d.dir}"]:not([disabled])`) || document.querySelector(`${sel}:not([disabled])`))?.focus({preventScroll:true}); }
+  if (d.duplist) { const l = S.lists.find(l => l.id == d.duplist); if (!l) return; const id = "l" + Date.now(), c = {id, n:(l.n + " (Kopie)").slice(0, 80), pub:false, items:[...l.items]}; if (l.d) c.d = l.d; if (l.num) c.num = true; if (l.s) c.s = l.s; if (l.c) c.c = l.c; S.lists.push(c); save(); render(); open(() => dList(id)); return toast("Liste dupliziert. Die Kopie ist privat."); }
   if (d.dellist) { if (b.dataset.sure) { S.lists = S.lists.filter(l => l.id != d.dellist); close(); upd(); } else { b.dataset.sure = 1; b.textContent = "Wirklich löschen?"; } }
 });
 // Am Handy: Tippt man ins Nachrichtenfeld, kommt die Tastatur; die Emoji-Auswahl macht dann Platz.
@@ -1748,9 +1786,12 @@ document.addEventListener("input", e => {
   if (e.target.id == "tnq") return tnSearch(e.target.value);
   if (e.target.id == "impt") { IMP.text = e.target.value; return; }
   if (e.target.id == "q") { q = e.target.value; const ch = $("gfchips"); if (ch) ch.hidden = !!q.trim(); clearTimeout(srT); srT = setTimeout(() => { if ($("res")) { loadSearch(); renderSearch(); } }, 250); }
-  if (e.target.id == "ln") { const l = S.lists.find(l => l.id == e.target.dataset.l); l.n = e.target.value || "Ohne Namen"; save(); $("app").innerHTML = pLists(); }
+  if (e.target.id == "ln") { const l = S.lists.find(l => l.id == e.target.dataset.l); if (!l) return; l.n = e.target.value || "Ohne Namen"; save(); if (tab == "lists") $("app").innerHTML = pLists(); }
+  if (e.target.id == "ld") { const l = S.lists.find(l => l.id == e.target.dataset.l); if (!l) return; const v = e.target.value.slice(0, 280); if (v.trim()) l.d = v; else delete l.d; clearTimeout(ldT); ldT = setTimeout(save, 600); return; }
 });
 document.addEventListener("change", async e => {
+  if (e.target.id == "ls" || e.target.id == "lc") { const l = S.lists.find(l => l.id == e.target.dataset.l); if (!l) return; const k = e.target.id == "ls" ? "s" : "c"; if (e.target.value) l[k] = e.target.value; else delete l[k]; if (k == "s") LORD = false; return upd(); }
+  if (e.target.id == "lg") { LF.genre = +e.target.value || 0; return refreshSheet(); }
   if (e.target.id == "avimg" && e.target.files[0]) {
     try { const file = e.target.files[0]; e.target.value = ""; const img = await cropImage(file); if (!img) return; await srv("setAvatar", {img}); AVV = String(Date.now()); try { localStorage.setItem("shemflix_avv", AVV); } catch (er) {} AVOFF.delete(ACC.name); toast("Profilbild gespeichert"); refreshSheet(); render(); } catch (err) { toast(err.message); }
     return;
