@@ -521,6 +521,10 @@ async function loadDetail(id) {
   } catch (e) { DET[id] = {_err:true, _404:e.message == "404"}; }
   if (sheetId == id) { refreshSheet(); if (WHERE == id) { WHERE = null; setTimeout(() => $("where")?.scrollIntoView({block:"start", behavior:"smooth"}), 60); } }
 }
+// Sprachnamen auf Deutsch (TMDB liefert Kürzel wie „ko“; „cn“ steht dort für Kantonesisch, „xx“ für ohne Sprache)
+const DACH = ["DE", "AT", "CH"];
+const LNAMES = (() => { try { return new Intl.DisplayNames(["de"], {type:"language"}); } catch (e) { return null; } })();
+const langName = c => { if (c == "cn") return "Kantonesisch"; if (c == "xx") return ""; try { const n = LNAMES?.of(c) || ""; return n && n != c ? n : ""; } catch (e) { return ""; } };
 const STATUS = {"Returning Series":"Läuft noch, weitere Folgen geplant", "Ended":"Abgeschlossen", "Canceled":"Abgesetzt", "In Production":"In Produktion", "Planned":"Geplant", "Pilot":"Pilotfolge"};
 const hm = min => min >= 60 ? `${Math.floor(min / 60)} Std${min % 60 ? " " + (min % 60) + " Min" : ""}` : min + " Min";
 function dFilm(id) {
@@ -536,6 +540,12 @@ function dFilm(id) {
   // Staffeln und Folgen stehen bei Serien direkt oben im Kopf (nicht erst unter „Fakten“)
   const nS = tv && d?.number_of_seasons || 0, nE = tv && d?.number_of_episodes || 0;
   const sea = nS ? `${nS} ${nS == 1 ? "Staffel" : "Staffeln"}${nE ? ` · ${nE} ${nE == 1 ? "Folge" : "Folgen"}` : ""}` : "";
+  // Sprache: TMDB kennt keine Tonspuren. Der Hinweis „Vermutlich nicht auf Deutsch“ erscheint deshalb nur, wenn nichts auf eine deutsche Fassung hindeutet:
+  // Original nicht deutsch, kein Start und keine Freigabe in DE/AT/CH, kein Anbieter dort, kein deutscher Titel und keine deutsche Beschreibung.
+  const ol = d?.original_language || "", olName = ol && ol != "de" ? langName(ol) : "";
+  const deRel = !!d && DACH.some(c => (tv ? d.content_ratings?.results : d.release_dates?.results)?.some(x => x.iso_3166_1 == c));
+  const dePv = !!d && DACH.some(c => d["watch/providers"]?.results?.[c]);
+  const noDe = !!d && !soon && !!ol && ol != "de" && !deRel && !dePv && (d._en || !d.overview) && (tv ? d.name == d.original_name : d.title == d.original_title);
   const fsk = d ? (tv ? d.content_ratings?.results?.find(x => x.iso_3166_1 == "DE")?.rating : d.release_dates?.results?.find(x => x.iso_3166_1 == "DE")?.release_dates?.map(x => x.certification).find(Boolean)) : "";
   const deStart = !tv && d?.release_dates?.results?.find(x => x.iso_3166_1 == "DE")?.release_dates?.filter(x => x.type == 3).map(x => x.release_date.slice(0, 10)).sort()[0];
   const cc = CC(), pv = d?.["watch/providers"]?.results?.[cc];
@@ -554,6 +564,8 @@ function dFilm(id) {
     ["Erschienen", date ? fmtDate(date) + (soon ? " (noch nicht veröffentlicht)" : "") : "Noch kein Termin"],
     ...(deStart && deStart.slice(0, 4) != date.slice(0, 4) ? [["Kinostart in Deutschland", fmtDate(deStart)]] : []),
     ...(len ? [[tv ? "Folgenlänge" : "Laufzeit", len]] : []),
+    ...(olName ? [["Originalsprache", olName]] : []),
+    ...(noDe ? [["Auf Deutsch", "Vermutlich nicht: kein Start und kein Anbieter in Deutschland, Österreich oder der Schweiz bekannt, auch kein deutscher Titel"]] : []),
     ...(nS ? [["Staffeln", `${nS} (${nE || "?"} Folgen)`]] : []),
     ...(tv && d?.status ? [["Status", STATUS[d.status] || d.status]] : []),
     ...(tv && d?.next_episode_to_air?.air_date ? [["Nächste Folge", fmtDate(d.next_episode_to_air.air_date)]] : []),
@@ -561,7 +573,7 @@ function dFilm(id) {
     ...(dirs.length ? [[tv ? "Idee" : "Regie", dirs.join(", ")]] : []),
     ...(OSCN[id] ? [["Auszeichnungen", oscTxt(OSCN[id]) + " gewonnen"]] : AWD[id]?.nom ? [["Auszeichnungen", `Für ${oscTxt(AWD[id].nom)} nominiert`]] : []),
   ];
-  return `<div class="dh"><div class="bg">${m.b ? `<img src="${IMG}w780${esc(m.b)}" alt="" fetchpriority="high">` : art(m)}</div><button class="x" data-close aria-label="Schließen">${ic("x",20)}</button><div style="width:110px;flex:none;z-index:1">${poster(m, "", "110px")}</div><div class="tx"><h2>${esc(title)}</h2>${soon ? `<p class="soonb">Noch nicht veröffentlicht${date ? " · ab " + fmtDate(date) : ""}</p>` : ""}${OSCN[id] ? `<p class="osc oscb">${ic("award",14)}${OSCN[id] > 1 ? OSCN[id] + " Oscars gewonnen" : "Oscar-Gewinner"}</p>` : ""}${sea ? `<p class="seab">${ic("layers",14)}${sea}</p>` : tv && !d ? `<p class="seab ld" aria-hidden="true">&nbsp;</p>` : ""}<p class="tag">${[m.y || date.slice(0, 4), kindName(m), len, fsk ? "FSK " + fsk : ""].filter(Boolean).map(esc).join(" · ")}</p><p class="tag">${esc(gen.join(", "))}</p></div></div>
+  return `<div class="dh"><div class="bg">${m.b ? `<img src="${IMG}w780${esc(m.b)}" alt="" fetchpriority="high">` : art(m)}</div><button class="x" data-close aria-label="Schließen">${ic("x",20)}</button><div style="width:110px;flex:none;z-index:1">${poster(m, "", "110px")}</div><div class="tx"><h2>${esc(title)}</h2>${soon ? `<p class="soonb">Noch nicht veröffentlicht${date ? " · ab " + fmtDate(date) : ""}</p>` : ""}${OSCN[id] ? `<p class="osc oscb">${ic("award",14)}${OSCN[id] > 1 ? OSCN[id] + " Oscars gewonnen" : "Oscar-Gewinner"}</p>` : ""}${sea ? `<p class="seab">${ic("layers",14)}${sea}</p>` : tv && !d ? `<p class="seab ld" aria-hidden="true">&nbsp;</p>` : ""}${noDe ? `<p class="seab lng">${ic("globe",14)}Vermutlich nicht auf Deutsch</p>` : ""}<p class="tag">${[m.y || date.slice(0, 4), kindName(m), len, fsk ? "FSK " + fsk : ""].filter(Boolean).map(esc).join(" · ")}</p><p class="tag">${esc(gen.join(", "))}</p></div></div>
   <div class="db">
   <div class="btns">${soon ? "" : `<button class="btn${S.w[id] ? " on" : ""}" data-w="${id}" aria-pressed="${!!S.w[id]}">${ic(S.w[id] ? "check" : "eye", 18)} ${S.w[id] ? "Gesehen" : "Als gesehen abhaken"}</button>`}<button class="btn g${S.wl[id] ? " on" : ""}" data-wl="${id}" aria-pressed="${!!S.wl[id]}">${ic("book",18)} ${S.wl[id] ? "Gemerkt" : "Merken"}</button><button class="btn g" data-towhere>${ic("tv",18)} Wo ansehen?</button></div>
   ${soon ? "" : `<div><h3 id="rate-h">Deine Bewertung</h3><div class="rate" role="group" aria-labelledby="rate-h">${[1,2,3,4,5].map(n => `<button data-rate="${id}" data-n="${n}" class="${r >= n ? "f" : r >= n - .5 ? "h" : ""}" aria-label="${n} ${n == 1 ? "Stern" : "Sterne"}" aria-pressed="${r >= n - .5}">★</button>`).join("")}</div><p class="note" aria-live="polite">${r ? String(r).replace(".", ",") + " von 5 Sternen · nochmal tippen für halbe Sterne" : "Tippe auf einen Stern"}</p>

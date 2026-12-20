@@ -328,3 +328,4 @@ main{touch-action:pan-y pinch-zoom}.row,.chips{touch-action:pan-x pan-y pinch-zo
 .seab{display:inline-flex;align-items:center;gap:6px;margin:8px 0 2px;background:rgba(255,255,255,.18);color:#fff;font-weight:700;font-size:13px;line-height:1.2;border-radius:99px;padding:5px 11px 5px 8px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.22);white-space:nowrap}
 .seab .ic{flex:none}
 .seab.ld{background:none;box-shadow:none;min-width:120px}
+.seab.lng{white-space:normal;border-radius:14px;margin-right:6px}
