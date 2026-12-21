@@ -104,6 +104,46 @@ async function roomDrop(r, u) {
   if (r.owner == u) { r.owner = rest[0]; cmds.push(["SET", k, roomCore(r), "EX", ROOM_TTL]); }
   return redis(...cmds);
 }
+// Entscheidungsstatistik: Zu jeder entschiedenen Runde bekommt jedes Mitglied eine kurze Zeile im eigenen Hash rstat:<name>.
+// Feld „d <runde> <zeit>“: Gewinner, wie entschieden wurde, wie viele dabei waren, die eigene Stimme für den Gewinner und die eigenen Summen [Ja, Vielleicht, Nein].
+// Feld „r <runde> <zeit>“: eigene Bewertung des Gewinners. Fremde Stimmen oder Namen stehen dort nie. So bleibt die Zahl auch, wenn die Runde neu gestartet wird oder abläuft.
+const STAT_MAX = 150;
+const statKey = r => r.id + " " + r.t;
+function statCmds(r) {
+  const w = r.cands.find(m => m.id == r.winner);
+  if (!w) return [];
+  return r.members.map(u => {
+    const v = r.votes[u] || {}, a = [0, 0, 0];
+    for (const m of r.cands) if (v[m.id] != null) a[2 - v[m.id]]++;
+    return ["HSET", "rstat:" + u, "d " + statKey(r), JSON.stringify({ m: { id: w.id, k: w.k, t: w.t, y: w.y, g: w.g, p: w.p }, h: r.how, n: r.members.length, c: r.cands.length, v: v[w.id] ?? null, a })];
+  });
+}
+// Aus den Zeilen die Zahlen für den Reiter „Abstimmen“. old = Felder, die über die Höchstzahl hinausgehen und gelöscht werden können.
+function roomStats(raw) {
+  const o = pairs(raw), rows = [];
+  for (const [f, x] of Object.entries(o)) {
+    if (!f.startsWith("d ")) continue;
+    try { const d = JSON.parse(x), key = f.slice(2); if (d?.m?.id) rows.push({ ...d, key, t: +key.split(" ")[1] || 0, r: +o["r " + key] || 0 }); } catch (e) {}
+  }
+  rows.sort((a, b) => b.t - a.t);
+  const old = rows.splice(STAT_MAX).flatMap(d => ["d " + d.key, "r " + d.key]);
+  for (const f of Object.keys(o)) if (f.startsWith("r ") && !("d " + f.slice(2) in o)) old.push(f);   // Bewertung ohne Zeile (Runde aus der Zeit vor der Statistik)
+  if (!rows.length) return { stats: null, old };
+  const how = { klar: 0, los: 0, kompromiss: 0, zufall: 0 }, won = [0, 0, 0], a = [0, 0, 0], kinds = [0, 0], gc = {};
+  let rated = 0, sum = 0;
+  for (const d of rows) {
+    if (d.h in how) how[d.h]++;
+    // „Dein Ja hat gewonnen“ zählt nur echte Abstimmungen mit anderen, bei denen man für den Gewinner gestimmt hat
+    if (d.h != "zufall" && d.n > 1 && [0, 1, 2].includes(d.v)) won[2 - d.v]++;
+    (d.a || []).slice(0, 3).forEach((x, i) => a[i] += +x || 0);
+    kinds[d.m.k == "tv" ? 1 : 0]++;
+    for (const g of d.m.g || []) gc[g] = (gc[g] || 0) + 1;
+    if (d.r) { rated++; sum += d.r; }
+  }
+  return { old, stats: { n: rows.length, since: rows[rows.length - 1].t, how, won, a, kinds, rated, avg: rated ? Math.round(sum / rated * 10) / 10 : 0,
+    genres: Object.entries(gc).sort((x, y) => y[1] - x[1] || x[0] - y[0]).slice(0, 5).map(e => [+e[0], e[1]]),
+    last: rows.slice(0, 10).map(d => ({ ...d.m, d: d.t, h: d.h, r: d.r })) } };
+}
 // Was Freunde von einer Kritik sehen: Kurzreaktion, lange Rezension, Spoiler-Hinweis, „bearbeitet“
 const rvPub = v => ({ x: String(v?.x || "").slice(0, 600), l: String(v?.l || "").slice(0, 4000), sp: v?.sp ? 1 : 0, e: +v?.e || 0 });
 const cleanCand = m => { const c = cleanMeta(m); if (!c || !c.t) return null; c.fit = Math.max(0, Math.min(ROOM_MAX, Math.round(+m.fit || 0))); return c; };
@@ -678,8 +718,10 @@ const A = {
   },
   /* ---------- Gemeinsam entscheiden ---------- */
   async rooms(req) {
-    const u = await who(req), ids = ((await one("SMEMBERS", "rooms:" + u)) || []).filter(id => ROOM_ID.test(id));
-    if (!ids.length) return { rooms: [] };
+    const u = await who(req), [mem, raw] = await redis(["SMEMBERS", "rooms:" + u], ["HGETALL", "rstat:" + u]);
+    const ids = (mem || []).filter(id => ROOM_ID.test(id)), { stats, old } = roomStats(raw);
+    if (old.length) await one("HDEL", "rstat:" + u, ...old);
+    if (!ids.length) return { rooms: [], stats };
     const all = await Promise.all(ids.map(roomLoad));
     const gone = ids.filter((id, i) => !all[i] || !all[i].members.includes(u));
     if (gone.length) await one("SREM", "rooms:" + u, ...gone);
@@ -687,7 +729,7 @@ const A = {
       todo: r.phase == "prefs" ? !r.prefs[u] : r.phase == "vote" ? !r.cands.every(m => r.votes[u]?.[m.id] != null) : false,
       winner: r.winner ? r.cands.find(m => m.id == r.winner) || null : null }));
     rooms.sort((a, b) => (b.t || 0) - (a.t || 0));
-    return { rooms };
+    return { rooms, stats };
   },
   async newRoom(req, b) {
     const u = await who(req);
@@ -733,7 +775,7 @@ const A = {
     Object.assign(r, { cands, kind: b.kind == "tv" ? "tv" : "movie", votes: {}, rate: {}, t: Date.now() });
     if (b.surprise) Object.assign(r, { phase: "done", winner: cands[crypto.randomInt(cands.length)].id, how: "zufall", tied: 0 });
     else Object.assign(r, { phase: "vote", winner: null, how: "", tied: 0 });
-    await redis(["SET", k, roomCore(r), "EX", ROOM_TTL], ["DEL", kv, kr], ...touch(r.id));
+    await redis(["SET", k, roomCore(r), "EX", ROOM_TTL], ["DEL", kv, kr], ...touch(r.id), ...(r.phase == "done" ? statCmds(r) : []));
     const w = r.winner && cands.find(m => m.id == r.winner);
     await notify(r.members.filter(m => m != u), { title: r.n, body: w ? `Überraschung: Ihr schaut „${w.t}“` : "Die Abstimmung läuft. Stimm jetzt ab!", url: "/abstimmen/" + r.id, tag: "room-" + r.id });
     return { room: roomView(r, u) };
@@ -754,7 +796,7 @@ const A = {
     if (r.owner != u) throw new Fail("Nur wer die Runde erstellt hat, kann den Gewinner festlegen.", 403);
     if (r.phase != "vote") throw new Fail("Gerade wird nicht abgestimmt.");
     Object.assign(r, b.surprise ? (() => { const t = tally(r), free = t.filter(x => !x.no), pool = free.length ? free : t; return { winner: pool[crypto.randomInt(pool.length)].id, how: "zufall", tied: 0 }; })() : decide(r), { phase: "done", t: Date.now() });
-    await redis(["SET", RK(r.id)[0], roomCore(r), "EX", ROOM_TTL], ...touch(r.id));
+    await redis(["SET", RK(r.id)[0], roomCore(r), "EX", ROOM_TTL], ...touch(r.id), ...statCmds(r));
     const w = r.cands.find(m => m.id == r.winner);
     await notify(r.members.filter(m => m != u), { title: r.n, body: `Entschieden: Ihr schaut „${w?.t || ""}“`, url: "/abstimmen/" + r.id, tag: "room-" + r.id });
     return { room: roomView(r, u) };
@@ -764,7 +806,8 @@ const A = {
     const u = await who(req), r = await roomOf(b.id, u), x = +b.r;
     if (r.phase != "done") throw new Fail("Erst wenn der Gewinner feststeht.");
     const ok = x >= 0.5 && x <= 5;
-    await redis(ok ? ["HSET", RK(r.id)[4], u, String(Math.round(x * 2) / 2)] : ["HDEL", RK(r.id)[4], u], ...touch(r.id));
+    await redis(ok ? ["HSET", RK(r.id)[4], u, String(Math.round(x * 2) / 2)] : ["HDEL", RK(r.id)[4], u], ...touch(r.id),
+      ok ? ["HSET", "rstat:" + u, "r " + statKey(r), String(Math.round(x * 2) / 2)] : ["HDEL", "rstat:" + u, "r " + statKey(r)]);
     if (ok) r.rate[u] = Math.round(x * 2) / 2; else delete r.rate[u];
     return { room: roomView(r, u) };
   },
@@ -839,7 +882,7 @@ const A = {
     for (const r of await Promise.all(roomIds.map(roomLoad))) if (r && r.members.includes(u)) await roomDrop(r, u);
     cmds.push(["DEL", "rooms:" + u]);
     const day = new Date().toISOString().slice(0, 10);
-    cmds.push(["DEL", "friends:" + u, "req:" + u, "sent:" + u, "chats:" + u, "ginv:" + u, "so:" + u, "block:" + u, "blockedby:" + u, "slists:" + u, "linv:" + u, "state:" + u, "push:" + u, "avatar:" + u, "ai:" + u, `ailimit:${u}:${day}`, `implimit:${u}:${day}`],
+    cmds.push(["DEL", "friends:" + u, "req:" + u, "sent:" + u, "chats:" + u, "ginv:" + u, "so:" + u, "rstat:" + u, "block:" + u, "blockedby:" + u, "slists:" + u, "linv:" + u, "state:" + u, "push:" + u, "avatar:" + u, "ai:" + u, `ailimit:${u}:${day}`, `implimit:${u}:${day}`],
       // Der Name wird sofort wieder frei (Elias' Wunsch). Eine frühere Sperre ("gone:") wird mit aufgeräumt.
       ["SREM", "users", u], ["DEL", "user:" + u, "gone:" + u]);
     await redis(...cmds);

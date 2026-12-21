@@ -504,3 +504,8 @@ select.field{min-height:44px;appearance:auto;font:inherit;font-size:16px;color:v
 .ycph{color:#ede5d8;padding:20px;display:grid;align-content:center}.ycph p{margin:0;overflow-wrap:anywhere}
 .skelb{animation:skp 1.4s ease-in-out infinite}@media(prefers-reduced-motion:reduce){.skelb{animation:none}}
 .ycard .chip[disabled]{opacity:.5}
+/* Abstimmen: Entscheidungen in Zahlen */
+.dst{display:grid;gap:16px;padding:16px}.dst>div{min-width:0}.dst h3{margin:0 0 8px}.dst .note{margin:8px 0 0}
+.dnum{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:14px 12px;margin:0}
+.dnum>div{display:flex;flex-direction:column;gap:4px;min-width:0}.dnum dd{order:-1;margin:0;font:900 30px/1 Archivo,sans-serif;color:var(--acc2);white-space:nowrap}.dnum dt{color:var(--mute);font-size:13px;line-height:1.3}
+.dst .row{margin:0 -16px;padding-inline:16px;scroll-padding-inline:16px}.dst .hb{max-width:560px}

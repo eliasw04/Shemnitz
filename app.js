@@ -23,7 +23,7 @@ async function srv(action, data = {}) {
   if (!r.ok) throw new Error(j.error || "Fehler");
   return j;
 }
-function setAcc(a) { ACC = a; synced = false; FRIENDS = CHATL = FEED = SL = null; SO = {}; BLOCKS = []; ADMIN = false; SLINV = []; try { a ? localStorage.setItem("shemflix_auth", JSON.stringify(a)) : localStorage.removeItem("shemflix_auth"); } catch (e) {} }
+function setAcc(a) { ACC = a; synced = false; FRIENDS = CHATL = FEED = SL = ROOMS = RSTAT = null; SO = {}; BLOCKS = []; ADMIN = false; SLINV = []; try { a ? localStorage.setItem("shemflix_auth", JSON.stringify(a)) : localStorage.removeItem("shemflix_auth"); } catch (e) {} }
 const COLS = ["#8a6f55","#6b7254","#a0826d","#5c4636","#9c8463","#7d6b5d","#7f7a5c","#6e5a4a"];
 const col = n => COLS[[...n].reduce((a, c) => a + c.charCodeAt(0), 0) % COLS.length];
 // Profilbild: Anfangsbuchstabe als Hintergrund, eigenes Bild (falls vorhanden) darüber
@@ -1604,10 +1604,10 @@ function dPerson() {
 /* ---------- Gemeinsam abstimmen (Runden für den Filmabend) ---------- */
 // Ablauf: Runde erstellen → Link teilen → jeder gibt Stimmung, Zeit und Genres an → verdeckt mit Ja/Vielleicht/Nein abstimmen
 // → Treffer auswerten (ein Nein ist ein Veto, bei Gleichstand entscheidet das Los) → Gewinner gemeinsam bewerten.
-let ROOMS = null, ROOM = null, RKIND = "movie", RBUSY = "", RPT = null, RLINK = false;
+let ROOMS = null, ROOM = null, RKIND = "movie", RBUSY = "", RPT = null, RLINK = false, RSTAT = null, RSTOPEN = false;
 const RINFO = {}, RVP = {};   // aufgeklappte Infos; Stimmen, die gerade unterwegs sind
 const pendRoom = v => { try { if (v === undefined) { const x = sessionStorage.getItem("shemflix_room"); sessionStorage.removeItem("shemflix_room"); return x; } sessionStorage.setItem("shemflix_room", v); } catch (e) {} return null; };
-async function loadRooms() { if (!ACC) return; try { ROOMS = (await srv("rooms")).rooms; } catch (e) { ROOMS = ROOMS || []; } render(); }
+async function loadRooms() { if (!ACC) return; try { const x = await srv("rooms"); ROOMS = x.rooms; RSTAT = x.stats || null; (RSTAT?.last || []).forEach(DETmeta); } catch (e) { ROOMS = ROOMS || []; } render(); }
 const roomUrl = id => location.origin + "/abstimmen/" + id;
 const nameOf = m => m == ACC?.name ? "Du" : esc(m);
 const roomState = r => r.phase == "prefs" ? "Wünsche werden gesammelt" : r.phase == "vote" ? "Abstimmung läuft" : r.winner ? "Ihr schaut: " + r.winner.t : "Entschieden";
@@ -1622,8 +1622,29 @@ function pVote() {
    `<div class="card addf"><div><h3 id="nr-h">Neue Runde</h3>${rs.length ? "" : `<p class="note">Gib der Runde einen Namen, danach bekommst du einen Link zum Verschicken.</p>`}</div>
     <form id="nrf" aria-labelledby="nr-h"><label class="search" for="nrn">${ic("vote",20)}<span class="sr">Name der Runde</span><input id="nrn" placeholder="Name, z. B. Samstagabend" autocomplete="off" maxlength="40" enterkeyhint="go"></label><button class="btn">${ic("plus",18)} Runde erstellen</button></form></div>` +
    (ROOMS == null ? skelList() : (open.length ? `<div class="sec"><h2>Laufende Runden</h2></div><div class="list">${open.map(item).join("")}</div>` : "") +
-    (done.length ? `<div class="sec"><h2>Entschieden</h2></div><div class="list">${done.map(item).join("")}</div>` : "") +
+    (done.length ? `<div class="sec"><h2>Entschieden</h2></div><div class="list">${done.map(item).join("")}</div>` : "") + statHtml() +
     (rs.length ? "" : `<div class="sec"><h2>So funktioniert es</h2></div><div class="card">${VOTEHOW}</div>`)) + credit;
+}
+// Entscheidungen in Zahlen: Der Server zählt für jedes Konto mit, wie die eigenen Runden ausgegangen sind. Fremde Stimmen stecken nicht darin.
+const HOWN = [["klar", "Klarer Sieger"], ["los", "Per Los"], ["kompromiss", "Kompromiss"], ["zufall", "Überraschung"]];
+const dayShort = t => { const d = new Date(t); return d.toLocaleDateString("de-DE", d.getFullYear() == new Date().getFullYear() ? {day:"numeric", month:"short"} : {day:"numeric", month:"short", year:"numeric"}); };
+function statHtml() {
+  const s = RSTAT; if (!s?.n) return "";
+  const [wy, wm, wn] = s.won, nw = wy + wm + wn, [ay, am, an] = s.a, na = ay + am + an, mal = n => n == 1 ? "einmal" : n + " mal";
+  const hb = rows => { const max = Math.max(1, ...rows.map(r => r[1])); return rows.filter(r => r[1]).map(([t, n]) => `<div class="hb"><span>${esc(t)}</span><i style="width:${n / max * 100}%"></i><b>${n}</b></div>`).join(""); };
+  const gs = s.genres.filter(g => GN[g[0]]).slice(0, 4).map(g => [GN[g[0]], g[1]]);
+  const kinds = [s.kinds[0] ? s.kinds[0] + (s.kinds[0] == 1 ? " Film" : " Filme") : "", s.kinds[1] ? s.kinds[1] + (s.kinds[1] == 1 ? " Serie" : " Serien") : ""].filter(Boolean).join(" und ");
+  const wonTxt = [wy ? `${mal(wy)} gewann ein Titel mit deinem Ja` : "", wm ? `${mal(wm)} einer mit deinem Vielleicht` : "", wn ? `${mal(wn)} einer trotz deines Neins (als bester Kompromiss)` : ""].filter(Boolean).join(", ");
+  return `<div class="sec"><div><h2>Entscheidungen in Zahlen</h2><p>Nur du siehst diese Zahlen</p></div></div>
+  <div class="card dst"><dl class="dnum"><div><dt>${s.n == 1 ? "Entscheidung" : "Entscheidungen"}</dt><dd>${s.n}</dd></div>${nw ? `<div><dt>Dein Ja hat gewonnen</dt><dd>${wy} von ${nw}</dd></div>` : ""}${s.rated ? `<div><dt>Sterne gabst du den Gewinnern im Schnitt</dt><dd>${fmtV(s.avg)}</dd></div>` : ""}</dl>
+   <div><h3>Zuletzt entschieden</h3><div class="row">${s.last.map(m => tile(m, esc(dayShort(m.d)) + (m.h == "zufall" ? " · Überraschung" : m.h == "los" ? " · per Los" : ""))).join("")}</div></div>
+   <div><button class="chip" data-rstopen aria-expanded="${RSTOPEN}">${RSTOPEN ? "Weniger Zahlen" : "Mehr Zahlen"}</button></div>
+   ${RSTOPEN ? `<div><h3>So wurde entschieden</h3>${hb(HOWN.map(([k, t]) => [t, s.how[k] || 0]))}<p class="note">Klarer Sieger: ein Titel lag allein vorn. Per Los: Gleichstand. Kompromiss: jeder Titel hatte ein Veto. Überraschung: ohne Abstimmung gezogen.</p></div>
+   ${nw ? `<div><h3>Deine Stimme und der Gewinner</h3><p style="margin:0">In ${nw == 1 ? "einer Abstimmung" : nw + " Abstimmungen"} mit anderen: ${wonTxt}.</p></div>` : ""}
+   ${na ? `<div><h3>So stimmst du ab</h3>${hb([["Ja", ay], ["Vielleicht", am], ["Nein", an]])}<p class="note">Bei ${Math.round(ay / na * 100)} Prozent der Vorschläge sagst du Ja${an ? `, bei ${Math.round(an / na * 100)} Prozent legst du ein Veto ein` : ""}.</p></div>` : ""}
+   ${gs.length ? `<div><h3>Das gewinnt bei euch</h3>${hb(gs)}${kinds ? `<p class="note">Bisher ${kinds}.</p>` : ""}</div>` : ""}
+   <p class="note" style="margin:0">Gezählt seit dem ${new Date(s.since).toLocaleDateString("de-DE", {day:"numeric", month:"long", year:"numeric"})}. Die Zahlen bleiben, auch wenn eine Runde neu gestartet oder gelöscht wird.</p>` : ""}
+  </div>`;
 }
 const pendRoomPeek = () => { try { return sessionStorage.getItem("shemflix_room"); } catch (e) { return null; } };
 const skelList = () => `<div class="list" aria-hidden="true">${[1, 2].map(() => `<div class="card li"><div class="av sk" style="width:40px;height:40px"></div><div class="m"><b class="sk" style="display:block;width:50%;height:14px;border-radius:6px"></b></div></div>`).join("")}</div>`;
@@ -2379,6 +2400,7 @@ document.addEventListener("click", e => {
   if (d.leave) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich verlassen?"; return; } srv("leaveChat", {id:d.leave}).then(() => { close(); loadSocial(); }); return; }
   // Gemeinsam abstimmen
   if (d.room) return openRoom(d.room);
+  if ("rstopen" in d) { RSTOPEN = !RSTOPEN; return render(); }
   if (ROOM && ("rshare" in d || "rcopy" in d)) {
     const url = roomUrl(ROOM.id);
     if ("rshare" in d && navigator.share) { navigator.share({title:"Shemflix", text:`Stimm mit ab: „${ROOM.n}“`, url}).catch(() => {}); return; }
