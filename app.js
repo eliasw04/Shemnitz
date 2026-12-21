@@ -1992,24 +1992,116 @@ function dImport() {
 }
 
 /* ---------- Jahresrückblick ---------- */
-function dYear() {
-  const yr = new Date().getFullYear(), start = new Date(yr, 0, 1).getTime();
-  const ids = Object.keys(S.w).filter(id => S.w[id] >= start && S.meta[id]);
+// Der Rückblick besteht aus Karten, die als Bild gezeichnet werden (1080 × 1350). Was man sieht, ist genau das, was man teilt.
+// Gezählt wird nur, was als gesehen abgehakt ist (mit seinem Datum) und was bewertet wurde.
+const MN = ["Jan","Feb","Mär","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Dez"], MNL = ["Januar","Februar","März","April","Mai","Juni","Juli","August","September","Oktober","November","Dezember"];
+let YEAR = 0, YIMG = {key:"", cards:null, busy:false};
+function yearStats(yr) {
+  const a = new Date(yr, 0, 1).getTime(), b = new Date(yr + 1, 0, 1).getTime(), cur = yr == new Date().getFullYear();
+  const ids = Object.keys(S.w).filter(id => S.w[id] >= a && S.w[id] < b && S.meta[id]);
   const films = ids.filter(id => S.meta[id].k != "tv"), series = ids.filter(id => S.meta[id].k == "tv");
-  const epIds = Object.keys(S.ep || {}).filter(id => S.meta[id]);
-  const mins = films.reduce((a, id) => a + (S.meta[id].rn || 110), 0) + epIds.reduce((a, id) => a + S.ep[id].n * (S.meta[id].er || 45), 0);
+  // Folgen: mit Zeitstempel nur die aus diesem Jahr, ältere Einträge ohne Zeitstempel zählen zum laufenden Jahr
+  const epIds = Object.keys(S.ep || {}).filter(id => S.meta[id] && (S.ep[id].t ? S.ep[id].t >= a && S.ep[id].t < b : cur));
+  const mins = films.reduce((x, id) => x + (S.meta[id].rn || 110), 0) + epIds.reduce((x, id) => x + S.ep[id].n * (S.meta[id].er || 45), 0);
   const gc = {}; for (const id of ids) for (const g of S.meta[id].g || []) gc[g] = (gc[g] || 0) + 1;
-  const gs = Object.entries(gc).filter(e => GN[e[0]]).sort((a, b) => b[1] - a[1]).slice(0, 5), gmax = gs[0]?.[1] || 1;
-  const top = ids.filter(id => S.r[id]).sort((a, b) => S.r[b] - S.r[a]).slice(0, 10);
-  const months = Array.from({length:12}, (_, i) => ids.filter(id => new Date(S.w[id]).getMonth() == i).length), mmax = Math.max(1, ...months);
-  const MN = ["Jan","Feb","Mär","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Dez"];
+  const rated = ids.filter(id => S.r[id]), months = Array.from({length:12}, (_, m) => ids.filter(id => new Date(S.w[id]).getMonth() == m).length), mmax = Math.max(...months);
+  return {yr, ids, films:films.length, series:series.length + epIds.filter(id => !series.includes(id)).length, hours:Math.round(mins / 60), any:!!(ids.length || epIds.length),
+    nr:rated.length, avg:rated.length ? rated.reduce((x, id) => x + S.r[id], 0) / rated.length : 0,
+    gs:Object.entries(gc).filter(e => GN[e[0]]).sort((x, y) => y[1] - x[1]).slice(0, 5).map(e => [GN[e[0]], e[1]]),
+    top:rated.slice().sort((x, y) => S.r[y] - S.r[x] || S.w[y] - S.w[x]).slice(0, 10), months, best:mmax > 0 ? months.indexOf(mmax) : -1};
+}
+// Welche Karten es gibt, mit dem Text, den Screenreader statt des Bildes vorlesen
+function yearCards(st) {
+  const c = [{k:"zahlen", t:"Mein Jahr in Zahlen", alt:`${st.films} ${st.films == 1 ? "Film" : "Filme"}, ${st.series} ${st.series == 1 ? "Serie" : "Serien"}, etwa ${st.hours} ${st.hours == 1 ? "Stunde" : "Stunden"}${st.nr ? `. Im Schnitt ${fmtV(st.avg)} Sterne bei ${st.nr} ${st.nr == 1 ? "Bewertung" : "Bewertungen"}` : ""}.`}];
+  if (st.gs.length) c.push({k:"genres", t:"Meine Lieblingsgenres", alt:st.gs.map(g => `${g[0]}: ${g[1]} Titel`).join(", ") + "."});
+  if (st.top.length) c.push({k:"highlights", t:"Meine Highlights", alt:st.top.slice(0, 5).map((id, n) => `${n + 1}. ${S.meta[id].t}, ${fmtS(S.r[id])} Sterne`).join(". ") + "."});
+  if (st.ids.length) c.push({k:"monate", t:"Mein Jahr nach Monaten", alt:(st.best > -1 ? `Stärkster Monat: ${MNL[st.best]} mit ${st.months[st.best]} Titeln. ` : "") + st.months.map((n, m) => `${MN[m]} ${n}`).join(", ") + "."});
+  return c;
+}
+const YC = {bg:"#1a1612", card:"#2a231d", ink:"#ede5d8", mute:"#a6988a", sand:"#d3bf9f", gold:"#d8b47c", olive:"#b2b78f"};
+const ycFit = (x, text, max) => { text = String(text); if (x.measureText(text).width <= max) return text; while (text.length > 1 && x.measureText(text + "…").width > max) text = text.slice(0, -1); return text.trimEnd() + "…"; };
+const ycRound = (x, l, t, w, h, r) => { r = Math.min(r, w / 2, h / 2); x.beginPath(); x.moveTo(l + r, t); x.arcTo(l + w, t, l + w, t + h, r); x.arcTo(l + w, t + h, l, t + h, r); x.arcTo(l, t + h, l, t, r); x.arcTo(l, t, l + w, t, r); x.closePath(); };
+const ycImg = src => new Promise(ok => { const i = new Image(); i.crossOrigin = "anonymous"; const t = setTimeout(() => ok(null), 2500); i.onload = () => { clearTimeout(t); ok(i); }; i.onerror = () => { clearTimeout(t); ok(null); }; i.src = src; });
+async function drawYearCard(st, card) {
+  const W = 1080, H = 1350, cv = document.createElement("canvas"); cv.width = W; cv.height = H; const x = cv.getContext("2d");
+  const head = "Archivo, system-ui, sans-serif", body = '"Instrument Sans", system-ui, sans-serif';
+  x.fillStyle = YC.bg; x.fillRect(0, 0, W, H);
+  let g = x.createRadialGradient(900, 140, 0, 900, 140, 700); g.addColorStop(0, "rgba(216,180,124,.30)"); g.addColorStop(1, "rgba(216,180,124,0)"); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  g = x.createRadialGradient(100, 1300, 0, 100, 1300, 620); g.addColorStop(0, "rgba(178,183,143,.16)"); g.addColorStop(1, "rgba(178,183,143,0)"); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  x.textBaseline = "alphabetic"; x.textAlign = "left";
+  x.fillStyle = YC.mute; x.font = `600 34px ${body}`; x.fillText(`Rückblick ${st.yr}`, 80, 130);
+  let fs = 78; x.font = `900 ${fs}px ${head}`; while (fs > 52 && x.measureText(card.t).width > W - 160) { fs -= 2; x.font = `900 ${fs}px ${head}`; }   // lange Überschriften etwas kleiner
+  x.fillStyle = YC.ink; x.fillText(ycFit(x, card.t, W - 160), 80, 225);
+  // Fuß: Schriftzug mit Punkt
+  x.font = `900 46px ${head}`; x.fillStyle = YC.ink; x.fillText("shemflix", 80, 1272); const lw = x.measureText("shemflix").width; x.fillStyle = YC.gold; x.beginPath(); x.arc(80 + lw + 12, 1264, 7, 0, 7); x.fill();
+  if (card.k == "zahlen") {
+    [[st.films, st.films == 1 ? "Film" : "Filme"], [st.series, st.series == 1 ? "Serie" : "Serien"], [st.hours, st.hours == 1 ? "Stunde" : "Stunden"]].forEach(([n, lab], k) => {
+      const y = 480 + k * 235; x.fillStyle = k == 2 ? YC.gold : YC.sand; x.font = `900 190px ${head}`; x.fillText(String(n), 80, y);
+      const nw = x.measureText(String(n)).width; x.fillStyle = YC.ink; x.font = `600 54px ${body}`; x.fillText(lab, 80 + nw + 28, y - 8);
+    });
+    if (st.nr) { x.fillStyle = YC.mute; x.font = `500 40px ${body}`; x.fillText(ycFit(x, `Im Schnitt ${fmtV(st.avg)} Sterne bei ${st.nr} ${st.nr == 1 ? "Bewertung" : "Bewertungen"}`, W - 160), 80, 1090); }
+  } else if (card.k == "genres") {
+    const max = st.gs[0][1];
+    st.gs.forEach(([name, n], k) => {
+      const y = 370 + k * 165; x.fillStyle = YC.ink; x.font = `700 52px ${body}`; x.fillText(ycFit(x, name, 720), 80, y);
+      x.textAlign = "right"; x.fillStyle = YC.sand; x.font = `900 52px ${head}`; x.fillText(String(n), W - 80, y); x.textAlign = "left";
+      x.fillStyle = YC.card; ycRound(x, 80, y + 26, W - 160, 26, 13); x.fill();
+      x.fillStyle = k ? YC.sand : YC.gold; ycRound(x, 80, y + 26, Math.max(26, (W - 160) * n / max), 26, 13); x.fill();
+    });
+  } else if (card.k == "highlights") {
+    const top = st.top.slice(0, 5), imgs = await Promise.all(top.map(id => S.meta[id].p ? ycImg(IMG + "w185" + S.meta[id].p) : null));
+    top.forEach((id, k) => {
+      const y = 300 + k * 178, m = S.meta[id], im = imgs[k];
+      x.fillStyle = YC.card; ycRound(x, 80, y, W - 160, 158, 28); x.fill();
+      x.fillStyle = k ? YC.mute : YC.gold; x.font = `900 64px ${head}`; x.fillText(String(k + 1), 112, y + 102);
+      let tx = 190;
+      if (im) { x.save(); ycRound(x, 190, y + 14, 87, 130, 12); x.clip(); x.drawImage(im, 190, y + 14, 87, 130); x.restore(); tx = 305; }
+      x.fillStyle = YC.ink; x.font = `700 44px ${body}`; x.fillText(ycFit(x, m.t, W - 110 - tx), tx, y + 72);
+      x.fillStyle = YC.gold; x.font = `600 38px ${body}`; x.fillText(`★ ${fmtS(S.r[id])}`, tx, y + 124);
+      const sw = x.measureText(`★ ${fmtS(S.r[id])}`).width; x.fillStyle = YC.mute; x.fillText(ycFit(x, [m.y, m.k == "tv" ? "Serie" : "Film"].filter(Boolean).join(" · "), W - 130 - tx - sw), tx + sw + 24, y + 124);
+    });
+  } else {
+    const max = Math.max(1, ...st.months), bw = (W - 160 - 11 * 14) / 12, base = 1040, top = 420;
+    if (st.best > -1) { x.fillStyle = YC.mute; x.font = `500 40px ${body}`; x.fillText(`Stärkster Monat: ${MNL[st.best]} mit ${st.months[st.best]} ${st.months[st.best] == 1 ? "Titel" : "Titeln"}`, 80, 320); }
+    st.months.forEach((n, m) => {
+      const l = 80 + m * (bw + 14), h = Math.max(8, (base - top) * n / max);
+      x.fillStyle = m == st.best ? YC.gold : n ? YC.sand : YC.card; ycRound(x, l, base - h, bw, h, 12); x.fill();
+      x.textAlign = "center"; x.fillStyle = YC.mute; x.font = `600 28px ${body}`; x.fillText(MN[m], l + bw / 2, base + 48);
+      if (n) { x.fillStyle = YC.ink; x.font = `700 30px ${body}`; x.fillText(String(n), l + bw / 2, base - h - 16); }
+      x.textAlign = "left";
+    });
+  }
+  const blob = await new Promise(ok => cv.toBlob(ok, "image/png"));
+  return blob ? {...card, blob, url:URL.createObjectURL(blob)} : null;
+}
+async function makeYear(st, key) {
+  YIMG = {key, cards:null, busy:true};
+  try {
+    await Promise.all([document.fonts.load("900 78px Archivo"), document.fonts.load('600 40px "Instrument Sans"')]).catch(() => {});
+    const cards = []; for (const c of yearCards(st)) { const r = await drawYearCard(st, c); if (r) cards.push(r); }
+    if (YIMG.key != key) return cards.forEach(c => URL.revokeObjectURL(c.url));
+    YIMG = {key, cards, busy:false};
+  } catch (e) { if (YIMG.key == key) YIMG = {key, cards:[], busy:false}; }
+  if (sheetFn == dYear) refreshSheet();
+}
+async function shareYear(i) {
+  const c = YIMG.cards?.[i]; if (!c) return;
+  const yr = YEAR || new Date().getFullYear(), file = new File([c.blob], `shemflix-${yr}-${c.k}.png`, {type:"image/png"});
+  if (navigator.canShare?.({files:[file]})) { try { await navigator.share({files:[file], title:`${c.t} ${yr}`}); return; } catch (e) { if (e.name == "AbortError") return; } }
+  const a = document.createElement("a"); a.href = c.url; a.download = file.name; a.style.display = "none"; document.body.appendChild(a); a.click(); a.remove(); toast("Bild gespeichert");
+}
+function dYear() {
+  const now = new Date().getFullYear(), yr = YEAR || now, st = yearStats(yr), prev = yearStats(now - 1).any;
+  const cards = st.any ? yearCards(st) : [], key = JSON.stringify([yr, st.films, st.series, st.hours, st.nr, st.avg, st.gs, st.top.slice(0, 5).map(id => [id, S.r[id], S.meta[id].t]), st.months]);
+  if (st.any && YIMG.key != key) { (YIMG.cards || []).forEach(c => URL.revokeObjectURL(c.url)); makeYear(st, key); }
+  const done = YIMG.key == key && !YIMG.busy ? YIMG.cards : null;
   return `<div class="db" style="padding-top:22px"><button class="x" data-close aria-label="Schließen" style="background:var(--card2);color:var(--ink)">${ic("x",20)}</button>
   <h2 style="font-size:32px">Dein Jahr ${yr}</h2>
-  ${ids.length || epIds.length ? `<div class="scores"><div><b>${films.length}</b><span>Filme</span></div><div><b>${series.length + epIds.filter(id => !series.includes(id)).length}</b><span>Serien</span></div><div><b>${Math.round(mins / 60)}</b><span>Stunden</span></div></div>
-  ${gs.length ? `<div><h3>Deine Lieblingsgenres</h3>${gs.map(([g, n]) => `<div class="hb"><span>${esc(GN[g])}</span><i style="width:${n / gmax * 100}%"></i><b>${n}</b></div>`).join("")}</div>` : ""}
-  ${top.length ? `<div><h3>Deine Highlights</h3><div class="row">${top.map(id => tile(S.meta[id], stars(S.r[id]))).join("")}</div></div>` : ""}
-  <div><h3>Pro Monat</h3><div class="months">${months.map((n, i) => `<div><i style="height:${n / mmax * 100}%"></i><span>${MN[i]}</span></div>`).join("")}</div></div>
-  <p class="note">Stunden sind geschätzt: Filmlänge laut TMDB, bei Serien die gesehenen Folgen.</p>` : `<p class="empty">Hake Filme und Serien als gesehen ab, dann entsteht hier dein Rückblick.</p>`}
+  ${prev ? `<div class="chips" style="padding:0" role="group" aria-label="Jahr">${[now, now - 1].map(y => `<button class="chip${y == yr ? " a" : ""}" data-yyear="${y}" aria-pressed="${y == yr}">${y}</button>`).join("")}</div>` : ""}
+  ${st.any ? `<p class="note" style="margin:0">Jede Karte kannst du als Bild teilen oder sichern.</p>
+  <div class="ycards">${cards.map((c, i) => `<figure class="ycard">${done?.[i] ? `<img src="${done[i].url}" alt="${esc(c.t + " " + yr + ": " + c.alt)}" width="1080" height="1350">` : done ? `<div class="ycph"><p><b>${esc(c.t)}</b><br>${esc(c.alt)}</p></div>` : `<div class="ycph skelb" role="img" aria-label="${esc(c.t)} wird gezeichnet"></div>`}<figcaption><button class="chip" data-yshare="${i}"${done?.[i] ? "" : " disabled"}>${ic("send",14)} Teilen<span class="sr">: ${esc(c.t)}</span></button></figcaption></figure>`).join("")}</div>
+  ${st.top.length ? `<div><h3>Deine Highlights</h3><div class="row">${st.top.map(id => tile(S.meta[id], stars(S.r[id]))).join("")}</div></div>` : ""}
+  <p class="note">Stunden sind geschätzt: Filmlänge laut TMDB, bei Serien die gesehenen Folgen.</p>` : `<p class="empty">${yr == now ? "Hake Filme und Serien als gesehen ab, dann entsteht hier dein Rückblick." : "Für dieses Jahr ist nichts als gesehen eingetragen."}</p>`}
   </div>`;
 }
 
@@ -2207,7 +2299,9 @@ document.addEventListener("click", e => {
   if (d.tnunlike) { TN.likes = TN.likes.filter(l => l.id != d.tnunlike); return refreshSheet(); }
   if ("roll" in d) return rollTonight();
   if (d.tnshare) { const id = d.tnshare, films = TN.res.slice(); (async () => { try { await srv("send", {id, x:"Was schauen wir heute? Stimmt ab!"}); for (const m of films) await srv("send", {id, film:m}); toast("An die Gruppe geschickt"); openChat(id); } catch (e) { toast(e.message); } })(); return; }
-  if ("year" in d) return open(dYear);
+  if ("year" in d) { YEAR = 0; return open(dYear); }
+  if (d.yyear) { YEAR = +d.yyear == new Date().getFullYear() ? 0 : +d.yyear; return refreshSheet(); }
+  if (d.yshare) return shareYear(+d.yshare);
   if ("import" in d) return open(dImport);
   if ("home" in d) return open(dHome);
   if ("push" in d) { (PUSHON ? pushOff() : pushOn()).then(() => { toast(PUSHON ? "Mitteilungen sind an" : "Mitteilungen sind aus"); refreshSheet(); render(); }).catch(e => { toast(e.message); }); return; }

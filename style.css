@@ -497,3 +497,10 @@ select.field{min-height:44px;appearance:auto;font:inherit;font-size:16px;color:v
 /* Neuigkeiten auf Start: neu im eigenen Abo, neue Staffeln */
 .nwc{padding:8px 4px 8px 12px;gap:4px}.nwc>.li{flex:1;min-width:0;min-height:44px}.nwc .m span{display:block}
 .nwx{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;color:var(--mute)}
+/* Jahresrückblick: Karten als Bild (4:5), darunter „Teilen“ */
+.ycards{display:grid;gap:18px;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))}
+.ycard{margin:0;display:grid;gap:8px;justify-items:start}
+.ycard img,.ycph{display:block;width:100%;height:auto;aspect-ratio:4/5;border-radius:18px;background:#1a1612;border:1px solid var(--line)}
+.ycph{color:#ede5d8;padding:20px;display:grid;align-content:center}.ycph p{margin:0;overflow-wrap:anywhere}
+.skelb{animation:skp 1.4s ease-in-out infinite}@media(prefers-reduced-motion:reduce){.skelb{animation:none}}
+.ycard .chip[disabled]{opacity:.5}
