@@ -418,16 +418,18 @@ const A = {
       both = Object.keys(s.wl || {}).filter(id => me.wl?.[id] && s.meta?.[id]).slice(0, 15).map(id => s.meta[id]);
     }
     const reviews = Object.entries(s.rv || {}).filter(([id, v]) => (v?.x || v?.l) && s.meta?.[id] && !off.has(f + " " + id)).sort((a, b) => (b[1].t || 0) - (a[1].t || 0)).slice(0, 15).map(([id, v]) => ({ ...s.meta[id], r: s.r?.[id] || 0, ...rvPub(v), ts: v.t || 0, ...soStat(so, id, u) }));
-    // Profil: bis zu vier Lieblinge (aus der Lieblingsliste, nur wenn sie öffentlich ist), zuletzt gesehen, Verteilung der Bewertungen, häufigste Genres
+    // Profil: bis zu vier Lieblingsfilme und vier Lieblingsserien (aus den Lieblingslisten, nur wenn sie öffentlich sind), zuletzt gesehen, Verteilung der Bewertungen, häufigste Genres
     const rated = Object.entries(s.r || {}).filter(e => s.meta?.[e[0]] && e[1] > 0);
     const dist = Array(10).fill(0); for (const [, r] of rated) { const i = Math.round(r * 2) - 1; if (i >= 0 && i < 10) dist[i]++; }
     const gc = {}; for (const id of new Set([...Object.keys(s.w || {}), ...Object.keys(s.r || {})])) for (const g of s.meta?.[id]?.g || []) gc[g] = (gc[g] || 0) + 1;
-    const favL = (s.lists || []).find(l => /liebling|favorit/i.test(l.n || "") && (l.pub || f == u));
+    // Nach der Art des Titels getrennt, nicht nach der Liste: So stimmt es auch bei Konten, deren Serien noch in der Lieblingsfilm-Liste liegen.
+    const favLs = (s.lists || []).filter(l => /liebling|favorit/i.test(l.n || "") && (l.pub || f == u));
+    const favM = [...new Set([favLs.find(l => !/serie/i.test(l.n)), favLs.find(l => /serie/i.test(l.n))].flatMap(l => l?.items || []))].map(id => s.meta?.[id]).filter(Boolean);
     const wl = s.wlPub || f == u ? Object.keys(s.wl || {}).filter(id => s.meta?.[id]).sort((a, b) => s.wl[b] - s.wl[a]).slice(0, 30).map(id => s.meta[id]) : null;
     return { name: f, seen: Object.keys(s.w || {}).length, lists, top, match, common, dev, forMe, both, reviews,
       rated: rated.length, avg: rated.length ? rated.reduce((a, e) => a + e[1], 0) / rated.length : 0, dist,
       genres: Object.entries(gc).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([g, n]) => [+g, n]),
-      favs: (favL?.items || []).map(id => s.meta?.[id]).filter(Boolean).slice(0, 4),
+      favs: favM.filter(m => m.k != "tv").slice(0, 4), favTv: favM.filter(m => m.k == "tv").slice(0, 4),
       recent: Object.keys(s.w || {}).filter(id => s.meta?.[id]).sort((a, b) => s.w[b] - s.w[a]).slice(0, 12).map(id => ({ ...s.meta[id], r: s.r?.[id] || 0 })), wl };
   },
   async chats(req) {

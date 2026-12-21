@@ -41,7 +41,7 @@ async function syncDown() {
       if (!S.subs?.length && loc.subs?.length) S.subs = loc.subs;
       for (const k of ["r","w","wl","meta","rt","ep","rv","wn","hid"]) S[k] = Object.assign({}, loc[k] || {}, S[k] || {});
     }
-    synced = true; save(); H.recsDirty = true; render();
+    favSplit(); synced = true; save(); H.recsDirty = true; render();
   } catch (e) {}
 }
 async function loadSocial() {
@@ -59,7 +59,7 @@ async function loadSocial() {
 }
 
 /* ---------- Zustand ---------- */
-const EMPTY = {r:{}, w:{}, wl:{}, meta:{}, lists:[{id:"l1", n:"Meine Lieblingsfilme", pub:true, items:[]}], rt:{}, subs:[], onlySubs:true, ep:{}, rv:{}, wn:{}};
+const EMPTY = {r:{}, w:{}, wl:{}, meta:{}, lists:[{id:"l1", n:"Meine Lieblingsfilme", pub:true, items:[]}, {id:"l2", n:"Meine Lieblingsserien", pub:true, items:[]}], rt:{}, subs:[], onlySubs:true, ep:{}, rv:{}, wn:{}};
 let S = JSON.parse(JSON.stringify(EMPTY));
 try { const l = localStorage.getItem("kinoabend2"); if (l) S = Object.assign(S, JSON.parse(l)); } catch (e) {}
 let putT;
@@ -166,6 +166,8 @@ function taste() {
   for (const id of Object.keys(S.w)) if (!S.r[id]) for (const x of S.meta[id]?.g || []) g[x] = (g[x] || 0) + .3;
   // „Mehr davon“ und „Weniger davon“ verschieben die Genres dauerhaft
   for (const [x, v] of Object.entries(S.tb || {})) g[x] = (g[x] || 0) + v * 1.5;
+  // Lieblingsfilme und Lieblingsserien (Herz) zählen zusätzlich zu ihren Sternen
+  for (const id of favAll()) for (const x of S.meta[id]?.g || []) g[x] = (g[x] || 0) + 1.5;
   return g;
 }
 const favGenres = () => Object.entries(taste()).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 3).map(e => +e[0]);
@@ -187,15 +189,21 @@ async function loadHidden() {
 async function loadRecs() {
   await loadHidden();
   const g = taste(), top = favGenres();
-  const liked = Object.entries(S.r).filter(e => e[1] >= 4 && S.meta[e[0]]).sort((a, b) => b[1] - a[1]).slice(0, 3).map(e => e[0]);
-  const more = (S.mo || []).filter(id => S.meta[id] && !liked.includes(id)).slice(0, 3);
+  // Lieblinge sind der stärkste Ausgangspunkt: je zwei Lieblingsfilme und Lieblingsserien, bei mehr als zwei wechseln sie täglich
+  const day = Math.floor(Date.now() / 864e5), turn = a => a.length <= 2 ? a : [0, 1].map(i => a[(day * 2 + i) % a.length]);
+  const favS = ["movie", "tv"].flatMap(k => turn(favIds(k).filter(id => S.meta[id])));
+  const liked = Object.entries(S.r).filter(e => e[1] >= 4 && S.meta[e[0]] && !favS.includes(e[0])).sort((a, b) => b[1] - a[1]).slice(0, 3).map(e => e[0]);
+  const more = (S.mo || []).filter(id => S.meta[id] && !liked.includes(id) && !favS.includes(id)).slice(0, 3);
   const jobs = liked.map(id => api(kindOf(id) + "/" + numOf(id) + "/recommendations").then(d => list(d, kindOf(id)).map(m => ({m, bonus:2, why:"Weil dir " + S.meta[id].t + " gefallen hat", seed:{id}}))));
+  jobs.push(...favS.map(id => api(kindOf(id) + "/" + numOf(id) + "/recommendations").then(d => list(d, kindOf(id)).map(m => ({m, bonus:3, why:"Weil " + S.meta[id].t + (kindOf(id) == "tv" ? " eine deiner Lieblingsserien ist" : " einer deiner Lieblingsfilme ist"), seed:{id, fav:1}})))));
   jobs.push(...more.map(id => api(kindOf(id) + "/" + numOf(id) + "/recommendations").then(d => list(d, kindOf(id)).map(m => ({m, bonus:2.5, why:"Weil du mehr wie " + S.meta[id].t + " wolltest", seed:{id, more:1}})))));
-  if (top.length) {
-    jobs.push(api("discover/movie", {with_genres:top.slice(0,2).join("|"), sort_by:"vote_average.desc", "vote_count.gte":800}).then(d => list(d, "movie").map(m => ({m, bonus:0}))));
-    jobs.push(api("discover/tv", {with_genres:top.slice(0,2).join("|"), sort_by:"vote_average.desc", "vote_count.gte":400}).then(d => list(d, "tv").map(m => ({m, bonus:0}))));
+  // Je zwei Seiten Filme und Serien, damit auch „nur Filme“ und „nur Serien“ genug Auswahl haben
+  const disc = (k, p) => api("discover/" + k, {with_genres:top.slice(0,2).join("|"), sort_by:"vote_average.desc", "vote_count.gte":k == "tv" ? 400 : 800, ...(p > 1 ? {page:p} : {})}).then(d => list(d, k).map(m => ({m, bonus:0})));
+  if (top.length) jobs.push(disc("movie", 1), disc("tv", 1), disc("movie", 2), disc("tv", 2));
+  if (!liked.length && !top.length && !favS.length) {
+    jobs.push(...[1, 2].map(p => api("movie/top_rated", {page:p}).then(d => list(d, "movie").filter(m => m.vc >= 3000).map(m => ({m, bonus:0, why:"Top bewertet"})))));
+    jobs.push(api("tv/top_rated").then(d => list(d, "tv").filter(m => m.vc >= 800).map(m => ({m, bonus:0, why:"Top bewertet"}))));
   }
-  if (!liked.length && !top.length) jobs.push(...[1, 2].map(p => api("movie/top_rated", {page:p}).then(d => list(d, "movie").filter(m => m.vc >= 3000).map(m => ({m, bonus:0, why:"Top bewertet"})))));
   const useSubs = S.subs?.length && S.onlySubs;
   if (useSubs) {
     const sp = {with_watch_providers:subIds().join("|"), watch_region:"DE", with_watch_monetization_types:"flatrate|free|ads", sort_by:"popularity.desc", "vote_average.gte":6.8, "vote_count.gte":300};
@@ -219,22 +227,42 @@ async function loadRecs() {
     if (o.score < score) { o.score = score; o.m = m; o.why = why || (tg ? "Weil du " + GN[tg] + " magst" : "Sehr gut bewertet"); }
     best.set(m.id, o);
   }
-  let res = [...best.values()].sort((a, b) => b.score - a.score).slice(0, 24);
-  if (useSubs) {
-    await Promise.all(res.map(async r => { const n = await subName(r.m.id); if (n) { r.sub = true; r.subn = n; r.why += " · " + n; } }));
+  const pool = [...best.values()].sort((a, b) => b.score - a.score), k = RECK;
+  const res = await recPick(pool), view = k ? await recPick(pool.filter(r => r.m.k == k)) : null;
+  RECPOOL = pool; for (const x of Object.keys(RECV)) delete RECV[x]; if (k) RECV[k] = view;
+  return res;
+}
+// Die besten 20 aus einer sortierten Auswahl: Titel aus den eigenen Abos zuerst. Merkt die Gründe für „Warum wird mir das empfohlen?“.
+async function recPick(pool) {
+  let res = pool.slice(0, 24);
+  if (S.subs?.length && S.onlySubs) {
+    await Promise.all(res.map(async r => { if (r.subn !== undefined) return; const n = await subName(r.m.id); r.subn = n || ""; if (n) { r.sub = true; r.why += " · " + n; } }));
     res = res.filter(r => r.sub).concat(res.filter(r => !r.sub));
   }
   res = res.slice(0, 20);
   for (const r of res) REC[r.m.id] = {why:r.why, seeds:r.seeds, friends:r.friends, sub:r.subn || null};
   return res;
 }
+// „Für dich“ lässt sich auf Filme oder Serien einschränken. Die Wahl bleibt auf diesem Gerät.
+let RECPOOL = [], RECWAIT = "", RECK = (() => { try { const v = localStorage.getItem("shemflix_reck"); return v == "movie" || v == "tv" ? v : ""; } catch (e) { return ""; } })();
+const RECV = {};   // fertige Ansichten: {movie:[…], tv:[…]}
+const recKind = async k => RECV[k] || (RECV[k] = await recPick(RECPOOL.filter(r => r.m.k == k)));
+// Was „Für dich“ gerade zeigt. Fehlt die Ansicht für Filme oder Serien noch, wird sie aus den geladenen Empfehlungen gebildet.
+function recRow() {
+  if (!RECK) return H.recs;
+  if (!RECV[RECK] && H.recs && RECWAIT != RECK) { const k = RECWAIT = RECK; recKind(k).catch(() => { RECV[k] = []; }).finally(() => { if (RECWAIT == k) RECWAIT = ""; render(); }); }
+  return RECV[RECK];
+}
+const reckChips = () => `<div class="chips reck" role="group" aria-label="Empfehlungen zeigen für">${[["", "Alle"], ["movie", "Filme"], ["tv", "Serien"]].map(([k, t]) => `<button class="chip${RECK == k ? " a" : ""}" data-reck="${k}" aria-pressed="${RECK == k}">${t}</button>`).join("")}</div>`;
+const recEmpty = () => RECK == "tv" ? "Noch keine passenden Serien. Bewerte ein paar Serien oder gib einer ein Herz." : RECK == "movie" ? "Noch keine passenden Filme. Bewerte ein paar Filme oder gib einem ein Herz." : "Hier ist gerade nichts.";
 const fmtS = r => String(r).replace(".", ",");
 const genreStat = x => { let n = 0, s = 0; for (const [id, r] of Object.entries(S.r)) if (S.meta[id]?.g?.includes(+x)) { n++; s += r; } return n ? {n, avg:s / n} : null; };
 // Begründung in zwei Teilen: was dauerhaft zum eigenen Geschmack passt und was nur zur Auswahl von heute passt
 function recParts(id) {
   const r = REC[id], m = meta(id) || {g:[]}, g = taste(), you = [], now = [];
   if (r.ai) you.push("Die KI hat gelesen, was du gesehen und bewertet hast, und den Tipp selbst begründet.");
-  for (const s of (r.seeds || []).slice(0, 2)) { const t = S.meta[s.id]?.t; if (t) you.push(s.more ? `Du wolltest mehr wie „${t}“.` : `Ähnlich wie „${t}“${S.r[s.id] ? `, dem du ${fmtS(S.r[s.id])} Sterne gegeben hast` : ", das du mochtest"}.`); }
+  // Lieblinge zuerst: Sie sind der stärkste Grund
+  for (const s of [...(r.seeds || [])].sort((a, b) => (b.fav || 0) - (a.fav || 0)).slice(0, 2)) { const t = S.meta[s.id]?.t; if (t) you.push(s.more ? `Du wolltest mehr wie „${t}“.` : s.fav ? `Ähnlich wie „${t}“, ${kindOf(s.id) == "tv" ? "eine deiner Lieblingsserien" : "einer deiner Lieblingsfilme"}.` : `Ähnlich wie „${t}“${S.r[s.id] ? `, dem du ${fmtS(S.r[s.id])} Sterne gegeben hast` : ", das du mochtest"}.`); }
   for (const x of (m.g || []).filter(x => GN[x] && (g[x] || 0) > 0).sort((a, b) => g[b] - g[a]).slice(0, 2)) {
     const st = genreStat(x), tb = (S.tb?.[x] || 0) > 0;
     you.push(`${GN[x]}: ` + (st ? `${st.n} Titel von dir bewertet, im Schnitt ${fmtV(st.avg)} Sterne${tb ? ", und du wolltest mehr davon" : ""}.` : tb ? "Du wolltest mehr davon." : "Davon hast du schon einiges gesehen."));
@@ -373,7 +401,7 @@ const LD = {
   "beliebte-serien": {t:"Beliebte Serien", get:p => api("tv/popular", {page:p}).then(d => list(d, "tv").filter(released))},
   "laeuft-gerade": {t:"Laufen gerade", sub:"Neue Folgen in den nächsten Tagen", get:p => api("tv/on_the_air", {page:p}).then(d => list(d, "tv"))},
   "oscar-gewinner": {t:"Oscar-Gewinner", sub:"Noch nicht gesehen, die passendsten zuerst", get:async p => { if (OSCL == null) await loadOscars(); return oscarPicks().slice((p - 1) * 40, p * 40); }, empty:"Du hast schon alle Oscar-Gewinner aus unserer Liste gesehen."},
-  "fuer-dich": {t:"Für dich", sub:"Aus deinen Bewertungen", get:async p => p > 1 ? [] : (H.recs || (H.recs = await loadRecs())).map(r => Object.assign({}, r.m, {why:r.why}))},
+  "fuer-dich": {t:"Für dich", sub:"Aus deinen Bewertungen und Lieblingen", get:async p => { if (p > 1) return []; if (!H.recs) H.recs = await loadRecs(); return (RECK ? await recKind(RECK) : H.recs).map(r => Object.assign({}, r.m, {why:r.why})); }},
 };
 const ROWS = {};   // Startseiten-Reihen: {items} | {err} | {busy}
 function loadRow(key) {
@@ -388,12 +416,12 @@ const rowWrap = (key, label, html) => `<div class="rw"><button class="arr" data-
 function rowSec(key, o = {}) {
   const L = LD[key], t = o.t || L.t, sub = o.sub ?? L.sub;
   let items = o.items;
-  if (!items) { loadRow(key); items = ROWS[key]?.items; }
+  if (!items && !o.wait) { loadRow(key); items = ROWS[key]?.items; }
   if (items && o.skip) items = items.filter(m => !o.skip.has(m.id));
-  const body = !o.items && ROWS[key]?.err ? errBox(`„${t}“ konnte gerade nicht geladen werden.`, `data-rowretry="${key}"`)
-    : !items ? skel(6) : !items.length ? `<p class="empty">${esc(L.empty || "Hier ist gerade nichts.")}</p>`
+  const body = !o.items && !o.wait && ROWS[key]?.err ? errBox(`„${t}“ konnte gerade nicht geladen werden.`, `data-rowretry="${key}"`)
+    : !items ? skel(6) : !items.length ? `<p class="empty">${esc(o.empty || L.empty || "Hier ist gerade nichts.")}</p>`
     : rowWrap(key, t, items.slice(0, 12).map((m, i) => tile(m, o.why ? o.why(m, i) : m.why ? esc(m.why) : "")).join(""));
-  return `<section aria-labelledby="h-${key}"><div class="sec"><div><h2 id="h-${key}">${esc(t)}</h2>${sub ? `<p>${esc(sub)}</p>` : ""}</div>${items?.length > 3 && !o.noall ? `<a class="more" href="/liste/${key}" data-all="${key}">Alle anzeigen<span class="sr"> (${esc(t)})</span></a>` : ""}</div>${body}</section>`;
+  return `<section aria-labelledby="h-${key}"><div class="sec"><div><h2 id="h-${key}">${esc(t)}</h2>${sub ? `<p>${esc(sub)}</p>` : ""}</div>${items?.length > 3 && !o.noall ? `<a class="more" href="/liste/${key}" data-all="${key}">Alle anzeigen<span class="sr"> (${esc(t)})</span></a>` : ""}</div>${o.pre || ""}${body}</section>`;
 }
 // „Alle anzeigen“: ganze Liste mit Nachladen
 const ALL = {};
@@ -409,10 +437,10 @@ function pAll() {
   if (MINE[LISTK]) return pMine();
   const L = LD[LISTK]; if (!L) return head() + `<h1>Diese Liste gibt es nicht</h1><p><a class="btn" href="/" data-tab="start">Zur Startseite</a></p>`;
   const A = ALL[LISTK]; if (!A) loadAll(LISTK);
-  return head() + `<div class="phead"><a class="backl" href="/" data-tab="start">${ic("back",18)} Start</a><h1>${esc(L.t)}</h1>${L.sub ? `<p class="note">${esc(L.sub)}</p>` : ""}${LISTK == "fuer-dich" ? `<button class="lk" data-recprefs>Meine Rückmeldungen</button>` : ""}</div>` +
+  return head() + `<div class="phead"><a class="backl" href="/" data-tab="start">${ic("back",18)} Start</a><h1>${esc(L.t)}</h1>${L.sub ? `<p class="note">${esc(L.sub)}</p>` : ""}${LISTK == "fuer-dich" ? `<button class="lk" data-recprefs>Meine Rückmeldungen</button>` : ""}</div>` + (LISTK == "fuer-dich" ? reckChips() : "") +
    (!A || (!A.items.length && A.busy) ? `<div class="grid">${'<div class="skel" aria-hidden="true"></div>'.repeat(12)}</div>`
    : A.err && !A.items.length ? errBox("Die Liste konnte gerade nicht geladen werden.", `data-allmore`)
-   : !A.items.length ? `<p class="empty">${esc(L.empty || "Hier ist gerade nichts.")}</p>`
+   : !A.items.length ? `<p class="empty">${esc(LISTK == "fuer-dich" ? recEmpty() : L.empty || "Hier ist gerade nichts.")}</p>`
    : `<div class="grid">${A.items.map((m, i) => tile(m, LISTK == "angesagt" ? "Platz " + (i + 1) : m.why ? esc(m.why) : "")).join("")}</div>` +
      (A.err ? errBox("Weitere Titel konnten nicht geladen werden.", `data-allmore`) : A.done ? "" : `<p style="text-align:center;margin-top:18px"><button class="btn g" data-allmore ${A.busy ? "disabled" : ""}>${A.busy ? "Lädt …" : "Mehr anzeigen"}</button></p>`));
 }
@@ -510,7 +538,7 @@ function dHome() {
 
 function pStart() {
   const seen = Object.keys(S.w).length, nR = Object.keys(S.r).length, pers = PERS();
-  const recs = pers ? H.recs : null;
+  const recsRow = pers ? recRow() : null, recs = pers ? (recsRow?.length ? recsRow : H.recs) : null, nF = favAll().length;
   if (!pers) loadRow("angesagt");
   const hero = recs?.find(r => r.m.b)?.m || ROWS.angesagt?.items?.find(m => m.b) || recs?.[0]?.m || ROWS.angesagt?.items?.[0];
   const skip = new Set(hero ? [hero.id] : []);
@@ -524,7 +552,7 @@ function pStart() {
    `<section class="cta" aria-labelledby="cta-t"><div><h2 id="cta-t">Finde in 30 Sekunden deinen nächsten Film</h2><p>Wähle Stimmung, verfügbare Zeit und Genre und erhalte drei passende Vorschläge.</p></div><button class="btn big" data-tonight>${ic("dice",20)} Empfehlungen starten</button></section>` +
    newsHtml() +
    (cont.length ? `<section aria-labelledby="h-weiter"><div class="sec"><div><h2 id="h-weiter">Weiterschauen</h2><p>Serien, bei denen du mittendrin bist</p></div></div>${rowWrap("weiter", "Weiterschauen", cont.slice(0, 12).map(([id, e]) => tile(S.meta[id], e.e == 0 ? `Weiter mit Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`)).join(""))}</section>` : "") +
-   (pers ? (H.err ? errBox(H.err, "data-retry") : rowSec("fuer-dich", {items:recs?.map(r => Object.assign({}, r.m, {why:r.why})), skip, sub:`Aus deinen ${nR} Bewertungen${S.subs?.length && S.onlySubs ? ", deine Abos zuerst" : ""}`}))
+   (pers ? (H.err ? errBox(H.err, "data-retry") : rowSec("fuer-dich", {items:recsRow?.map(r => Object.assign({}, r.m, {why:r.why})), wait:!!RECK, skip, pre:reckChips(), empty:recEmpty(), sub:`Aus deinen ${nR} Bewertungen${nF ? ` und ${nF} ${nF == 1 ? "Liebling" : "Lieblingen"}` : ""}${S.subs?.length && S.onlySubs ? ", deine Abos zuerst" : ""}`}))
      : rowSec("top-filme", {t:"Beliebte Empfehlungen", sub:nR ? `Persönliche Tipps ab 5 Bewertungen, dir fehlen noch ${5 - nR}` : "Bewerte 5 Titel, dann bekommst du persönliche Empfehlungen", skip})) +
    aiSection() +
    oscarRow(skip) +
@@ -737,7 +765,7 @@ function pLists() {
   const yr = new Date().getFullYear(), wa = watching().filter(([id]) => S.st?.[id] != "a").sort((a, b) => (S.st?.[a[0]] ? 1 : 0) - (S.st?.[b[0]] ? 1 : 0));
   return head(`<button class="btn" data-newlist>${ic("plus",18)} Liste</button>`) + `<h1 class="sr">Meine Filme und Serien</h1>` +
    `<div class="btns" style="margin-top:4px"><button class="card tonight" data-year style="flex:1"><span>${ic("chart",26)}</span><span><b>Dein Jahr ${yr}</b><span class="note">Stunden, Genres, Highlights</span></span></button><button class="card tonight" data-subs style="flex:1"><span>${ic("tv",26)}</span><span><b>Meine Abos</b><span class="note">${S.subs?.length ? S.subs.length + " ausgewählt" : "Noch keine gewählt"}</span></span></button></div>` +
-   `<button class="card tonight" data-myprof><span>${ic("user",26)}</span><span><b>Mein Profil</b><span class="note">Lieblingsfilme, Bewertungen, häufigste Genres</span></span></button>` +
+   `<button class="card tonight" data-myprof><span>${ic("user",26)}</span><span><b>Mein Profil</b><span class="note">Lieblingsfilme und Lieblingsserien, Bewertungen, Genres</span></span></button>` +
    (STANDALONE ? "" : `<button class="card tonight" data-home><span>${ic("phone",26)}</span><span><b>Als App speichern</b><span class="note">Shemflix auf den Home-Bildschirm legen</span></span></button>`) + (wa.length ? `<div class="sec"><h2>Serien, die du schaust</h2></div><div class="row">${wa.map(([id, e]) => tile(S.meta[id], (S.st?.[id] ? "Pausiert · " : "") + (e.e == 0 ? `Weiter mit Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`))).join("")}</div>` : "") +
    sec("gesehen", seen.length) + (seen.length ? strip(seen) : `<div class="card emptyc"><p style="margin:0">Du hast noch nichts als gesehen markiert. Bewerte ein paar Filme, die du kennst, dann werden deine Empfehlungen persönlich.</p><a class="btn" href="/liste/top-filme" data-all="top-filme">Erste Titel bewerten</a></div>`) +
    sec("merkliste", wl.length) + strip(wl, "Hier landet alles, was du noch schauen willst. Tippe bei einem Titel auf „Merken“. Das geht auch ohne Konto.") +
@@ -801,9 +829,36 @@ const LNAMES = (() => { try { return new Intl.DisplayNames(["de"], {type:"langua
 const langName = c => { if (c == "cn") return "Kantonesisch"; if (c == "xx") return ""; try { const n = LNAMES?.of(c) || ""; return n && n != c ? n : ""; } catch (e) { return ""; } };
 const STATUS = {"Returning Series":"Läuft noch, weitere Folgen geplant", "Ended":"Abgeschlossen", "Canceled":"Abgesetzt", "In Production":"In Produktion", "Planned":"Geplant", "Pilot":"Pilotfolge"};
 const hm = min => min >= 60 ? `${Math.floor(min / 60)} Std${min % 60 ? " " + (min % 60) + " Min" : ""}` : min + " Min";
-// Lieblinge: Das Herz legt den Titel in die Lieblingsliste (die erste Liste mit „Liebling“ oder „Favorit“ im Namen). Sterne und Herz bleiben getrennt.
-const favList = make => { let l = S.lists.find(isFav); if (!l && make) { l = {id:"l" + Date.now(), n:"Meine Lieblingsfilme", pub:true, items:[]}; S.lists.unshift(l); } return l; };
-const favHas = id => !!favList()?.items.includes(id);
+// Lieblinge: Das Herz legt Filme in „Meine Lieblingsfilme“ und Serien in „Meine Lieblingsserien“. Gemeint ist jeweils die erste Liste
+// mit „Liebling“ oder „Favorit“ im Namen, für Serien zusätzlich mit „Serie“. Sterne und Herz bleiben getrennt.
+const isFav = l => /liebling|favorit/i.test(l.n);
+const favKind = l => isFav(l) ? (/serie/i.test(l.n) ? "tv" : "movie") : "";
+const favList = (k, make) => {
+  let l = S.lists.find(x => favKind(x) == k);
+  if (!l && make) {
+    const o = S.lists.find(x => favKind(x)), i = o ? S.lists.indexOf(o) : -1;
+    l = {id:"l" + Date.now(), n:k == "tv" ? "Meine Lieblingsserien" : "Meine Lieblingsfilme", pub:o ? !!o.pub : true, items:[]};
+    S.lists.splice(k == "tv" ? i + 1 : Math.max(i, 0), 0, l);   // Filme vor Serien
+  }
+  return l;
+};
+const favIds = k => (favList(k)?.items || []).filter(id => kindOf(id) == k);
+const favAll = () => [...favIds("movie"), ...favIds("tv")];
+const favHas = id => favIds(kindOf(id)).includes(id);
+// Einmalig je Konto: Serien, die bisher in der Lieblingsfilm-Liste lagen, ziehen in „Meine Lieblingsserien“ um (und umgekehrt).
+function favSplit() {
+  if (S.fs) return false;
+  S.fs = 1;
+  const f = favList("movie"); if (!f) return true;
+  const t = favList("tv", true), tv = f.items.filter(id => kindOf(id) == "tv"), mv = t.items.filter(id => kindOf(id) != "tv");
+  f.items = f.items.filter(id => kindOf(id) != "tv"); t.items = t.items.filter(id => kindOf(id) == "tv");
+  for (const id of tv) if (!t.items.includes(id)) t.items.push(id);
+  for (const id of mv) if (!f.items.includes(id)) f.items.push(id);
+  if (f.c && tv.includes(f.c)) delete f.c;
+  if (t.c && mv.includes(t.c)) delete t.c;
+  return true;
+}
+if (favSplit()) save();
 const isoDay = t => { const d = new Date(t); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 // Kurzreaktion (bis 140 Zeichen), optionale ausführliche Rezension, Spoiler-Hinweis. t = geschrieben, e = später bearbeitet.
 const RVMAX = 140, RVLMAX = 4000;
@@ -883,7 +938,7 @@ function dFilm(id) {
   <div class="btns">${soon ? "" : `<button class="btn${S.w[id] ? " on" : ""}" data-w="${id}" aria-pressed="${!!S.w[id]}">${ic(S.w[id] ? "check" : "eye", 18)} ${S.w[id] ? "Gesehen" : "Als gesehen abhaken"}</button>`}<button class="btn g${S.wl[id] ? " on" : ""}" data-wl="${id}" aria-pressed="${!!S.wl[id]}">${ic("book",18)} ${S.wl[id] ? "Gemerkt" : "Merken"}</button><button class="btn g" data-towhere>${ic("tv",18)} Wo ansehen?</button></div>
   ${recCard(id)}
   ${S.w[id] && !soon ? `<div class="seenrow"><label for="wd">Gesehen am</label><input type="date" class="field" id="wd" data-id="${id}" value="${isoDay(S.w[id])}" max="${isoDay(Date.now())}"><button class="chip" data-again="${id}">${ic("refresh",14)} Erneut angesehen</button>${(S.wn?.[id] || 1) > 1 ? `<span class="note" aria-live="polite">${S.wn[id]}× gesehen</span>` : ""}</div>` : ""}
-  ${soon ? "" : `<div><h3 id="rate-h">Deine Bewertung</h3><div class="raterow"><div class="rate" role="group" aria-labelledby="rate-h">${[1,2,3,4,5].map(n => `<button data-rate="${id}" data-n="${n}" class="${r >= n ? "f" : r >= n - .5 ? "h" : ""}" aria-label="${n} ${n == 1 ? "Stern" : "Sterne"}" aria-pressed="${r >= n - .5}">★</button>`).join("")}</div><button class="favb${fav ? " on" : ""}" data-fav="${id}" aria-pressed="${fav}">${ic("heart",18)} ${fav ? "Liebling" : "Als Liebling"}</button></div><p class="note" aria-live="polite">${r ? String(r).replace(".", ",") + " von 5 Sternen · nochmal tippen für halbe Sterne" : "Tippe auf einen Stern"}</p>
+  ${soon ? "" : `<div><h3 id="rate-h">Deine Bewertung</h3><div class="raterow"><div class="rate" role="group" aria-labelledby="rate-h">${[1,2,3,4,5].map(n => `<button data-rate="${id}" data-n="${n}" class="${r >= n ? "f" : r >= n - .5 ? "h" : ""}" aria-label="${n} ${n == 1 ? "Stern" : "Sterne"}" aria-pressed="${r >= n - .5}">★</button>`).join("")}</div><button class="favb${fav ? " on" : ""}" data-fav="${id}" aria-pressed="${fav}">${ic("heart",18)} ${kindOf(id) == "tv" ? (fav ? "Lieblingsserie" : "Als Lieblingsserie") : (fav ? "Lieblingsfilm" : "Als Lieblingsfilm")}</button></div><p class="note" aria-live="polite">${r ? String(r).replace(".", ",") + " von 5 Sternen · nochmal tippen für halbe Sterne" : "Tippe auf einen Stern"}</p>
    ${r || S.w[id] ? `<label class="sr" for="rvx">Kurzreaktion</label><textarea class="field rvx" id="rvx" data-id="${id}" rows="2" maxlength="${RVMAX}" placeholder="Kurzreaktion für deine Freunde (optional)">${esc(rw.x)}</textarea>
     <div class="rvbar"><button class="chip" data-rvlong="${id}" aria-expanded="${longOpen}">${longOpen ? "Rezension einklappen" : rw.l ? "Ausführliche Rezension bearbeiten" : "Ausführliche Rezension schreiben"}</button><span class="rvend"><span class="note" id="rvc" aria-hidden="true">${rw.x.length} / ${RVMAX}</span><button class="rvok${RVOK == id ? " ok" : ""}" id="rvok" data-rvok="${id}" aria-label="Rezension speichern" title="Speichern"${rw.x || rw.l ? "" : " hidden"}><span>${ic("check",16)}</span></button></span></div>
     ${longOpen ? `<label class="sr" for="rvl">Ausführliche Rezension</label><textarea class="field rvx" id="rvl" data-id="${id}" rows="6" maxlength="${RVLMAX}" placeholder="Deine ausführliche Rezension (optional)">${esc(rw.l)}</textarea>` : ""}
@@ -899,7 +954,7 @@ function dFilm(id) {
    <p class="note" style="margin:8px 0 0">Angebote für ${ccName(cc)} laut <a href="${esc(pv?.link || "https://www.justwatch.com")}" target="_blank" rel="noopener">JustWatch</a>. Sie können sich ändern und regional abweichen.</p></div>
   ${sim.length ? `<div><h3>Ähnliche Titel</h3>${rowWrap("sim", "Ähnliche Titel", sim.map(x => tile(x)).join(""))}</div>` : ""}
   ${fr.length ? `<div><h3>Freunde</h3>${fr.map(x => `<div class="li" style="align-items:flex-start">${av(x.f, 32)}<div class="m">${esc(x.f)} ${x.r ? stars(x.r) : ""} <span>${agoT(x.t)}</span>${hid(x.f, id) ? "" : rvHtml(x.f + id, x, id) + (x.x || x.l ? soRow(x.f, id) : "")}</div></div>`).join("")}</div>` : ""}
-  <div><h3>In Listen</h3><div class="chips" style="padding-top:0;flex-wrap:wrap">${S.lists.map(l => `<button class="chip${inL.includes(l) ? " a" : ""}" data-tl="${l.id}" data-f="${id}" aria-pressed="${inL.includes(l)}">${inL.includes(l) ? "✓ " : "+ "}${esc(l.n)}</button>`).join("")}${(SL || []).map(l => { const on = l.items.some(x => x.m.id == id); return `<button class="chip${on ? " a" : ""}" data-sltl="${esc(l.id)}" data-f="${id}" aria-pressed="${on}">${on ? "✓ " : "+ "}${esc(l.n)} ${ic("users",14)}<span class="sr"> (gemeinsame Liste)</span></button>`; }).join("")}</div></div>
+  <div><h3>In Listen</h3><div class="chips" style="padding-top:0;flex-wrap:wrap">${S.lists.filter(l => !favKind(l) || favKind(l) == kindOf(id) || l.items.includes(id)).map(l => `<button class="chip${inL.includes(l) ? " a" : ""}" data-tl="${l.id}" data-f="${id}" aria-pressed="${inL.includes(l)}">${inL.includes(l) ? "✓ " : "+ "}${esc(l.n)}</button>`).join("")}${(SL || []).map(l => { const on = l.items.some(x => x.m.id == id); return `<button class="chip${on ? " a" : ""}" data-sltl="${esc(l.id)}" data-f="${id}" aria-pressed="${on}">${on ? "✓ " : "+ "}${esc(l.n)} ${ic("users",14)}<span class="sr"> (gemeinsame Liste)</span></button>`; }).join("")}</div></div>
   <div><h3>An Freunde schicken</h3>${!ACC ? `<p class="note">Mit einem Konto kannst du Filme in eure Chats schicken. <button class="chip" data-auth>Konto erstellen</button></p>` : CHATL?.length ? `<div class="chips" style="padding-top:0;flex-wrap:wrap">${CHATL.map(c => `<button class="chip" data-share="${id}" data-c="${esc(c.id)}">${ic("send",14)} ${esc(chatName(c))}</button>`).join("")}</div>` : `<p class="note">Starte zuerst unter „Freunde“ einen Chat.</p>`}</div>
   <p class="note">Daten von TMDB${rat.length ? ", IMDb, Rotten Tomatoes und Metacritic über OMDb" : ""}. Jahr = ursprüngliches Erscheinungsjahr.</p>
   </div>`;
@@ -1151,7 +1206,6 @@ function groupList(c) {
   return l;
 }
 
-const isFav = l => /liebling|favorit/i.test(l.n);
 // Eigenes Profil: wird direkt aus den Daten auf diesem Gerät gebildet (geht auch ohne Konto). Profile von Freunden liefert der Server im selben Format.
 function ownProfile() {
   const rated = Object.entries(S.r).filter(e => S.meta[e[0]] && e[1] > 0), dist = Array(10).fill(0), gc = {};
@@ -1160,7 +1214,7 @@ function ownProfile() {
   const m = id => S.meta[id];
   return {own:true, name:ACC?.name || "", seen:Object.keys(S.w).length, rated:rated.length, avg:rated.length ? rated.reduce((a, e) => a + e[1], 0) / rated.length : 0, dist,
     genres:Object.entries(gc).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([g, n]) => [+g, n]),
-    favs:(favList()?.items || []).map(m).filter(Boolean).slice(0, 4),
+    favs:favIds("movie").map(m).filter(Boolean).slice(0, 4), favTv:favIds("tv").map(m).filter(Boolean).slice(0, 4),
     recent:Object.keys(S.w).filter(m).sort((a, b) => S.w[b] - S.w[a]).slice(0, 12).map(id => ({...m(id), r:S.r[id] || 0})),
     top:rated.sort((a, b) => b[1] - a[1] || (S.rt?.[b[0]] || 0) - (S.rt?.[a[0]] || 0)).slice(0, 20).map(([id, r]) => ({...m(id), r})),
     reviews:Object.keys(S.rv || {}).filter(m).sort((a, b) => (S.rv[b].t || 0) - (S.rv[a].t || 0)).slice(0, 15).map(id => { const v = rvOf(id); return {...m(id), r:S.r[id] || 0, x:v.x, l:v.l, sp:v.sp ? 1 : 0, e:v.e || 0, ts:v.t || 0, own:true}; }),
@@ -1178,7 +1232,8 @@ function dProfile() {
   <div class="db">
   ${own ? `<p class="note" style="margin:0">${ACC ? "So sehen dich deine Freunde. Private Listen" + (S.wlPub ? "" : " und deine Merkliste") + " siehst nur du." : "Dein Profil auf diesem Gerät. Mit einem Konto können Freunde es sehen."}</p>` : ""}
   ${p.match != null ? `<div class="card" style="display:flex;gap:16px;align-items:center"><b class="big">${p.match}%</b><div><b>Ihr habt eine Übereinstimmung von ${p.match} Prozent.</b><div class="note">${p.common >= 3 ? `${p.common} gemeinsam bewertete Titel${p.dev != null ? `, im Schnitt ${fmtV(p.dev)} Sterne Abweichung` : ""}.` : "Geschätzt aus euren Lieblingsgenres, weil ihr noch keine drei Titel beide bewertet habt."}</div></div></div>` : ""}
-  <div><h3>Lieblingsfilme</h3>${p.favs?.length ? `<div class="fav4">${p.favs.map(m => tile(m)).join("")}</div>` : `<p class="note" style="margin:0">${own ? "Noch keine. Tippe bei einem Titel auf das Herz. Die ersten vier deiner Lieblingsliste stehen hier." : "Noch keine Lieblinge."}</p>`}</div>
+  <div><h3>Lieblingsfilme</h3>${p.favs?.length ? `<div class="fav4">${p.favs.map(m => tile(m)).join("")}</div>` : `<p class="note" style="margin:0">${own ? "Noch keine. Tippe bei einem Film auf das Herz. Die ersten vier deiner Lieblingsfilme stehen hier." : "Noch keine Lieblingsfilme."}</p>`}</div>
+  ${p.favTv?.length || own ? `<div><h3>Lieblingsserien</h3>${p.favTv?.length ? `<div class="fav4">${p.favTv.map(m => tile(m)).join("")}</div>` : `<p class="note" style="margin:0">Noch keine. Tippe bei einer Serie auf das Herz. Die ersten vier deiner Lieblingsserien stehen hier.</p>`}</div>` : ""}
   ${p.recent?.length ? row("Zuletzt gesehen", p.recent, m => m.r ? stars(m.r) : "") : ""}
   <div><h3>Bewertungen</h3>${p.rated ? `<div class="months dist" role="img" aria-label="Verteilung der Bewertungen: ${distTxt}">${dist.map((n, i) => `<div><b>${n || ""}</b><i style="height:${n / dmax * 78}%"></i><span>${i % 2 ? (i + 1) / 2 : i ? String((i + 1) / 2).replace(".5", "½") : "½"}</span></div>`).join("")}</div><p class="note" style="margin:6px 0 0">Sterne von ½ bis 5, darüber die Anzahl der Titel.</p>` : `<p class="note" style="margin:0">Noch nichts bewertet.</p>`}</div>
   ${p.top?.length ? row("Am besten bewertet", p.top, m => stars(m.r)) : ""}
@@ -1921,6 +1976,8 @@ function applyImport() {
     for (const ln of x.lists || []) {
       let l = S.lists.find(l => l.n.toLowerCase() == ln.toLowerCase());
       if (!l) { l = {id:"l" + now + Math.random().toString(36).slice(2, 6), n:ln, pub:false, items:[]}; S.lists.push(l); u.nl.push(l.id); }
+      // Eine Serie gehört nicht in die Lieblingsfilme (und umgekehrt), auch wenn eine ältere Datei das so sagt
+      if (favKind(l) && favKind(l) != kindOf(id)) { const had = favList(kindOf(id)); l = favList(kindOf(id), true); if (!had) u.nl.push(l.id); }
       if (!l.items.includes(id)) { l.items.push(id); (u.add[l.id] = u.add[l.id] || []).push(id); }
     }
     u.ids[id] = {b, a:snap(id), rv};
@@ -2292,14 +2349,18 @@ document.addEventListener("click", e => {
   if (d.open) { if ("where" in d) WHERE = d.open; if (d.news) { S.nw = (S.nw || []).filter(x => x.id + "|" + x.k != d.news); save(); } return showDetail(d.open); }
   if (d.newsoff) { const old = S.nw || [], all = d.newsoff == "all"; S.nw = all ? [] : old.filter(x => x.id + "|" + x.k != d.newsoff); toast(all ? "Hinweise ausgeblendet" : "Hinweis ausgeblendet", () => { S.nw = old; upd(); }); upd(); return (document.querySelector("#app [data-newsoff]") || $("app")).focus({preventScroll:true}); }
   if (d.w) { const id = d.w; keep(id); if (S.w[id]) { const old = S.w[id], on = S.wn?.[id]; delete S.w[id]; if (S.wn) delete S.wn[id]; toast("Nicht mehr als gesehen markiert", () => { S.w[id] = old; if (on) (S.wn = S.wn || {})[id] = on; upd(); }); } else { const wl = S.wl[id]; S.w[id] = Date.now(); delete S.wl[id]; toast("Abgehakt. Wie fandest du ihn?", () => { delete S.w[id]; if (wl) S.wl[id] = wl; upd(); }); } return upd(); }
-  if (d.fav) { const id = d.fav; keep(id); const l = favList(true), i = l.items.indexOf(id); if (i > -1) { l.items.splice(i, 1); toast("Kein Liebling mehr", () => { if (!l.items.includes(id)) l.items.splice(i, 0, id); upd(); }); } else { l.items.unshift(id); toast("Zu deinen Lieblingen hinzugefügt"); } return upd(); }
+  if (d.fav) { const id = d.fav, tv = kindOf(id) == "tv"; keep(id); const l = favList(kindOf(id), true), i = l.items.indexOf(id); H.recsDirty = true;
+    if (i > -1) { l.items.splice(i, 1); toast(tv ? "Keine Lieblingsserie mehr" : "Kein Lieblingsfilm mehr", () => { if (!l.items.includes(id)) l.items.splice(i, 0, id); H.recsDirty = true; upd(); }); } else { l.items.unshift(id); toast(tv ? "Zu deinen Lieblingsserien hinzugefügt" : "Zu deinen Lieblingsfilmen hinzugefügt"); }
+    return upd(); }
+  // „Für dich“ nur Filme oder nur Serien
+  if ("reck" in d) { RECK = d.reck == "movie" || d.reck == "tv" ? d.reck : ""; try { RECK ? localStorage.setItem("shemflix_reck", RECK) : localStorage.removeItem("shemflix_reck"); } catch (e) {} delete ALL["fuer-dich"]; return render(); }
   if (d.again) { const id = d.again, ot = S.w[id], on = S.wn?.[id]; keep(id); (S.wn = S.wn || {})[id] = (on || 1) + 1; S.w[id] = Date.now(); toast("Erneut angesehen", () => { S.w[id] = ot; if (on) S.wn[id] = on; else delete S.wn[id]; upd(); }); return upd(); }
   if (d.rvok) { clearTimeout(rvT); save(); RVOK = d.rvok; b.classList.add("ok"); if (/^(rvx|rvl)$/.test(document.activeElement?.id || "")) document.activeElement.blur(); return toast("Rezension gespeichert"); }
   if (d.rvlong) { RVL = RVL == d.rvlong ? null : d.rvlong; refreshSheet(); if (RVL) $("rvl")?.focus(); return; }
   if (d.spoil) { SPO[d.spoil] = 1; return sheetFn ? refreshSheet() : render(); }   // Kritiken stehen auch auf der Startseite, dort gibt es kein Fenster zum Neuzeichnen
   if (d.wl) { const id = d.wl; keep(id); if (S.wl[id]) { const old = S.wl[id]; delete S.wl[id]; toast("Von der Merkliste entfernt", () => { S.wl[id] = old; upd(); }); } else { S.wl[id] = Date.now(); toast("Auf deiner Merkliste", () => { delete S.wl[id]; upd(); }); } return upd(); }
   if (d.rate) { keep(d.rate); const n = +d.n, c = S.r[d.rate]; S.r[d.rate] = c == n ? n - .5 : n; (S.rt = S.rt || {})[d.rate] = Date.now(); if (!S.w[d.rate]) S.w[d.rate] = Date.now(); H.recsDirty = true; return upd(); }
-  if (d.tl) { const f = d.f; keep(f); const l = S.lists.find(l => l.id == d.tl), i = l.items.indexOf(f); if (i > -1) { l.items.splice(i, 1); toast("Aus „" + l.n + "“ entfernt", () => { if (!l.items.includes(f)) l.items.splice(i, 0, f); upd(); }); } else { l.items.push(f); toast("Zu „" + l.n + "“ hinzugefügt"); } return upd(); }
+  if (d.tl) { const f = d.f; keep(f); const l = S.lists.find(l => l.id == d.tl), i = l.items.indexOf(f); if (i > -1) { l.items.splice(i, 1); toast("Aus „" + l.n + "“ entfernt", () => { if (!l.items.includes(f)) l.items.splice(i, 0, f); upd(); }); } else { l.items.push(f); toast("Zu „" + l.n + "“ hinzugefügt"); } if (favKind(l)) H.recsDirty = true; return upd(); }
   if (d.share) { keep(d.share); const m = meta(d.share); srv("send", {id:d.c, film:m}).then(r => { CHAT = r.chat; toast("Gesendet"); openChat(d.c); loadSocial(); }).catch(e => toast(e.message)); return; }
   if (d.chat) return openChat(d.chat);
   if (d.vote) { const i = +d.vote, cur = CHAT.msgs[i].v?.[ACC.name], v = cur == +d.v ? 0 : +d.v; CHAT.msgs[i].v = {...CHAT.msgs[i].v, [ACC.name]:v}; if (!v) delete CHAT.msgs[i].v[ACC.name]; refreshSheet(); srv("vote", {id:CHAT.id, i, v}).then(r => { CHAT = r.chat; refreshSheet(); }).catch(e => toast(e.message)); return; }

@@ -42,6 +42,9 @@ function profile(s, feed) {
   const t = id => { const m = s.meta?.[id]; return m ? `${m.t}${m.y ? " (" + m.y + ")" : ""}${m.k == "tv" ? " [Serie]" : ""}` : null; };
   const rated = Object.entries(s.r || {}).filter(e => s.meta?.[e[0]]).sort((a, b) => b[1] - a[1]);
   const lines = [];
+  // Mit Herz markierte Lieblingsfilme und Lieblingsserien wiegen am stärksten
+  const favs = [...new Set((s.lists || []).filter(l => /liebling|favorit/i.test(l.n || "")).flatMap(l => l.items || []))].map(t).filter(Boolean).slice(0, 30);
+  if (favs.length) lines.push("Erklärte Lieblinge (mit Herz markiert, das wiegt am stärksten):\n" + favs.map(x => "- " + x).join("\n"));
   const love = rated.filter(e => e[1] >= 4).slice(0, 40), meh = rated.filter(e => e[1] <= 2.5).slice(-20);
   if (love.length) lines.push("Liebt (Bewertung von 5):\n" + love.map(e => `- ${t(e[0])}: ${e[1]}`).join("\n"));
   const mid = rated.filter(e => e[1] > 2.5 && e[1] < 4).slice(0, 20);

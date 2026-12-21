@@ -226,7 +226,8 @@ a.chip{color:inherit}
 .skelh{background:var(--card2)}
 .btn{text-decoration:none;justify-content:center}
 .btn[disabled]{opacity:.6;cursor:default}
-.btn.big{min-height:52px;font-size:17px;padding:0 22px}
+/* Die große Zahl „.big“ (Olivgrün) darf große Knöpfe nicht einfärben. Schrift: hell auf dem braunen Knopf, im dunklen Design das Braun der Seite auf Sand (4,9:1) */
+.btn.big{min-height:52px;font-size:17px;padding:0 22px;color:light-dark(var(--onacc),#5c4636)}.btn.g.big{color:var(--acc2)}
 /* Haupt-Aktion */
 .cta{margin-top:16px;border-radius:20px;padding:20px;background:var(--acc);color:var(--onacc);display:grid;gap:14px}
 .cta h2{font-size:clamp(22px,5.4vw,30px);letter-spacing:-.015em}
@@ -509,3 +510,5 @@ select.field{min-height:44px;appearance:auto;font:inherit;font-size:16px;color:v
 .dnum{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:14px 12px;margin:0}
 .dnum>div{display:flex;flex-direction:column;gap:4px;min-width:0}.dnum dd{order:-1;margin:0;font:900 30px/1 Archivo,sans-serif;color:var(--acc2);white-space:nowrap}.dnum dt{color:var(--mute);font-size:13px;line-height:1.3}
 .dst .row{margin:0 -16px;padding-inline:16px;scroll-padding-inline:16px}.dst .hb{max-width:560px}
+/* „Für dich“: Alle, Filme, Serien */
+.reck{padding:0 0 12px}.phead+.reck{padding-top:2px}
