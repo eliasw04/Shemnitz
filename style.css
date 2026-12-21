@@ -292,7 +292,7 @@ details.step summary{cursor:pointer;font-weight:600;min-height:44px;display:flex
 /* Fuß */
 .foot{margin-top:36px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;color:var(--mute);text-align:center}
 .foot nav{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 16px;margin-bottom:8px}
-.foot nav a{font-size:14px;color:var(--ink);min-height:44px;display:inline-flex;align-items:center}
+.foot nav a{font-size:14px;color:var(--ink);min-height:44px;min-width:44px;justify-content:center;display:inline-flex;align-items:center}
 .foot p{max-width:70ch;margin:0 auto;line-height:1.5}
 /* Statische Seiten */
 body.page main.doc{min-height:0;max-width:760px;padding-top:calc(env(safe-area-inset-top) + 12px)}
@@ -483,3 +483,8 @@ select.field{min-height:44px;appearance:auto;font:inherit;font-size:16px;color:v
 .sof{display:flex;gap:8px}.sof .field{flex:1;min-width:0;font-size:16px}
 .lk.sm{font-size:13px;font-weight:500;color:var(--mute)}
 .slname{font-weight:700;font-size:18px;margin:0;overflow-wrap:anywhere}
+/* Empfehlung auf der Titelseite: Grund, Erklärung, Rückmeldung */
+.recc{display:grid;gap:4px}.recc p{margin:0}.recc>.lk{justify-self:start}
+.recw{display:grid;gap:4px;margin-bottom:6px}.recw h4{font-size:14px;margin:6px 0 0}
+.recw ul{margin:0;padding-left:18px;display:grid;gap:4px;font-size:14px;overflow-wrap:anywhere}.recw .lk{justify-self:start}
+[data-recun]{max-width:100%;white-space:normal;text-align:start;overflow-wrap:anywhere}

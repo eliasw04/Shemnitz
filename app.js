@@ -164,13 +164,33 @@ function taste() {
   const g = {};
   for (const [id, r] of Object.entries(S.r)) for (const x of S.meta[id]?.g || []) g[x] = (g[x] || 0) + (r - 2.75);
   for (const id of Object.keys(S.w)) if (!S.r[id]) for (const x of S.meta[id]?.g || []) g[x] = (g[x] || 0) + .3;
+  // „Mehr davon“ und „Weniger davon“ verschieben die Genres dauerhaft
+  for (const [x, v] of Object.entries(S.tb || {})) g[x] = (g[x] || 0) + v * 1.5;
   return g;
 }
 const favGenres = () => Object.entries(taste()).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 3).map(e => +e[0]);
+/* Rückmeldung zu Empfehlungen
+   Dauerhaft (wandert mit dem Konto): S.tb = {Genre: -6 bis 6} für „Mehr davon“ und „Weniger davon“, S.mo = Titel, von denen man mehr will,
+   S.ni = ausgeblendete Titel, S.hp = {Personen-ID: Name} für ausgeblendete Personen.
+   Nur für heute (bleibt auf dem Gerät): „Heute nicht“. */
+const REC = {};      // Titel → warum er vorgeschlagen wurde: {why, seeds, friends, sub, ctx, ai}
+const HPIDS = {};    // ausgeblendete Person → Titel, bei denen sie mitwirkt
+let NN = null, RECOPEN = null;
+const notNow = () => { const d = isoDay(Date.now()); if (!NN || NN.d != d) { try { NN = JSON.parse(localStorage.getItem("shemflix_notnow") || "null"); } catch (e) { NN = null; } if (!NN || NN.d != d || !Array.isArray(NN.ids)) NN = {d, ids:[]}; } return NN; };
+const nnSave = () => { try { localStorage.setItem("shemflix_notnow", JSON.stringify(NN)); } catch (e) {} };
+const hpHit = id => Object.keys(S.hp || {}).find(p => HPIDS[p]?.has(id));
+const recSkip = id => !!(S.w[id] || S.ni?.[id] || notNow().ids.includes(id) || hpHit(id));
+const hpSet = (p, d) => { const cc = d.combined_credits || {}; HPIDS[p] = new Set([...(cc.cast || []), ...(d.known_for_department == "Acting" ? [] : cc.crew || [])].map(r => norm(r)?.id).filter(Boolean)); };
+async function loadHidden() {
+  await Promise.all(Object.keys(S.hp || {}).filter(p => !HPIDS[p]).map(p => api("person/" + p, {append_to_response:"combined_credits"}).then(d => hpSet(p, d)).catch(() => {})));
+}
 async function loadRecs() {
+  await loadHidden();
   const g = taste(), top = favGenres();
   const liked = Object.entries(S.r).filter(e => e[1] >= 4 && S.meta[e[0]]).sort((a, b) => b[1] - a[1]).slice(0, 3).map(e => e[0]);
-  const jobs = liked.map(id => api(kindOf(id) + "/" + numOf(id) + "/recommendations").then(d => list(d, kindOf(id)).map(m => ({m, bonus:2, why:"Weil dir " + S.meta[id].t + " gefallen hat"}))));
+  const more = (S.mo || []).filter(id => S.meta[id] && !liked.includes(id)).slice(0, 3);
+  const jobs = liked.map(id => api(kindOf(id) + "/" + numOf(id) + "/recommendations").then(d => list(d, kindOf(id)).map(m => ({m, bonus:2, why:"Weil dir " + S.meta[id].t + " gefallen hat", seed:{id}}))));
+  jobs.push(...more.map(id => api(kindOf(id) + "/" + numOf(id) + "/recommendations").then(d => list(d, kindOf(id)).map(m => ({m, bonus:2.5, why:"Weil du mehr wie " + S.meta[id].t + " wolltest", seed:{id, more:1}})))));
   if (top.length) {
     jobs.push(api("discover/movie", {with_genres:top.slice(0,2).join("|"), sort_by:"vote_average.desc", "vote_count.gte":800}).then(d => list(d, "movie").map(m => ({m, bonus:0}))));
     jobs.push(api("discover/tv", {with_genres:top.slice(0,2).join("|"), sort_by:"vote_average.desc", "vote_count.gte":400}).then(d => list(d, "tv").map(m => ({m, bonus:0}))));
@@ -183,23 +203,120 @@ async function loadRecs() {
     jobs.push(api("discover/movie", sp).then(d => list(d, "movie").map(m => ({m, bonus:1, sub:true}))));
     jobs.push(api("discover/tv", {...sp, "vote_count.gte":150}).then(d => list(d, "tv").map(m => ({m, bonus:1, sub:true}))));
   }
-  if (FEED) jobs.push(Promise.resolve(FEED.filter(it => it.r >= 4).map(it => ({m:{b:"", s:"", ...it.m}, bonus:1.5 + (it.r - 4), why:it.f + " fand ihn super"}))));
+  if (FEED) jobs.push(Promise.resolve(FEED.filter(it => it.r >= 4).map(it => ({m:{b:"", s:"", ...it.m}, bonus:1.5 + (it.r - 4), why:it.f + " fand ihn super", friend:{f:it.f, r:it.r}}))));
   const all = (await Promise.allSettled(jobs)).flatMap(r => r.value || []);
   const best = new Map();
-  for (const {m, bonus, why, sub} of all) {
-    if (S.w[m.id] || S.ni?.[m.id] || !m.p || !released(m)) continue;
+  for (const {m, bonus, why, sub, seed, friend} of all) {
+    if (recSkip(m.id) || !m.p || !released(m)) continue;
     const gs = m.g.reduce((a, x) => a + (g[x] || 0), 0);
     const tg = m.g.filter(x => (g[x] || 0) > 0 && GN[x]).sort((a, b) => g[b] - g[a])[0];
     const score = gs * 1.2 + m.v + bonus;
-    const o = best.get(m.id);
-    if (!o || o.score < score) best.set(m.id, {m, score, sub: sub || o?.sub, why: why || (tg ? "Weil du " + GN[tg] + " magst" : "Sehr gut bewertet")});
+    // Alle Gründe sammeln (für „Warum wird mir das empfohlen?“), angezeigt wird der stärkste
+    const o = best.get(m.id) || {m, score:-1e9, seeds:[], friends:[]};
+    if (seed && !o.seeds.some(x => x.id == seed.id)) o.seeds.push(seed);
+    if (friend && !o.friends.some(x => x.f == friend.f)) o.friends.push(friend);
+    o.sub = sub || o.sub;
+    if (o.score < score) { o.score = score; o.m = m; o.why = why || (tg ? "Weil du " + GN[tg] + " magst" : "Sehr gut bewertet"); }
+    best.set(m.id, o);
   }
   let res = [...best.values()].sort((a, b) => b.score - a.score).slice(0, 24);
   if (useSubs) {
-    await Promise.all(res.map(async r => { const n = await subName(r.m.id); if (n) { r.sub = true; r.why += " · " + n; } }));
+    await Promise.all(res.map(async r => { const n = await subName(r.m.id); if (n) { r.sub = true; r.subn = n; r.why += " · " + n; } }));
     res = res.filter(r => r.sub).concat(res.filter(r => !r.sub));
   }
-  return res.slice(0, 20);
+  res = res.slice(0, 20);
+  for (const r of res) REC[r.m.id] = {why:r.why, seeds:r.seeds, friends:r.friends, sub:r.subn || null};
+  return res;
+}
+const fmtS = r => String(r).replace(".", ",");
+const genreStat = x => { let n = 0, s = 0; for (const [id, r] of Object.entries(S.r)) if (S.meta[id]?.g?.includes(+x)) { n++; s += r; } return n ? {n, avg:s / n} : null; };
+// Begründung in zwei Teilen: was dauerhaft zum eigenen Geschmack passt und was nur zur Auswahl von heute passt
+function recParts(id) {
+  const r = REC[id], m = meta(id) || {g:[]}, g = taste(), you = [], now = [];
+  if (r.ai) you.push("Die KI hat gelesen, was du gesehen und bewertet hast, und den Tipp selbst begründet.");
+  for (const s of (r.seeds || []).slice(0, 2)) { const t = S.meta[s.id]?.t; if (t) you.push(s.more ? `Du wolltest mehr wie „${t}“.` : `Ähnlich wie „${t}“${S.r[s.id] ? `, dem du ${fmtS(S.r[s.id])} Sterne gegeben hast` : ", das du mochtest"}.`); }
+  for (const x of (m.g || []).filter(x => GN[x] && (g[x] || 0) > 0).sort((a, b) => g[b] - g[a]).slice(0, 2)) {
+    const st = genreStat(x), tb = (S.tb?.[x] || 0) > 0;
+    you.push(`${GN[x]}: ` + (st ? `${st.n} Titel von dir bewertet, im Schnitt ${fmtV(st.avg)} Sterne${tb ? ", und du wolltest mehr davon" : ""}.` : tb ? "Du wolltest mehr davon." : "Davon hast du schon einiges gesehen."));
+  }
+  for (const f of r.friends || []) you.push(`${f.f} hat ${fmtS(f.r)} Sterne vergeben.`);
+  const c = r.ctx;
+  if (c) {
+    if (c.like) now.push(`Ähnlich wie „${c.like}“, das du eingegeben hast.`);
+    if (c.hits?.length) now.push(`Passt zu eurer Auswahl: ${c.hits.join(", ")}.`);
+    if (c.time) now.push(`Passt in eure Zeit: ${c.time}.`);
+    if (c.who) now.push("Kommt bei vielen gut an, das hilft, wenn mehrere mitschauen.");
+  }
+  if (r.sub) (c ? now : you).push(`Läuft in deinem Abo: ${r.sub}.`);
+  return {you, now, gen:m.v && m.vc ? `TMDB-Bewertung ${fmtV(m.v)} von 10 bei ${m.vc.toLocaleString("de-DE")} Stimmen.` : ""};
+}
+// Karte auf der Titelseite eines vorgeschlagenen Titels: kurzer Grund, aufklappbare Erklärung, Rückmeldung
+const recCard = id => {
+  const r = REC[id]; if (!r || recSkip(id)) return "";
+  const op = RECOPEN == id, p = op ? recParts(id) : null, li = a => a.map(x => `<li>${esc(x)}</li>`).join(""), mo = !!S.mo?.includes(id);
+  return `<div class="card recc"><p><b>${r.ctx ? "Vorschlag für heute" : r.ai ? "Tipp der KI" : "Für dich empfohlen"}</b><span class="note"> · ${esc(r.why)}</span></p>
+   <button class="lk" data-recwhy="${id}" aria-expanded="${op}">Warum wird mir das empfohlen?</button>
+   ${op ? `<div class="recw">${p.you.length ? `<h4>Passt zu deinem Geschmack</h4><ul>${li(p.you)}</ul>` : ""}${p.now.length ? `<h4>Passt zu heute</h4><ul>${li(p.now)}</ul>` : ""}${p.gen ? `<p class="note">${esc(p.gen)}</p>` : ""}
+    <p class="note">„Mehr davon“ und „Weniger davon“ ändern deine Empfehlungen dauerhaft, „Heute nicht“ gilt nur bis morgen. Stört dich eine Person, tippe sie unter „Besetzung“ an.</p><button class="lk" data-recprefs>Meine Rückmeldungen ansehen</button></div>` : ""}
+   <div class="chips" style="padding:0;flex-wrap:wrap"><button class="chip${mo ? " a" : ""}" data-recfb="more" data-id="${id}" aria-pressed="${mo}">${mo ? "✓ " : ""}Mehr davon</button><button class="chip" data-recfb="less" data-id="${id}">Weniger davon</button><button class="chip" data-recfb="today" data-id="${id}">Heute nicht</button></div></div>`;
+};
+// Ein Vorschlag aus „Was schauen wir heute?“ fällt weg: der nächste rückt nach. Gibt zurück, wie es sich zurücknehmen lässt.
+function tnDrop(id) {
+  const i = (TN.res || []).findIndex(x => x.id == id); if (i < 0) return () => {};
+  const old = TN.res[i], n = TN.pool.shift(); if (n) TN.res[i] = n; else TN.res.splice(i, 1);
+  return () => { if (n && TN.res[i] == n) { TN.pool.unshift(n); TN.res[i] = old; } else TN.res.splice(Math.min(i, TN.res.length), 0, old); };
+}
+function recFb(kind, id) {
+  const m = meta(id); if (!m) return; keep(id);
+  const gs = (m.g || []).slice(0, 3), oldTb = {...(S.tb || {})}, oldMo = [...(S.mo || [])];
+  const bump = v => { const tb = S.tb = S.tb || {}; for (const x of gs) { const n = Math.max(-6, Math.min(6, (tb[x] || 0) + v)); if (n) tb[x] = n; else delete tb[x]; } };
+  const back = () => { S.tb = oldTb; S.mo = oldMo; H.recsDirty = true; };
+  if (kind == "more") {
+    if (S.mo?.includes(id)) { S.mo = S.mo.filter(x => x != id); bump(-1); toast("Rückmeldung zurückgenommen"); }
+    else { S.mo = [id, ...(S.mo || [])].slice(0, 6); bump(1); toast("Du bekommst mehr in dieser Art", () => { back(); upd(); }); }
+  } else if (kind == "less") {
+    bump(-1); S.mo = (S.mo || []).filter(x => x != id); (S.ni = S.ni || {})[id] = Date.now(); const un = tnDrop(id);
+    toast("Weniger davon. Der Titel wird nicht mehr vorgeschlagen", () => { back(); delete S.ni[id]; un(); upd(); });
+  } else {
+    const nn = notNow(); if (!nn.ids.includes(id)) nn.ids.push(id); nnSave(); const un = tnDrop(id);
+    toast("Heute nicht mehr vorgeschlagen", () => { NN.ids = NN.ids.filter(x => x != id); nnSave(); H.recsDirty = true; un(); upd(); });
+  }
+  H.recsDirty = true; upd();
+}
+// Übersicht der eigenen Rückmeldungen mit Zurücksetzen
+function dRecPrefs() {
+  const tb = Object.entries(S.tb || {}).filter(e => GN[e[0]]), more = tb.filter(e => e[1] > 0), less = tb.filter(e => e[1] < 0);
+  const mo = (S.mo || []).filter(id => S.meta[id]), ni = Object.keys(S.ni || {}).sort((a, b) => S.ni[b] - S.ni[a]), hp = Object.entries(S.hp || {}), nn = notNow().ids.filter(id => meta(id));
+  const any = tb.length || mo.length || ni.length || hp.length || nn.length;
+  const chip = (v, txt, lab) => `<button class="chip" data-recun="${esc(v)}" aria-label="${esc(lab)}">${esc(txt)} ${ic("x",14)}</button>`;
+  const sec = (t, note, body) => `<div><h3>${t}</h3>${note ? `<p class="note" style="margin:0 0 8px">${note}</p>` : ""}<div class="chips" style="padding:0;flex-wrap:wrap">${body}</div></div>`;
+  const tname = id => meta(id)?.t || "Titel wird geladen …";
+  return `<div class="db" style="padding-top:22px">${xBtn()}<h2 style="font-size:24px">Deine Rückmeldungen</h2>
+  <p class="note" style="margin:0">Damit steuerst du, was dir vorgeschlagen wird. Tippe einen Eintrag an, um ihn zu entfernen.</p>
+  ${any ? "" : `<p class="empty">Noch keine Rückmeldungen. Bei einem empfohlenen Titel findest du „Mehr davon“, „Weniger davon“ und „Heute nicht“.</p>`}
+  ${more.length || mo.length ? sec("Mehr davon", "", more.map(e => chip("g" + e[0], GN[e[0]], GN[e[0]] + " nicht mehr bevorzugen")).join("") + mo.map(id => chip("o" + id, "Mehr wie " + tname(id), "Mehr wie " + tname(id) + " entfernen")).join("")) : ""}
+  ${less.length ? sec("Weniger davon", "", less.map(e => chip("g" + e[0], GN[e[0]], GN[e[0]] + " wieder normal vorschlagen")).join("")) : ""}
+  ${ni.length ? sec("Ausgeblendete Titel", ni.length > 30 ? `Die neuesten 30 von ${ni.length}.` : "", ni.slice(0, 30).map(id => chip("t" + id, tname(id), tname(id) + " wieder vorschlagen")).join("")) : ""}
+  ${hp.length ? sec("Ausgeblendete Personen", "Titel mit diesen Personen werden nicht vorgeschlagen.", hp.map(([p, n]) => chip("p" + p, n, n + " wieder zulassen")).join("")) : ""}
+  ${nn.length ? sec("Heute nicht", "Gilt nur bis morgen und nur auf diesem Gerät.", nn.map(id => chip("n" + id, tname(id), tname(id) + " heute wieder vorschlagen")).join("")) : ""}
+  ${any ? `<button class="btn g" data-recreset>Alles zurücksetzen</button>` : ""}</div>`;
+}
+function recUn(v) {
+  const k = v[0], x = v.slice(1);
+  if (k == "g") { if (S.tb) delete S.tb[x]; }
+  else if (k == "o") S.mo = (S.mo || []).filter(i => i != x);
+  else if (k == "t") { if (S.ni) delete S.ni[x]; }
+  else if (k == "p") { if (S.hp) delete S.hp[x]; }
+  else if (k == "n") { notNow().ids = NN.ids.filter(i => i != x); nnSave(); }
+  H.recsDirty = true; upd();
+  // Fokus bleibt im Fenster, auch wenn der angetippte Eintrag verschwunden ist
+  (document.querySelector("#pane [data-recun]") || document.querySelector("#pane [data-close]"))?.focus({preventScroll:true});
+}
+function recReset() {
+  const old = {tb:S.tb, mo:S.mo, ni:S.ni, hp:S.hp, nn:[...notNow().ids]};
+  S.tb = {}; S.mo = []; S.ni = {}; S.hp = {}; NN.ids = []; nnSave(); H.recsDirty = true; upd();
+  toast("Rückmeldungen zurückgesetzt", () => { S.tb = old.tb || {}; S.mo = old.mo || []; S.ni = old.ni || {}; S.hp = old.hp || {}; notNow().ids = old.nn; nnSave(); H.recsDirty = true; upd(); });
+  document.querySelector("#pane [data-close]")?.focus({preventScroll:true});
 }
 async function loadHome() {
   H.err = null;
@@ -228,7 +345,7 @@ function loadOscars() {
 // Noch nicht gesehene Oscar-Gewinner, die am besten zum eigenen Geschmack passen (ohne eigene Bewertungen: die bestbewerteten zuerst)
 function oscarPicks() {
   const g = taste(), pers = PERS();
-  return (OSCL || []).filter(m => m.p && !S.w[m.id] && !S.ni?.[m.id])
+  return (OSCL || []).filter(m => m.p && !recSkip(m.id))
     .map(m => ({m, sc:(pers ? (m.g || []).reduce((a, x) => a + (g[x] || 0), 0) * 1.2 : 0) + (m.v || 0) + Math.min(m.n, 8) * .1}))
     .sort((a, b) => b.sc - a.sc).map(x => x.m);
 }
@@ -292,7 +409,7 @@ function pAll() {
   if (MINE[LISTK]) return pMine();
   const L = LD[LISTK]; if (!L) return head() + `<h1>Diese Liste gibt es nicht</h1><p><a class="btn" href="/" data-tab="start">Zur Startseite</a></p>`;
   const A = ALL[LISTK]; if (!A) loadAll(LISTK);
-  return head() + `<div class="phead"><a class="backl" href="/" data-tab="start">${ic("back",18)} Start</a><h1>${esc(L.t)}</h1>${L.sub ? `<p class="note">${esc(L.sub)}</p>` : ""}</div>` +
+  return head() + `<div class="phead"><a class="backl" href="/" data-tab="start">${ic("back",18)} Start</a><h1>${esc(L.t)}</h1>${L.sub ? `<p class="note">${esc(L.sub)}</p>` : ""}${LISTK == "fuer-dich" ? `<button class="lk" data-recprefs>Meine Rückmeldungen</button>` : ""}</div>` +
    (!A || (!A.items.length && A.busy) ? `<div class="grid">${'<div class="skel" aria-hidden="true"></div>'.repeat(12)}</div>`
    : A.err && !A.items.length ? errBox("Die Liste konnte gerade nicht geladen werden.", `data-allmore`)
    : !A.items.length ? `<p class="empty">${esc(L.empty || "Hier ist gerade nichts.")}</p>`
@@ -758,6 +875,7 @@ function dFilm(id) {
   return `<div class="dh"><div class="bg">${m.b ? `<img src="${IMG}w780${esc(m.b)}" alt="" fetchpriority="high">` : art(m)}</div><button class="x" data-close aria-label="Schließen">${ic("x",20)}</button><div style="width:110px;flex:none;z-index:1">${poster(m, "", "110px")}</div><div class="tx"><h2>${esc(title)}</h2>${soon ? `<p class="soonb">Noch nicht veröffentlicht${date ? " · ab " + fmtDate(date) : ""}</p>` : ""}${OSCN[id] ? `<p class="osc oscb">${ic("award",14)}${OSCN[id] > 1 ? OSCN[id] + " Oscars gewonnen" : "Oscar-Gewinner"}</p>` : ""}${sea ? `<p class="seab">${ic("layers",14)}${sea}</p>` : tv && !d ? `<p class="seab ld" aria-hidden="true">&nbsp;</p>` : ""}<p class="tag">${[m.y || date.slice(0, 4), kindName(m), len, fsk ? "FSK " + fsk : ""].filter(Boolean).map(esc).join(" · ")}</p><p class="tag">${esc(gen.join(", "))}</p></div></div>
   <div class="db">
   <div class="btns">${soon ? "" : `<button class="btn${S.w[id] ? " on" : ""}" data-w="${id}" aria-pressed="${!!S.w[id]}">${ic(S.w[id] ? "check" : "eye", 18)} ${S.w[id] ? "Gesehen" : "Als gesehen abhaken"}</button>`}<button class="btn g${S.wl[id] ? " on" : ""}" data-wl="${id}" aria-pressed="${!!S.wl[id]}">${ic("book",18)} ${S.wl[id] ? "Gemerkt" : "Merken"}</button><button class="btn g" data-towhere>${ic("tv",18)} Wo ansehen?</button></div>
+  ${recCard(id)}
   ${S.w[id] && !soon ? `<div class="seenrow"><label for="wd">Gesehen am</label><input type="date" class="field" id="wd" data-id="${id}" value="${isoDay(S.w[id])}" max="${isoDay(Date.now())}"><button class="chip" data-again="${id}">${ic("refresh",14)} Erneut angesehen</button>${(S.wn?.[id] || 1) > 1 ? `<span class="note" aria-live="polite">${S.wn[id]}× gesehen</span>` : ""}</div>` : ""}
   ${soon ? "" : `<div><h3 id="rate-h">Deine Bewertung</h3><div class="raterow"><div class="rate" role="group" aria-labelledby="rate-h">${[1,2,3,4,5].map(n => `<button data-rate="${id}" data-n="${n}" class="${r >= n ? "f" : r >= n - .5 ? "h" : ""}" aria-label="${n} ${n == 1 ? "Stern" : "Sterne"}" aria-pressed="${r >= n - .5}">★</button>`).join("")}</div><button class="favb${fav ? " on" : ""}" data-fav="${id}" aria-pressed="${fav}">${ic("heart",18)} ${fav ? "Liebling" : "Als Liebling"}</button></div><p class="note" aria-live="polite">${r ? String(r).replace(".", ",") + " von 5 Sternen · nochmal tippen für halbe Sterne" : "Tippe auf einen Stern"}</p>
    ${r || S.w[id] ? `<label class="sr" for="rvx">Kurzreaktion</label><textarea class="field rvx" id="rvx" data-id="${id}" rows="2" maxlength="${RVMAX}" placeholder="Kurzreaktion für deine Freunde (optional)">${esc(rw.x)}</textarea>
@@ -1283,16 +1401,18 @@ let TN = {kinds:["movie"], moods:[], genres:[], time:2, who:0, likes:[], q:"", s
 const tog = (arr, v) => arr.includes(v) ? arr.filter(x => x != v) : [...arr, v];
 const tnIds = k => { const col = k == "movie" ? 1 : 2; return [...new Set([...TN.moods.map(i => MOODS[i][col]), ...TN.genres.map(i => GENRES[i][col])].flat())]; };
 // Ähnlichkeit zu Titeln, die man hoch bewertet hat
+// Ergebnis: vorgeschlagener Titel → der eigene Titel, dem er ähnelt
 async function likedSimilar() {
   const liked = Object.entries(S.r).filter(e => e[1] >= 4 && S.meta[e[0]]).sort((a, b) => b[1] - a[1] || (S.rt?.[b[0]] || 0) - (S.rt?.[a[0]] || 0)).slice(0, 5).map(e => e[0]);
   const map = new Map();
-  await Promise.all(liked.map(id => api(kindOf(id) + "/" + numOf(id) + "/recommendations").then(d => list(d, kindOf(id)).forEach(m => { if (!map.has(m.id)) map.set(m.id, S.meta[id].t); })).catch(() => {})));
+  await Promise.all(liked.map(id => api(kindOf(id) + "/" + numOf(id) + "/recommendations").then(d => list(d, kindOf(id)).forEach(m => { if (!map.has(m.id)) map.set(m.id, id); })).catch(() => {})));
   return map;
 }
 async function rollTonight() {
   TN.busy = true; TN.res = null; TN.note = ""; refreshSheet();
   const kinds = TN.kinds.length ? TN.kinds : ["movie", "tv"], useSubs = S.subs?.length && S.onlySubs;
-  const pool = new Map(), add = (m, extra = {}) => { if (!m.p || S.w[m.id] || S.ni?.[m.id] || !released(m) || !kinds.includes(m.k)) return; const o = pool.get(m.id) || {m, like:null, sub:false}; Object.assign(o, extra); pool.set(m.id, o); };
+  await loadHidden().catch(() => {});
+  const pool = new Map(), add = (m, extra = {}) => { if (!m.p || recSkip(m.id) || !released(m) || !kinds.includes(m.k)) return; const o = pool.get(m.id) || {m, like:null, sub:false}; Object.assign(o, extra); pool.set(m.id, o); };
   try {
     const jobs = [];
     // 1) „Ähnlich wie …“: Empfehlungen und ähnliche Titel zu den eingegebenen Titeln
@@ -1305,7 +1425,7 @@ async function rollTonight() {
       if (ids.length) base.with_genres = ids.join("|");
       if (t) base["with_runtime.lte"] = t;
       const variants = useSubs ? [{...base, with_watch_providers:subIds().join("|"), with_watch_monetization_types:"flatrate|free|ads"}, base] : [base];
-      variants.forEach((v, vi) => [1, 2].forEach(page => jobs.push(api("discover/" + k, {...v, page}).then(d => list(d, k).forEach(m => add(m, vi == 0 && useSubs ? {sub:true} : {}))).catch(() => {}))));
+      variants.forEach((v, vi) => [1, 2].forEach(page => jobs.push(api("discover/" + k, {...v, page}).then(d => list(d, k).forEach(m => add(m, vi == 0 && useSubs ? {sub:true, disc:true} : {disc:true}))).catch(() => {}))));
     }
     await Promise.all(jobs);
     // Nach eigenem Geschmack ordnen
@@ -1314,11 +1434,13 @@ async function rollTonight() {
     let r = [...pool.values()].map(o => {
       const m = o.m, want = tnIds(m.k), hits = want.filter(x => m.g.includes(x)).length;
       const gs = m.g.reduce((a, x) => a + (g[x] || 0), 0), top = m.g.filter(x => (g[x] || 0) > 0 && GN[x]).sort((a, b) => g[b] - g[a])[0];
-      const why = o.like ? "Ähnlich wie " + o.like : sim.has(m.id) ? "Ähnlich wie " + sim.get(m.id) + ", das du mochtest" : fav.has(m.id) ? "Deine Freunde lieben ihn" : top ? "Passt zu deiner Vorliebe für " + GN[top] : "Sehr gut bewertet: ★ " + m.v;
+      const simT = sim.has(m.id) ? S.meta[sim.get(m.id)]?.t : "";
+      const why = o.like ? "Ähnlich wie " + o.like : simT ? "Ähnlich wie " + simT + ", das du mochtest" : fav.has(m.id) ? "Deine Freunde lieben ihn" : top ? "Passt zu deiner Vorliebe für " + GN[top] : "Sehr gut bewertet: ★ " + m.v;
       const score = gs * 1.2 + (o.like ? 4 : 0) + (sim.has(m.id) ? 2.5 : 0) + (fav.has(m.id) ? 1.5 : 0) + hits * 1.5 - (want.length && !hits ? 3 : 0)
         + m.g.filter(x => likedG.has(x)).length * .5 + (o.sub ? 1.5 : 0) + m.v * .8 + Math.random() * 1.2
         + (TN.who ? Math.log10(m.vc + 1) * .7 - (TN.who == 2 && m.g.includes(27) ? 1.5 : 0) : 0);   // zu zweit/Gruppe: eher Titel, die vielen gefallen
-      return {m, score, why, sub:o.sub};
+      const ctx = {like:o.like || "", hits:[...new Set(want.filter(x => m.g.includes(x)).map(x => GN[x]).filter(Boolean))], time:o.disc && TIMES[TN.time][1] ? TIMES[TN.time][0] : "", who:TN.who};
+      return {m, score, why, sub:o.sub, ctx, seeds:simT ? [{id:sim.get(m.id)}] : [], friends:(FEED || []).filter(x => x.id == m.id && x.r >= 4).map(x => ({f:x.f, r:x.r}))};
     }).sort((a, b) => b.score - a.score).slice(0, 18);
     if (useSubs) {
       await Promise.all(r.map(async x => { x.on = await subName(x.m.id); }));
@@ -1328,7 +1450,7 @@ async function rollTonight() {
     const top = r.slice(0, 7);
     for (let i = top.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [top[i], top[j]] = [top[j], top[i]]; }
     const pick = top.slice(0, 3).sort((a, b) => b.score - a.score), rest = r.filter(x => !pick.includes(x));
-    const fin = x => Object.assign(x.m, {why:x.why, on:x.on || null});
+    const fin = x => { REC[x.m.id] = {why:x.why, ctx:x.ctx, seeds:x.seeds, friends:x.friends, sub:x.on || null}; return Object.assign(x.m, {why:x.why, on:x.on || null}); };
     TN.res = pick.map(fin); TN.pool = rest.map(fin);
     [...TN.res, ...TN.pool].forEach(DETmeta);
   } catch (e) { TN.res = []; TN.note = "Gerade konnte nichts geladen werden."; }
@@ -1364,15 +1486,21 @@ function dTonight() {
   <div id="tnres" aria-live="polite">
   ${TN.note ? `<p class="note" style="margin:0">${esc(TN.note)}</p>` : ""}
   ${TN.res ? (TN.res.length ? `<h3 class="sr">Deine Vorschläge</h3><div class="list">${TN.res.map((m, i) => `<article class="card tnr" aria-label="${esc(m.t)}"><a class="tnp" href="${hrefOf(m)}" data-open="${m.id}" tabindex="-1" aria-hidden="true">${poster(m, "", "80px")}</a><div class="m"><h4><a href="${hrefOf(m)}" data-open="${m.id}">${esc(m.t)}</a></h4><p class="tm">${esc([m.y, kindName(m), m.g.map(g => GN[g]).filter(Boolean).slice(0, 2).join(", ")].filter(Boolean).join(" · "))}${m.v ? " · " + scoreTxt(m.v) : ""}</p>${m.why ? `<p class="whyb">${esc(m.why)}</p>` : ""}${m.on ? `<p class="note" style="color:var(--acc2);margin:0">In deinem Abo: ${esc(m.on)}</p>` : ""}<p class="note" style="margin:2px 0 0">${esc((m.s || "").slice(0, 140).replace(/\s\S*$/, ""))}${(m.s || "").length > 140 ? " …" : ""}</p>
-     <div class="btns sm"><a class="btn" href="${hrefOf(m)}" data-open="${m.id}" data-where>Wo ansehen?</a><button class="btn g" data-wl="${m.id}" aria-pressed="${!!S.wl[m.id]}">${S.wl[m.id] ? "Gemerkt" : "Merken"}</button><button class="chip" data-ni="${m.id}" data-tni="${i}">Nicht interessiert</button><button class="chip" data-tnnext="${i}"${TN.pool.length ? "" : " disabled"}>Neuer Vorschlag</button></div></div></article>`).join("")}</div>
+     <div class="btns sm"><a class="btn" href="${hrefOf(m)}" data-open="${m.id}" data-where>Wo ansehen?</a><button class="btn g" data-wl="${m.id}" aria-pressed="${!!S.wl[m.id]}">${S.wl[m.id] ? "Gemerkt" : "Merken"}</button><button class="chip" data-tnseen="${i}">Schon gesehen</button><button class="chip" data-ni="${m.id}" data-tni="${i}">Nicht interessiert</button><button class="chip" data-tnnext="${i}"${TN.pool.length ? "" : " disabled"}>Neuer Vorschlag</button></div></div></article>`).join("")}</div>
    ${ACC && CHATL?.length ? `<div><h3>Gruppe abstimmen lassen</h3><div class="chips" style="padding-top:0;flex-wrap:wrap">${CHATL.map(c => `<button class="chip" data-tnshare="${esc(c.id)}">${ic("send",14)} ${esc(chatName(c))}</button>`).join("")}</div></div>` : ""}` : `<p class="empty">Nichts Passendes gefunden. Probier eine andere Auswahl.</p>`) : ""}
   </div></div>`;
 }
 // Einzelnen Vorschlag austauschen
 function tnNext(i) { const n = TN.pool.shift(); if (!n) return toast("Keine weiteren Vorschläge, würfle neu"); TN.res[i] = n; refreshSheet(); }
+// „Schon gesehen“ bei einem Vorschlag: abhaken, der nächste rückt nach
+function tnSeen(i) {
+  const m = TN.res?.[i]; if (!m) return; remember(m);
+  const wl = S.wl[m.id]; S.w[m.id] = Date.now(); delete S.wl[m.id]; const un = tnDrop(m.id); H.recsDirty = true; upd();
+  toast("Abgehakt. Bewerten kannst du ihn auf seiner Seite", () => { delete S.w[m.id]; if (wl) S.wl[m.id] = wl; un(); upd(); });
+}
 // „Nicht interessiert“: wird nicht mehr vorgeschlagen, mit Rückgängig
 function notInterested(id, i) {
-  (S.ni = S.ni || {})[id] = Date.now(); const old = i != null ? TN.res[i] : null; save(); H.recsDirty = true;
+  keep(id); (S.ni = S.ni || {})[id] = Date.now(); const old = i != null ? TN.res[i] : null; save(); H.recsDirty = true;
   if (i != null) { const n = TN.pool.shift(); if (n) TN.res[i] = n; else TN.res.splice(i, 1); refreshSheet(); }
   toast("Wird nicht mehr vorgeschlagen", () => { delete S.ni[id]; save(); if (old && i != null) { if (TN.res[i] && TN.res[i] != old) TN.pool.unshift(TN.res[i]); TN.res[i] = old; refreshSheet(); } toast("Wiederhergestellt"); });
 }
@@ -1386,6 +1514,7 @@ function dPerson() {
   const dept = {Acting:"Schauspiel", Directing:"Regie", Writing:"Drehbuch", Production:"Produktion"}[p.known_for_department] || "";
   return `<div class="db" style="padding-top:22px">${x}<div class="li">${p.profile_path ? `<img class="pimg" src="${IMG}w185${esc(p.profile_path)}" alt="" width="72" height="72">` : ""}<div class="m"><h2>${esc(p.name)}</h2><span>${esc([dept, p.birthday ? "geboren " + fmtDate(p.birthday) : ""].filter(Boolean).join(" · "))}</span></div></div>
    ${p.biography ? `<p style="margin:0">${esc(p.biography.slice(0, 420).replace(/\s\S*$/, ""))}${p.biography.length > 420 ? " …" : ""}</p>` : ""}
+   <p style="margin:0"><button class="chip${S.hp?.[p.id] ? " a" : ""}" data-hideperson="${p.id}" aria-pressed="${!!S.hp?.[p.id]}">${S.hp?.[p.id] ? "✓ In Empfehlungen ausgeblendet" : "In Empfehlungen ausblenden"}</button></p>
    <h3>Bekannt aus</h3>${cr.length ? `<div class="grid">${cr.map(m => tile(m)).join("")}</div>` : `<p class="note">Keine Titel gefunden.</p>`}</div>`;
 }
 
@@ -1810,7 +1939,7 @@ async function loadAI(fresh, cachedOnly) {
     const r = await fetch("/api/ai", {method:"POST", headers:{"Content-Type":"application/json", Authorization:"Bearer " + ACC.token}, body:JSON.stringify({fresh, cachedOnly})});
     const j = await r.json().catch(() => ({error:"Keine Verbindung"}));
     if (!r.ok) throw new Error(j.error || "Fehler");
-    if (j.items) { AIR.data = j; j.items.forEach(x => DETmeta(x.m)); }
+    if (j.items) { AIR.data = j; j.items.forEach(x => { DETmeta(x.m); if (!REC[x.m.id]) REC[x.m.id] = {why:x.why, ai:1}; }); }
   } catch (e) { if (!cachedOnly) AIR.err = e.message; }
   AIR.busy = false; render();
 }
@@ -1819,7 +1948,7 @@ function aiSection() {
   const d = AIR.data;
   return `<div class="sec"><h2>Tipps für dich</h2>${d?.items?.length ? `<button class="chip" data-ai="fresh">Neue Tipps</button>` : ""}</div>` +
    (AIR.busy ? `<div class="card"><b>Die KI schaut sich deinen Geschmack an …</b><p class="note" style="margin:4px 0 0">Das dauert etwa 20 bis 40 Sekunden.</p></div>${skel(4)}`
-   : d?.items?.length ? `${d.intro ? `<p class="aiintro">${esc(d.intro)}</p>` : ""}<div class="row">${d.items.map(x => `<button class="tile wide" data-open="${esc(x.m.id)}">${poster(x.m)}<div class="t">${esc(x.m.t)}</div><div class="why">${esc(x.why)}</div></button>`).join("")}</div>`
+   : d?.items?.length ? `${d.intro ? `<p class="aiintro">${esc(d.intro)}</p>` : ""}<div class="row">${d.items.filter(x => !recSkip(x.m.id)).map(x => `<button class="tile wide" data-open="${esc(x.m.id)}">${poster(x.m)}<div class="t">${esc(x.m.t)}</div><div class="why">${esc(x.why)}</div></button>`).join("")}</div>`
    : `<div class="card" style="display:grid;gap:10px"><span class="note">Eine KI schaut sich an, was du gesehen und bewertet hast, und schlägt dir passende Filme und Serien mit persönlicher Begründung vor.${Object.keys(S.r).length < 3 ? " Tipp: Bewerte vorher ein paar Titel." : ""}</span>${AIR.err ? `<span style="color:var(--acc)">${esc(AIR.err)}</span>` : ""}<div><button class="btn" data-ai="go">Tipps holen</button></div></div>`);
 }
 
@@ -2103,6 +2232,18 @@ document.addEventListener("click", e => {
   if (d.detretry) { delete DET[d.detretry]; refreshSheet(); return loadDetail(d.detretry); }
   if (d.person) { PERSON = null; open(dPerson); api("person/" + d.person, {append_to_response:"combined_credits"}).then(p => { PERSON = p; refreshSheet(); $("pane").setAttribute("aria-label", p.name); }).catch(() => { PERSON = {_err:true}; refreshSheet(); }); return; }
   if (d.ni) return notInterested(d.ni, d.tni != null ? +d.tni : null);
+  if (d.tnseen) return tnSeen(+d.tnseen);
+  if (d.recwhy) { RECOPEN = RECOPEN == d.recwhy ? null : d.recwhy; return refreshSheet(); }
+  if (d.recfb) return recFb(d.recfb, d.id);
+  if ("recprefs" in d) { open(dRecPrefs); return ensureMeta([...Object.keys(S.ni || {}).sort((a, b) => S.ni[b] - S.ni[a]).slice(0, 30), ...notNow().ids]).then(refreshSheet); }
+  if (d.recun) return recUn(d.recun);
+  if ("recreset" in d) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich alles zurücksetzen?"; return; } return recReset(); }
+  if (d.hideperson) {
+    const p = d.hideperson, n = PERSON?.name || ""; S.hp = S.hp || {};
+    if (S.hp[p]) { delete S.hp[p]; toast(n + " wird wieder berücksichtigt"); }
+    else { if (Object.keys(S.hp).length >= 30) return toast("Mehr als 30 Personen lassen sich nicht ausblenden"); S.hp[p] = n; if (PERSON?.combined_credits) hpSet(p, PERSON); toast("Titel mit " + n + " werden nicht mehr vorgeschlagen", () => { delete S.hp[p]; H.recsDirty = true; upd(); }); }
+    H.recsDirty = true; return upd();
+  }
   if (d.tnnext) return tnNext(+d.tnnext);
   // Likes und Kommentare
   if (d.solike) {
