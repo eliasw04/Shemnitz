@@ -488,3 +488,9 @@ select.field{min-height:44px;appearance:auto;font:inherit;font-size:16px;color:v
 .recw{display:grid;gap:4px;margin-bottom:6px}.recw h4{font-size:14px;margin:6px 0 0}
 .recw ul{margin:0;padding-left:18px;display:grid;gap:4px;font-size:14px;overflow-wrap:anywhere}.recw .lk{justify-self:start}
 [data-recun]{max-width:100%;white-space:normal;text-align:start;overflow-wrap:anywhere}
+/* Serien: Staffeln bewerten, gemeinsamer Fortschritt in Gruppen */
+.srh{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
+.srl{list-style:none;margin:0;padding:0;display:grid;gap:8px}.srl li{display:grid;gap:2px}
+.gser{display:grid;gap:8px;padding:12px}.gser .m span:empty{display:none}
+.gser ul{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:14px}
+.gser ul li{display:flex;justify-content:space-between;gap:12px}.gser ul li>span:first-child{font-weight:600;overflow-wrap:anywhere}.gser ul .note{text-align:end}

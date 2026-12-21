@@ -316,6 +316,28 @@ const A = {
     for (const tg of Object.keys(my)) { const st = soStat(my, tg, u); if (st.lk || st.nc) mine[tg] = st; }
     return { items: items.slice(0, 60), mine };
   },
+  // Serien-Fortschritt in einer Gruppe: Serien, bei denen mindestens zwei aus der Runde Folgen abgehakt haben, und wie weit jede Person ist.
+  // Gezeigt werden nur man selbst und die eigenen Freunde in der Gruppe (ohne Blockierte).
+  async groupSeries(req, b) {
+    const u = await who(req), c = await chatOf(String(b.id), u);
+    const [fr, off] = await Promise.all([one("SMEMBERS", "friends:" + u), hidden(u)]);
+    const frs = new Set(fr || []), mem = c.members.filter(m => m == u || (frs.has(m) && !off.has(m))).slice(0, GROUP_MAX);
+    const states = await redis(...mem.map(m => ["GET", "state:" + m]));
+    const by = new Map();
+    mem.forEach((f, i) => {
+      let s = null; try { s = states[i] ? JSON.parse(states[i]) : null; } catch (e) {}
+      for (const [id, e] of Object.entries(s?.ep || {})) {
+        const m = s.meta?.[id]; if (!m || !/^t\d{1,9}$/.test(id) || !(e?.n > 0)) continue;
+        const o = by.get(id) || { m: { id, k: "tv", t: String(m.t || "").slice(0, 200), y: m.y || "", d: m.d || "", g: m.g || [], p: m.p || "", b: "", v: m.v || 0 }, who: [] };
+        const st = s.st?.[id];
+        o.who.push({ f, s: +e.s || 1, e: +e.e || 0, n: +e.n || 0, done: !!e.done, st: st == "p" || st == "a" ? st : "" });
+        by.set(id, o);
+      }
+    });
+    const items = [...by.values()].filter(o => o.who.length >= 2).sort((a, b) => b.who.length - a.who.length || a.m.t.localeCompare(b.m.t)).slice(0, 12);
+    for (const o of items) o.who.sort((a, b) => b.n - a.n);
+    return { items };
+  },
   // Für den Suchfilter „Von Freunden“: Titel, die Freunde bewertet oder in einer öffentlichen Liste haben (ohne Merkliste, ohne private Listen)
   async friendTitles(req) {
     const u = await who(req), fr = (await one("SMEMBERS", "friends:" + u)) || [];

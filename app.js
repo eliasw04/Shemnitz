@@ -515,12 +515,14 @@ function pStart() {
   const hero = recs?.find(r => r.m.b)?.m || ROWS.angesagt?.items?.find(m => m.b) || recs?.[0]?.m || ROWS.angesagt?.items?.[0];
   const skip = new Set(hero ? [hero.id] : []);
   const fr = FEED?.filter(it => it.r >= 4) || [], rvs = ACC ? (FEED || []).filter(it => (it.x || it.l) && !hid(it.f, it.id)) : [];
+  const cont = watching().filter(([id]) => !S.st?.[id]);
   return head(seen ? `<span class="pill">${ic("eye",16)} ${seen} gesehen</span>` : "") +
    `<h1 class="sr">Shemflix: Filme und Serien gemeinsam entdecken</h1>` +
    `<a class="search sbtn" href="/suche" data-tab="search">${ic("search",20)}<span>Film, Serie oder Person suchen</span></a>` +
    (hero ? `<section class="hero" aria-labelledby="hero-t"><div class="bg${COLD && sheetFn ? " skelh" : ""}">${COLD && sheetFn ? "" : hero.b ? `<img src="${IMG}w1280${esc(hero.b)}" srcset="${IMG}w780${esc(hero.b)} 780w, ${IMG}w1280${esc(hero.b)} 1280w" sizes="(min-width:1100px) 1068px, 100vw" alt="" fetchpriority="high" decoding="async">` : art(hero)}</div><div class="in"><p class="tag">${pers ? "Für dich" : "Gerade angesagt"} · ${esc([hero.y, kindName(hero)].filter(Boolean).join(" · "))}${hero.v ? " · " + scoreTxt(hero.v) : ""}</p><h2 id="hero-t">${esc(hero.t)}</h2><p>${esc((hero.s || "").slice(0, 200).replace(/\s\S*$/, ""))}${(hero.s || "").length > 200 ? " …" : ""}</p><div class="btns"><a class="btn" href="${hrefOf(hero)}" data-open="${hero.id}" data-where>${ic("tv",18)} Wo ansehen?</a><button class="btn g" data-wl="${hero.id}" aria-pressed="${!!S.wl[hero.id]}">${ic("book",18)} ${S.wl[hero.id] ? "Gemerkt" : "Merken"}</button></div></div></section>`
      : ROWS.angesagt?.err ? "" : `<div class="hero skelh" aria-hidden="true"></div>`) +
    `<section class="cta" aria-labelledby="cta-t"><div><h2 id="cta-t">Finde in 30 Sekunden deinen nächsten Film</h2><p>Wähle Stimmung, verfügbare Zeit und Genre und erhalte drei passende Vorschläge.</p></div><button class="btn big" data-tonight>${ic("dice",20)} Empfehlungen starten</button></section>` +
+   (cont.length ? `<section aria-labelledby="h-weiter"><div class="sec"><div><h2 id="h-weiter">Weiterschauen</h2><p>Serien, bei denen du mittendrin bist</p></div></div>${rowWrap("weiter", "Weiterschauen", cont.slice(0, 12).map(([id, e]) => tile(S.meta[id], e.e == 0 ? `Weiter mit Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`)).join(""))}</section>` : "") +
    (pers ? (H.err ? errBox(H.err, "data-retry") : rowSec("fuer-dich", {items:recs?.map(r => Object.assign({}, r.m, {why:r.why})), skip, sub:`Aus deinen ${nR} Bewertungen${S.subs?.length && S.onlySubs ? ", deine Abos zuerst" : ""}`}))
      : rowSec("top-filme", {t:"Beliebte Empfehlungen", sub:nR ? `Persönliche Tipps ab 5 Bewertungen, dir fehlen noch ${5 - nR}` : "Bewerte 5 Titel, dann bekommst du persönliche Empfehlungen", skip})) +
    aiSection() +
@@ -731,11 +733,11 @@ function pLists() {
   // Reihen zeigen höchstens 20 Titel (sonst wird die Seite bei vielen Titeln schwer und hakt), alle stehen unter „Alle anzeigen“.
   const strip = (ids, emp) => ids.length ? `<div class="row">${ids.slice(0, 20).map(i => tile(S.meta[i], S.r[i] ? stars(S.r[i]) : "")).join("")}</div>` : `<p class="empty">${emp}</p>`;
   const sec = (key, n) => `<div class="sec"><div><h2>${MINE[key].t}</h2><p>${n} Titel</p></div>${n > 3 ? `<a class="more" href="/liste/${key}" data-all="${key}">Alle anzeigen<span class="sr"> (${MINE[key].t})</span></a>` : ""}</div>`;
-  const yr = new Date().getFullYear(), watching = Object.entries(S.ep || {}).filter(([id, e]) => S.meta[id] && !e.done);
+  const yr = new Date().getFullYear(), wa = watching().filter(([id]) => S.st?.[id] != "a").sort((a, b) => (S.st?.[a[0]] ? 1 : 0) - (S.st?.[b[0]] ? 1 : 0));
   return head(`<button class="btn" data-newlist>${ic("plus",18)} Liste</button>`) + `<h1 class="sr">Meine Filme und Serien</h1>` +
    `<div class="btns" style="margin-top:4px"><button class="card tonight" data-year style="flex:1"><span>${ic("chart",26)}</span><span><b>Dein Jahr ${yr}</b><span class="note">Stunden, Genres, Highlights</span></span></button><button class="card tonight" data-subs style="flex:1"><span>${ic("tv",26)}</span><span><b>Meine Abos</b><span class="note">${S.subs?.length ? S.subs.length + " ausgewählt" : "Noch keine gewählt"}</span></span></button></div>` +
    `<button class="card tonight" data-myprof><span>${ic("user",26)}</span><span><b>Mein Profil</b><span class="note">Lieblingsfilme, Bewertungen, häufigste Genres</span></span></button>` +
-   (STANDALONE ? "" : `<button class="card tonight" data-home><span>${ic("phone",26)}</span><span><b>Als App speichern</b><span class="note">Shemflix auf den Home-Bildschirm legen</span></span></button>`) + (watching.length ? `<div class="sec"><h2>Serien, die du schaust</h2></div><div class="row">${watching.map(([id, e]) => tile(S.meta[id], e.e == 0 ? `Weiter mit Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`)).join("")}</div>` : "") +
+   (STANDALONE ? "" : `<button class="card tonight" data-home><span>${ic("phone",26)}</span><span><b>Als App speichern</b><span class="note">Shemflix auf den Home-Bildschirm legen</span></span></button>`) + (wa.length ? `<div class="sec"><h2>Serien, die du schaust</h2></div><div class="row">${wa.map(([id, e]) => tile(S.meta[id], (S.st?.[id] ? "Pausiert · " : "") + (e.e == 0 ? `Weiter mit Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`))).join("")}</div>` : "") +
    sec("gesehen", seen.length) + (seen.length ? strip(seen) : `<div class="card emptyc"><p style="margin:0">Du hast noch nichts als gesehen markiert. Bewerte ein paar Filme, die du kennst, dann werden deine Empfehlungen persönlich.</p><a class="btn" href="/liste/top-filme" data-all="top-filme">Erste Titel bewerten</a></div>`) +
    sec("merkliste", wl.length) + strip(wl, "Hier landet alles, was du noch schauen willst. Tippe bei einem Titel auf „Merken“. Das geht auch ohne Konto.") +
    `<div class="sec"><h2>Meine Listen</h2></div>` + (ACC && SLINV.length ? `<div class="list" style="margin-bottom:10px">${SLINV.map(slInvCard).join("")}</div>` : "") + `<div class="list">${S.lists.map(l => `<button class="card li" data-list="${l.id}"><div style="display:flex">${l.items.slice(0, 3).map(i => S.meta[i]).filter(Boolean).map((m, k) => `<div style="width:44px;margin-left:${k ? -18 : 0}px">${poster(m)}</div>`).join("") || `<div class="av" style="background:var(--card2);color:var(--mute)">${ic("list",20)}</div>`}</div><div class="m"><b>${esc(l.n)}</b><span>${l.items.length} Titel · ${l.pub ? "öffentlich" : "privat"}</span></div>${ic(l.pub ? "globe" : "lock", 18)}</button>`).join("")}${ACC ? (SL || []).map(slCard).join("") : ""}</div>` +
@@ -814,8 +816,11 @@ function setRv(id, patch) {
 }
 // Anzeige einer Kritik (eigene oder von Freunden): Spoiler bleiben zugeklappt, lange Rezensionen klappen auf.
 const SPO = {};
-const rvHtml = (key, v) => {
+// gate = Serie eines fremden Beitrags: Ist man dort noch mittendrin, bleibt die Kritik zugeklappt, bis man sie bewusst öffnet.
+const rvHtml = (key, v, gate) => {
   if (!v?.x && !v?.l) return "";
+  const ge = gate && kindOf(gate) == "tv" && !S.w[gate] ? S.ep?.[gate] : null;
+  if (ge && !ge.done && !SPO["g" + key]) return `<p class="rvq"><button class="chip rvsp" data-spoil="g${esc(key)}">Du bist bei ${ge.e == 0 ? "Staffel " + ge.s : `Staffel ${ge.s}, Folge ${ge.e}`} · Kritik trotzdem lesen</button></p>`;
   if (v.sp && !SPO[key]) return `<p class="rvq"><button class="chip rvsp" data-spoil="${esc(key)}">Enthält Spoiler · anzeigen</button></p>`;
   return `${v.x ? `<p class="rvq">„${esc(v.x)}“</p>` : ""}${v.l ? (SPO["l" + key] ? `<p class="rvq rvlong">${esc(v.l)}</p>` : `<p class="rvq"><button class="chip rvsp" data-spoil="l${esc(key)}">Ganze Rezension lesen</button></p>`) : ""}${v.e ? `<p class="note" style="margin:2px 0 0">bearbeitet</p>` : ""}`;
 };
@@ -829,7 +834,7 @@ const soRow = (name, tg) => {
   return `<div class="sor"><button class="sob${st.me ? " on" : ""}" data-solike="${esc(k)}" aria-pressed="${!!st.me}" aria-label="Gefällt mir${st.lk ? ` (bisher ${st.lk})` : ""}">${ic("heart",16)}<span aria-hidden="true">${st.lk || ""}</span></button><button class="sob" data-sothread="${esc(k)}" aria-label="${st.nc ? (st.nc == 1 ? "1 Kommentar" : st.nc + " Kommentare") + " lesen" : "Kommentieren"}">${ic("chat",16)}<span aria-hidden="true">${st.nc || ""}</span></button></div>`;
 };
 // Kritik eines Freundes als Karte (Startseite)
-const rvCard = it => { const m = meta(it.id) || it.m; return `<div class="card li" style="align-items:flex-start"><button data-open="${esc(it.id)}" aria-label="${esc(m.t)} öffnen" style="width:44px;flex:none">${poster(m)}</button><div class="m"><button data-open="${esc(it.id)}" class="rvt"><b>${esc(m.t)}</b><span>${esc(it.f)}${it.t ? " · " + agoT(it.t) : ""}</span>${it.r ? stars(it.r) : ""}</button>${rvHtml(it.f + it.id, it)}${soRow(it.f, it.id)}</div></div>`; };
+const rvCard = it => { const m = meta(it.id) || it.m; return `<div class="card li" style="align-items:flex-start"><button data-open="${esc(it.id)}" aria-label="${esc(m.t)} öffnen" style="width:44px;flex:none">${poster(m)}</button><div class="m"><button data-open="${esc(it.id)}" class="rvt"><b>${esc(m.t)}</b><span>${esc(it.f)}${it.t ? " · " + agoT(it.t) : ""}</span>${it.r ? stars(it.r) : ""}</button>${rvHtml(it.f + it.id, it, it.id)}${soRow(it.f, it.id)}</div></div>`; };
 let RVALL = false;
 function dFilm(id) {
   const m = meta(id) || {id, k:kindOf(id), t:"", y:"", g:[], p:"", b:"", v:0}, d = DET[id], r = S.r[id] || 0, tv = m.k == "tv";
@@ -892,7 +897,7 @@ function dFilm(id) {
    ${d ? (pv ? prov(pv.flatrate, "Im Abo") + prov(pv.free || pv.ads, "Kostenlos") + prov(pv.rent, "Leihen") + prov(pv.buy, "Kaufen") : `<p class="note">${soon ? "Noch nicht verfügbar, weil der Titel noch nicht erschienen ist." : "Gerade bei keinem Anbieter in " + ccName(cc) + "."}</p>`) : `<p class="note">Lädt …</p>`}
    <p class="note" style="margin:8px 0 0">Angebote für ${ccName(cc)} laut <a href="${esc(pv?.link || "https://www.justwatch.com")}" target="_blank" rel="noopener">JustWatch</a>. Sie können sich ändern und regional abweichen.</p></div>
   ${sim.length ? `<div><h3>Ähnliche Titel</h3>${rowWrap("sim", "Ähnliche Titel", sim.map(x => tile(x)).join(""))}</div>` : ""}
-  ${fr.length ? `<div><h3>Freunde</h3>${fr.map(x => `<div class="li" style="align-items:flex-start">${av(x.f, 32)}<div class="m">${esc(x.f)} ${x.r ? stars(x.r) : ""} <span>${agoT(x.t)}</span>${hid(x.f, id) ? "" : rvHtml(x.f + id, x) + (x.x || x.l ? soRow(x.f, id) : "")}</div></div>`).join("")}</div>` : ""}
+  ${fr.length ? `<div><h3>Freunde</h3>${fr.map(x => `<div class="li" style="align-items:flex-start">${av(x.f, 32)}<div class="m">${esc(x.f)} ${x.r ? stars(x.r) : ""} <span>${agoT(x.t)}</span>${hid(x.f, id) ? "" : rvHtml(x.f + id, x, id) + (x.x || x.l ? soRow(x.f, id) : "")}</div></div>`).join("")}</div>` : ""}
   <div><h3>In Listen</h3><div class="chips" style="padding-top:0;flex-wrap:wrap">${S.lists.map(l => `<button class="chip${inL.includes(l) ? " a" : ""}" data-tl="${l.id}" data-f="${id}" aria-pressed="${inL.includes(l)}">${inL.includes(l) ? "✓ " : "+ "}${esc(l.n)}</button>`).join("")}${(SL || []).map(l => { const on = l.items.some(x => x.m.id == id); return `<button class="chip${on ? " a" : ""}" data-sltl="${esc(l.id)}" data-f="${id}" aria-pressed="${on}">${on ? "✓ " : "+ "}${esc(l.n)} ${ic("users",14)}<span class="sr"> (gemeinsame Liste)</span></button>`; }).join("")}</div></div>
   <div><h3>An Freunde schicken</h3>${!ACC ? `<p class="note">Mit einem Konto kannst du Filme in eure Chats schicken. <button class="chip" data-auth>Konto erstellen</button></p>` : CHATL?.length ? `<div class="chips" style="padding-top:0;flex-wrap:wrap">${CHATL.map(c => `<button class="chip" data-share="${id}" data-c="${esc(c.id)}">${ic("send",14)} ${esc(chatName(c))}</button>`).join("")}</div>` : `<p class="note">Starte zuerst unter „Freunde“ einen Chat.</p>`}</div>
   <p class="note">Daten von TMDB${rat.length ? ", IMDb, Rotten Tomatoes und Metacritic über OMDb" : ""}. Jahr = ursprüngliches Erscheinungsjahr.</p>
@@ -1107,8 +1112,22 @@ function dGroupInfo() {
   ${inv.length ? `<div><h3>Eingeladen</h3><div class="list">${inv.map(([n, by]) => row(n, "Hat noch nicht geantwortet" + (by != me ? " · eingeladen von " + esc(by) : ""), own || by == me ? `<button class="chip" data-uninv="${esc(n)}">Zurückziehen</button>` : "")).join("")}</div></div>` : ""}
   <div><h3>Freunde einladen</h3>${others.length ? `<div class="chips" style="flex-wrap:wrap;padding-top:0">${others.map(f => `<button class="chip${NCPICK.includes(f) ? " a" : ""}" data-pick="${esc(f)}" aria-pressed="${NCPICK.includes(f)}">${esc(f)}</button>`).join("")}</div>
    <div class="btns" style="margin-top:10px"><button class="btn" data-ginvite${NCPICK.length ? "" : " disabled"}>${ic("send",18)} Einladung senden</button></div><p class="note" style="margin:8px 0 0">Eingeladene sind erst dabei, wenn sie annehmen.</p>` : `<p class="note" style="margin:0">${FRIENDS?.length ? "Alle deine Freunde sind schon dabei oder eingeladen." : "Füge zuerst Freunde hinzu, dann kannst du sie einladen."}</p>`}</div>
+  <div><h3>Serien in dieser Gruppe</h3>${gserHtml(c)}</div>
   <div><button class="chip danger" data-leave="${esc(c.id)}">Gruppe verlassen</button>${c.members.length == 1 ? `<p class="note" style="margin:8px 0 0">Du bist allein in der Gruppe. Wenn du gehst, wird sie gelöscht.</p>` : own ? `<p class="note" style="margin:8px 0 0">Wenn du gehst, übernimmt ${esc(c.members.find(m => m != me))} die Gruppe.</p>` : ""}</div>
   </div>`;
+}
+// Gemeinsamer Serien-Fortschritt: Serien, bei denen mindestens zwei aus der Gruppe dabei sind. Wird erst auf Knopfdruck geholt.
+let GSER = null;
+function gserHtml(c) {
+  const g = GSER?.id == c.id ? GSER : null, me = ACC.name;
+  if (!g) return `<p class="note" style="margin:0 0 8px">Seht, wer bei welcher Folge ist und bis wohin ihr ohne Spoiler reden könnt.</p><button class="chip" data-gser>Fortschritt anzeigen</button>`;
+  if (g.busy) return `<p class="note" role="status" style="margin:0">Lädt …</p>`;
+  if (g.err) return `<p class="note" role="alert" style="margin:0 0 8px">${esc(g.err)}</p><button class="chip" data-gser>Erneut versuchen</button>`;
+  if (!g.items.length) return `<p class="note" style="margin:0">Noch keine Serie, bei der mindestens zwei von euch Folgen abgehakt haben. Sichtbar sind du und deine Freunde in dieser Gruppe.</p>`;
+  return `<div class="list">${g.items.map(x => { const low = x.who[x.who.length - 1], all = x.who.every(w => w.done);
+    return `<div class="card gser"><button class="li" data-open="${esc(x.m.id)}" aria-label="${esc(x.m.t)} öffnen"><span style="width:44px;flex:none">${poster(x.m)}</span><span class="m"><b>${esc(x.m.t)}</b><span>${all ? "Alle sind durch" : low.e == 0 && low.n == 0 ? "" : `Alle haben gesehen bis: ${esc(epTxt({...low, done:false}))}`}</span></span></button>
+     <ul>${x.who.map(w => `<li><span>${w.f == me ? "Du" : esc(w.f)}</span><span class="note">${esc(epTxt(w))}${w.st && !w.done ? " · " + STN[w.st].toLowerCase() : ""}</span></li>`).join("")}</ul></div>`; }).join("")}</div>
+   <p class="note" style="margin:8px 0 0">Sichtbar sind du und deine Freunde in dieser Gruppe.</p>`;
 }
 // Sterne zum Bewerten in der Gruppe
 function grateHtml(x, i, st) {
@@ -1161,7 +1180,7 @@ function dProfile() {
   <div><h3>Bewertungen</h3>${p.rated ? `<div class="months dist" role="img" aria-label="Verteilung der Bewertungen: ${distTxt}">${dist.map((n, i) => `<div><b>${n || ""}</b><i style="height:${n / dmax * 78}%"></i><span>${i % 2 ? (i + 1) / 2 : i ? String((i + 1) / 2).replace(".5", "½") : "½"}</span></div>`).join("")}</div><p class="note" style="margin:6px 0 0">Sterne von ½ bis 5, darüber die Anzahl der Titel.</p>` : `<p class="note" style="margin:0">Noch nichts bewertet.</p>`}</div>
   ${p.top?.length ? row("Am besten bewertet", p.top, m => stars(m.r)) : ""}
   ${gs.length ? `<div><h3>Häufigste Genres</h3>${gs.map(([g, n]) => `<div class="hb"><span>${esc(GN[g])}</span><i style="width:${n / gmax * 100}%"></i><b>${n}</b></div>`).join("")}</div>` : ""}
-  ${rvs.length ? `<div><h3>Kritiken</h3><div class="list">${rvs.map(m => `<div class="card li" style="align-items:flex-start"><button data-open="${esc(m.id)}" aria-label="${esc(m.t)} öffnen" style="width:44px;flex:none">${poster(m)}</button><div class="m"><button data-open="${esc(m.id)}" class="rvt"><b>${esc(m.t)}</b>${m.r ? stars(m.r) : ""}</button>${rvHtml(p.name + m.id, own ? {...m, sp:0} : m)}${own && m.sp ? `<p class="note" style="margin:2px 0 0">Als Spoiler markiert</p>` : ""}${soRow(p.name, m.id)}</div></div>`).join("")}</div></div>` : ""}
+  ${rvs.length ? `<div><h3>Kritiken</h3><div class="list">${rvs.map(m => `<div class="card li" style="align-items:flex-start"><button data-open="${esc(m.id)}" aria-label="${esc(m.t)} öffnen" style="width:44px;flex:none">${poster(m)}</button><div class="m"><button data-open="${esc(m.id)}" class="rvt"><b>${esc(m.t)}</b>${m.r ? stars(m.r) : ""}</button>${rvHtml(p.name + m.id, own ? {...m, sp:0} : m, own ? null : m.id)}${own && m.sp ? `<p class="note" style="margin:2px 0 0">Als Spoiler markiert</p>` : ""}${soRow(p.name, m.id)}</div></div>`).join("")}</div></div>` : ""}
   ${p.forMe?.length ? row(`Tipps von ${esc(p.name)} für dich`, p.forMe, m => stars(m.r)) : ""}
   ${p.both?.length ? row("Wollt ihr beide sehen", p.both) : ""}
   ${lists.map(l => `<div><h3>${esc(l.n)}${own ? ` <span class="note">· ${l.pub ? "öffentlich" : "privat"}</span>` : ""}</h3>${l.d ? `<p class="note" style="margin:0 0 8px">${esc(l.d)}</p>` : ""}${l.items.length ? `<div class="row">${l.items.map((m, i) => tile(m, l.num ? "Platz " + (i + 1) : "")).join("")}</div>` : `<p class="note" style="margin:0">Noch leer</p>`}${l.id && (!own || l.pub) ? soRow(p.name, "L" + l.id) : ""}</div>`).join("")}
@@ -1233,7 +1252,7 @@ function dThread() {
   const me = ACC.name, own = t.name == me, key = soKey(t.name, t.tg), st = SO[key] || {}, d = t.data;
   const cs = (d?.comments || []).filter(c => !hid(t.name, t.tg, c.id)), ln = d ? [...d.likes.filter(n => n != me), ...(d.likes.includes(me) ? ["dir"] : [])] : [];
   const ctx = t.list ? `<div class="card"><b>${esc(t.list.n)}</b><div class="note">Liste von ${own ? "dir" : esc(t.name)} · ${t.list.count} Titel</div>${t.list.d ? `<p class="note" style="margin:6px 0 0">${esc(t.list.d)}</p>` : ""}</div>`
-    : `<div class="card li" style="align-items:flex-start">${t.m ? `<button data-open="${esc(t.tg)}" aria-label="${esc(t.m.t)} öffnen" style="width:44px;flex:none">${poster(t.m)}</button>` : ""}<div class="m"><b>${esc(t.m?.t || "")}</b><span>${own ? "Deine Kritik" : "Kritik von " + esc(t.name)}</span> ${t.r ? stars(t.r) : ""}${rvHtml(t.name + t.tg, t.v)}</div></div>`;
+    : `<div class="card li" style="align-items:flex-start">${t.m ? `<button data-open="${esc(t.tg)}" aria-label="${esc(t.m.t)} öffnen" style="width:44px;flex:none">${poster(t.m)}</button>` : ""}<div class="m"><b>${esc(t.m?.t || "")}</b><span>${own ? "Deine Kritik" : "Kritik von " + esc(t.name)}</span> ${t.r ? stars(t.r) : ""}${rvHtml(t.name + t.tg, t.v, own ? null : t.tg)}</div></div>`;
   return `<div style="display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)"><button data-thback aria-label="Zurück" style="width:44px;height:44px;display:grid;place-items:center;margin-left:-6px">${ic("back")}</button><h2 style="flex:1;font:inherit;font-weight:700">Kommentare</h2></div>
   <div class="db">${ctx}
   ${own && !ln.length ? "" : `<div class="sor" style="margin:0">${own ? "" : `<button class="sob${st.me ? " on" : ""}" data-solike="${esc(key)}" aria-pressed="${!!st.me}">${ic("heart",16)}<span>Gefällt mir</span></button>`}<span class="note" aria-live="polite">${ln.length > 1 || (ln.length && ln[0] != "dir") ? "Gefällt " + esc(ln.length > 1 ? ln.slice(0, -1).join(", ") + " und " + ln[ln.length - 1] : ln[0]) : ""}</span></div>`}
@@ -1362,15 +1381,27 @@ const dSubs = () => `<div class="db" style="padding-top:22px"><button class="x" 
 
 /* ---------- Serien-Fortschritt ---------- */
 const fmtDate = s => { const [y, m, d] = String(s).split("-").map(Number); return y ? new Date(y, m - 1, d).toLocaleDateString("de-DE", {day:"numeric", month:"long", year:"numeric"}) : ""; };
+// S.ep[id] = {s, e, n, done, t}: letzte gesehene Folge. S.st[id] = "p" (pausiert) oder "a" (abgebrochen). S.sr[id] = {Staffel: Sterne}.
+const STN = {p:"Pausiert", a:"Abgebrochen"};
+const epTxt = e => !e ? "Noch nicht angefangen" : e.done ? "Alles gesehen" : e.e == 0 ? `Bereit für Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`;
+// Serien, bei denen man mittendrin ist: zuletzt geschaute zuerst
+const watching = () => Object.entries(S.ep || {}).filter(([id, e]) => S.meta[id] && !e.done).sort((a, b) => (b[1].t || 0) - (a[1].t || 0));
+let SROPEN = null;
 function progressHtml(id, d) {
-  const ss = d.seasons.filter(x => x.season_number > 0 && x.episode_count > 0), e = S.ep[id];
-  const total = ss.reduce((a, x) => a + x.episode_count, 0), done = e ? e.n : 0;
+  const ss = d.seasons.filter(x => x.season_number > 0 && x.episode_count > 0), e = S.ep[id], st = S.st?.[id] || "", sr = S.sr?.[id] || {};
+  const total = ss.reduce((a, x) => a + x.episode_count, 0), done = e ? e.n : 0, left = Math.max(0, total - done);
+  const rt = d.episode_run_time?.[0] || d.last_episode_to_air?.runtime || 0;   // Länge einer Folge, falls TMDB sie kennt
   const nx = d.next_episode_to_air, cur = e ? ss.find(x => x.season_number == e.s) : null;
+  const srs = ss.map(x => sr[x.season_number]).filter(Boolean), avg = srs.length ? srs.reduce((a, x) => a + x, 0) / srs.length : 0, so = SROPEN == id;
   return `<div><h3>Dein Fortschritt</h3><div class="card" style="display:grid;gap:10px">
-   <div><b>${e ? (e.done ? "Alles gesehen" : e.e == 0 ? `Bereit für Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`) : "Noch nicht angefangen"}</b><span class="note"> · ${done} von ${total} Folgen</span></div>
+   <div><b>${epTxt(e)}</b><span class="note"> · ${done} von ${total} Folgen${st && e && !e.done ? " · " + STN[st].toLowerCase() : ""}</span></div>
    <div class="bar"><i style="width:${total ? Math.min(100, done / total * 100) : 0}%"></i></div>
+   ${e && !e.done && left && rt ? `<p class="note" style="margin:0">Noch ${left} ${left == 1 ? "Folge" : "Folgen"}, das sind etwa ${hm(left * rt)}.</p>` : ""}
    <div class="btns"><button class="btn" data-ep="${id}" data-d="1">${ic("plus",18)} Folge gesehen</button>${e ? `<button class="btn g" data-ep="${id}" data-d="-1">Eine zurück</button>` : ""}${cur && !e.done ? `<button class="btn g" data-ep="${id}" data-d="season">Staffel fertig</button>` : ""}</div>
+   ${e && !e.done ? `<div class="chips" style="padding:0;flex-wrap:wrap" role="group" aria-label="Status der Serie">${["p", "a"].map(k => `<button class="chip${st == k ? " a" : ""}" data-sst="${k}" data-id="${id}" aria-pressed="${st == k}">${st == k ? "✓ " : ""}${STN[k]}</button>`).join("")}</div>${st ? `<p class="note" style="margin:0">${st == "p" ? "Pausierte Serien stehen nicht mehr unter „Weiterschauen“." : "Abgebrochene Serien tauchen nicht mehr unter „Weiterschauen“ und „Meine“ auf."} Mit „Folge gesehen“ geht es normal weiter.</p>` : ""}` : ""}
    ${nx ? `<p class="note" style="margin:0">Nächste neue Folge: Staffel ${nx.season_number}, Folge ${nx.episode_number} am ${esc(fmtDate(nx.air_date))}</p>` : d.status == "Ended" || d.status == "Canceled" ? `<p class="note" style="margin:0">Die Serie ist abgeschlossen.</p>` : `<p class="note" style="margin:0">Noch kein Termin für neue Folgen.</p>`}
+   <div class="srh"><button class="chip" data-sropen="${id}" aria-expanded="${so}">${so ? "Staffeln einklappen" : srs.length ? `Staffeln bewerten (${srs.length} von ${ss.length})` : "Staffeln einzeln bewerten"}</button>${avg ? `<span class="note">Schnitt deiner Staffeln: ${fmtV(avg)} Sterne</span>` : ""}</div>
+   ${so ? `<ul class="srl">${ss.map(x => { const n0 = x.season_number, r = sr[n0] || 0; return `<li><span id="srl${n0}"><b>Staffel ${n0}</b><span class="note"> · ${x.episode_count} ${x.episode_count == 1 ? "Folge" : "Folgen"}${r ? " · " + fmtS(r) + " Sterne" : ""}</span></span><div class="rate" role="group" aria-labelledby="srl${n0}">${[1,2,3,4,5].map(n => `<button data-srate="${id}" data-s="${n0}" data-n="${n}" class="${r >= n ? "f" : r >= n - .5 ? "h" : ""}" aria-label="${n} ${n == 1 ? "Stern" : "Sterne"}" aria-pressed="${r >= n - .5}">★</button>`).join("")}</div></li>`; }).join("")}</ul><p class="note" style="margin:0">Nochmal tippen für halbe Sterne, ein drittes Mal nimmt die Bewertung weg.</p>` : ""}
   </div></div>`;
 }
 function stepEp(id, dir) {
@@ -1385,7 +1416,8 @@ function stepEp(id, dir) {
   const last = ss[ss.length - 1];
   e.done = e.s == last.season_number && e.e >= last.episode_count && !d.next_episode_to_air;
   if (dir == 0 && ss[idx() + 1]) { e.s = ss[idx() + 1].season_number; e.e = 0; }
-  keep(id); S.ep[id] = e;
+  e.t = Date.now(); keep(id); S.ep[id] = e;
+  if (S.st?.[id]) delete S.st[id];   // wer weiterschaut, hat nicht mehr pausiert oder abgebrochen
   if (e.n == 1 && !S.w[id]) toast("Viel Spaß mit der Serie!");
   if (e.done && !S.w[id]) { S.w[id] = Date.now(); toast("Serie komplett geschaut. Wie fandest du sie?"); }
   upd();
@@ -2097,7 +2129,7 @@ document.addEventListener("click", e => {
   if (d.again) { const id = d.again, ot = S.w[id], on = S.wn?.[id]; keep(id); (S.wn = S.wn || {})[id] = (on || 1) + 1; S.w[id] = Date.now(); toast("Erneut angesehen", () => { S.w[id] = ot; if (on) S.wn[id] = on; else delete S.wn[id]; upd(); }); return upd(); }
   if (d.rvok) { clearTimeout(rvT); save(); RVOK = d.rvok; b.classList.add("ok"); if (/^(rvx|rvl)$/.test(document.activeElement?.id || "")) document.activeElement.blur(); return toast("Rezension gespeichert"); }
   if (d.rvlong) { RVL = RVL == d.rvlong ? null : d.rvlong; refreshSheet(); if (RVL) $("rvl")?.focus(); return; }
-  if (d.spoil) { SPO[d.spoil] = 1; return refreshSheet(); }
+  if (d.spoil) { SPO[d.spoil] = 1; return sheetFn ? refreshSheet() : render(); }   // Kritiken stehen auch auf der Startseite, dort gibt es kein Fenster zum Neuzeichnen
   if (d.wl) { const id = d.wl; keep(id); if (S.wl[id]) { const old = S.wl[id]; delete S.wl[id]; toast("Von der Merkliste entfernt", () => { S.wl[id] = old; upd(); }); } else { S.wl[id] = Date.now(); toast("Auf deiner Merkliste", () => { delete S.wl[id]; upd(); }); } return upd(); }
   if (d.rate) { keep(d.rate); const n = +d.n, c = S.r[d.rate]; S.r[d.rate] = c == n ? n - .5 : n; (S.rt = S.rt || {})[d.rate] = Date.now(); if (!S.w[d.rate]) S.w[d.rate] = Date.now(); H.recsDirty = true; return upd(); }
   if (d.tl) { const f = d.f; keep(f); const l = S.lists.find(l => l.id == d.tl), i = l.items.indexOf(f); if (i > -1) { l.items.splice(i, 1); toast("Aus „" + l.n + "“ entfernt", () => { if (!l.items.includes(f)) l.items.splice(i, 0, f); upd(); }); } else { l.items.push(f); toast("Zu „" + l.n + "“ hinzugefügt"); } return upd(); }
@@ -2106,6 +2138,10 @@ document.addEventListener("click", e => {
   if (d.vote) { const i = +d.vote, cur = CHAT.msgs[i].v?.[ACC.name], v = cur == +d.v ? 0 : +d.v; CHAT.msgs[i].v = {...CHAT.msgs[i].v, [ACC.name]:v}; if (!v) delete CHAT.msgs[i].v[ACC.name]; refreshSheet(); srv("vote", {id:CHAT.id, i, v}).then(r => { CHAT = r.chat; refreshSheet(); }).catch(e => toast(e.message)); return; }
   if (d.trailer) { TRON = d.trailer; return refreshSheet(); }
   if (d.ep) return stepEp(d.ep, d.d == "season" ? "season" : +d.d);
+  if (d.sst) { const id = d.id; S.st = S.st || {}; if (S.st[id] == d.sst) delete S.st[id]; else S.st[id] = d.sst; return upd(); }
+  if (d.sropen) { SROPEN = SROPEN == d.sropen ? null : d.sropen; return refreshSheet(); }
+  if (d.srate) { const id = d.srate, n = +d.n; keep(id); S.sr = S.sr || {}; const o = S.sr[id] = S.sr[id] || {}, c = o[d.s] || 0, v = c == n ? n - .5 : c == n - .5 ? 0 : n; if (v) o[d.s] = v; else delete o[d.s]; if (!Object.keys(o).length) delete S.sr[id]; return upd(); }
+  if ("gser" in d) { if (!CHAT) return; const gid = CHAT.id; GSER = {id:gid, busy:true}; refreshSheet(); srv("groupSeries", {id:gid}).then(r => { r.items.forEach(x => DETmeta(x.m)); GSER = {id:gid, items:r.items}; }).catch(e => { GSER = {id:gid, err:e.message}; }).finally(() => { if (CHAT?.id == gid) refreshSheet(); }); return; }
   if ("subs" in d) { open(dSubs); return loadProvs(); }
   if (d.sub) { const id = +d.sub, i = S.subs.indexOf(id); if (i > -1) S.subs.splice(i, 1); else S.subs.push(id); H.recsDirty = true; save(); return refreshSheet(); }
   if ("onlysubs" in d) { S.onlySubs = !S.onlySubs; H.recsDirty = true; save(); return refreshSheet(); }
