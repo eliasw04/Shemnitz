@@ -950,7 +950,7 @@ function emoHtml() {
 /* ---------- GIFs im Chat (GIPHY): Der Dienst verlangt, dass die App direkt bei ihm sucht und „Powered by GIPHY“ zeigt. ----------
    Den Schlüssel gibt unser Server nur Angemeldeten. Ohne Schlüssel bleibt der Reiter „GIFs“ einfach weg. Es werden keine Nutzerkennungen mitgeschickt. */
 const GIFOK = /^https:\/\/(?:media\d?|i)\.giphy\.com\/[A-Za-z0-9_\-\/.]{5,240}\.(?:webp|gif)(?:\?[A-Za-z0-9_\-=&.%]{0,300})?$/;
-let EMOTAB = "emo", GIFKEY = null, GIFS = [], GIFQ = "", GIFERR = "", GIFBUSY = false, GIFN = 0, gifT = null;
+let EMOTAB = "emo", GIFKEY = "", GIFASK = 0, GIFS = [], GIFQ = "", GIFERR = "", GIFBUSY = false, GIFN = 0, gifT = null;
 const GIFMEMO = new Map(), GIFON = new Set();   // Treffer dieser Sitzung (spart Abfragen beim Hin- und Hertippen); von Hand gestartete GIFs
 const gifResHtml = () => GIFERR ? `<p class="note" role="alert" style="margin:8px 4px">${esc(GIFERR)}</p>` : GIFBUSY && !GIFS.length ? `<p class="note" style="margin:8px 4px">Sucht …</p>` : !GIFS.length ? `<p class="note" style="margin:8px 4px">Keine GIFs gefunden.</p>`
   : `<div class="gifgrid">${GIFS.map((g, i) => `<button type="button" class="gifi" data-gif="${i}" aria-label="GIF senden${g.t ? ": " + esc(g.t) : ""}" style="aspect-ratio:${g.w}/${g.h}"><img src="${esc(g.u)}" alt="" loading="lazy" decoding="async"></button>`).join("")}</div>`;
@@ -965,6 +965,7 @@ async function gifLoad(q) {
     u.search = new URLSearchParams({api_key:GIFKEY, limit:"24", rating:"pg-13", bundle:"messaging_non_clips", ...(q ? {q, lang:"de"} : {})});
     const r = await fetch(u, {referrerPolicy:"no-referrer"}); if (my != GIFN) return;
     if (r.status == 429) { GIFS = []; GIFERR = "Gerade wurden zu viele GIFs gesucht. Versuch es in ein paar Minuten noch einmal."; }
+    else if (r.status == 401 || r.status == 403) { GIFS = []; GIFERR = "GIPHY nimmt den Schlüssel dieser App nicht an."; }
     else if (!r.ok) { GIFS = []; GIFERR = "Die GIF-Suche ist gerade nicht erreichbar."; }
     else {
       const j = await r.json(); if (my != GIFN) return;
@@ -981,7 +982,8 @@ const emoShow = on => {
   if (on) {
     if ($("chfind") && !$("chfind").hidden) { $("chfind").hidden = true; $("chq").value = ""; CHF = []; }
     panelDraw();
-    if (GIFKEY === null && ACC) { GIFKEY = ""; srv("gifKey").then(r => { GIFKEY = r.key || ""; if (GIFKEY && $("chemo") && !$("chemo").hidden) panelDraw(); }).catch(() => { GIFKEY = null; }); }
+    // Solange kein Schlüssel da ist, höchstens alle fünf Minuten nachfragen: So erscheinen die GIFs auch in einer App, die seit Tagen offen ist, sobald der Schlüssel hinterlegt wurde.
+    if (!GIFKEY && ACC && Date.now() - GIFASK > 3e5) { GIFASK = Date.now(); srv("gifKey").then(r => { GIFKEY = r.key || ""; if (GIFKEY && $("chemo") && !$("chemo").hidden) panelDraw(); }).catch(() => { GIFASK = 0; }); }
   }
   document.querySelector(".cemo")?.setAttribute("aria-expanded", !!on);
 };

@@ -469,7 +469,8 @@ const A = {
     return { chat: c };
   },
   // Schlüssel für die GIF-Suche. Der GIF-Dienst verlangt, dass die App direkt bei ihm sucht (nicht über unseren Server); nur Angemeldete bekommen ihn.
-  async gifKey(req) { await who(req); return { key: /^[A-Za-z0-9]{16,64}$/.test(process.env.GIPHY_KEY || "") ? process.env.GIPHY_KEY : "" }; },
+  // Leerzeichen, Zeilenumbruch oder Anführungszeichen um den eingetragenen Schlüssel (passiert beim Einfügen leicht) stören nicht.
+  async gifKey(req) { await who(req); const k = String(process.env.GIPHY_KEY || "").trim().replace(/^["']+|["']+$/g, "").trim(); return { key: /^[A-Za-z0-9]{16,64}$/.test(k) ? k : "" }; },
   async vote(req, b) {
     const u = await who(req), c = await chatOf(String(b.id), u), m = c.msgs[+b.i];
     if (!m || !m.film) throw new Fail("Vorschlag nicht gefunden");
