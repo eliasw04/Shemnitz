@@ -522,6 +522,7 @@ function pStart() {
    (hero ? `<section class="hero" aria-labelledby="hero-t"><div class="bg${COLD && sheetFn ? " skelh" : ""}">${COLD && sheetFn ? "" : hero.b ? `<img src="${IMG}w1280${esc(hero.b)}" srcset="${IMG}w780${esc(hero.b)} 780w, ${IMG}w1280${esc(hero.b)} 1280w" sizes="(min-width:1100px) 1068px, 100vw" alt="" fetchpriority="high" decoding="async">` : art(hero)}</div><div class="in"><p class="tag">${pers ? "Für dich" : "Gerade angesagt"} · ${esc([hero.y, kindName(hero)].filter(Boolean).join(" · "))}${hero.v ? " · " + scoreTxt(hero.v) : ""}</p><h2 id="hero-t">${esc(hero.t)}</h2><p>${esc((hero.s || "").slice(0, 200).replace(/\s\S*$/, ""))}${(hero.s || "").length > 200 ? " …" : ""}</p><div class="btns"><a class="btn" href="${hrefOf(hero)}" data-open="${hero.id}" data-where>${ic("tv",18)} Wo ansehen?</a><button class="btn g" data-wl="${hero.id}" aria-pressed="${!!S.wl[hero.id]}">${ic("book",18)} ${S.wl[hero.id] ? "Gemerkt" : "Merken"}</button></div></div></section>`
      : ROWS.angesagt?.err ? "" : `<div class="hero skelh" aria-hidden="true"></div>`) +
    `<section class="cta" aria-labelledby="cta-t"><div><h2 id="cta-t">Finde in 30 Sekunden deinen nächsten Film</h2><p>Wähle Stimmung, verfügbare Zeit und Genre und erhalte drei passende Vorschläge.</p></div><button class="btn big" data-tonight>${ic("dice",20)} Empfehlungen starten</button></section>` +
+   newsHtml() +
    (cont.length ? `<section aria-labelledby="h-weiter"><div class="sec"><div><h2 id="h-weiter">Weiterschauen</h2><p>Serien, bei denen du mittendrin bist</p></div></div>${rowWrap("weiter", "Weiterschauen", cont.slice(0, 12).map(([id, e]) => tile(S.meta[id], e.e == 0 ? `Weiter mit Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`)).join(""))}</section>` : "") +
    (pers ? (H.err ? errBox(H.err, "data-retry") : rowSec("fuer-dich", {items:recs?.map(r => Object.assign({}, r.m, {why:r.why})), skip, sub:`Aus deinen ${nR} Bewertungen${S.subs?.length && S.onlySubs ? ", deine Abos zuerst" : ""}`}))
      : rowSec("top-filme", {t:"Beliebte Empfehlungen", sub:nR ? `Persönliche Tipps ab 5 Bewertungen, dir fehlen noch ${5 - nR}` : "Bewerte 5 Titel, dann bekommst du persönliche Empfehlungen", skip})) +
@@ -1423,6 +1424,56 @@ function stepEp(id, dir) {
   upd();
 }
 
+/* ---------- Neuigkeiten: neu in den eigenen Abos, neue Staffeln ---------- */
+// Einmal am Tag beim Öffnen der App. Merkliste: Läuft ein Titel neu bei einem der eigenen Abos (Deutschland, laut JustWatch über TMDB)?
+// Serien, die man schaut oder gesehen hat: Ist eine neue Staffel da oder steht ihr Starttermin fest?
+// Verglichen wird mit dem zuletzt gemerkten Stand: S.av = {Titel: [Abo-Anbieter]}, S.avs = Abos bei der letzten Prüfung, S.sn = {Serie: {n: Staffeln, a: angekündigte Staffel}}.
+// Gemeldet wird nur, was sich seitdem geändert hat. S.nw = offene Hinweise [{id, k: "av" | "se" | "sd", x, d, t}].
+async function checkNews(force) {
+  const day = isoDay(Date.now());
+  try { if (!force && localStorage.getItem("shemflix_news") == day) return; } catch (e) {}
+  const news = [], known = (id, k, x) => (S.nw || []).some(n => n.id == id && n.k == k && n.x == x); let tried = 0, got = 0;
+  const subs = [...(S.subs || [])].sort((a, b) => a - b).join(",");
+  if (S.subs?.length) {
+    // Haben sich die Abos geändert, wird nur der neue Stand gemerkt (sonst gälte alles beim neuen Anbieter als „neu“)
+    const av = S.avs === subs ? {...(S.av || {})} : {}, ids = Object.keys(S.wl).filter(id => S.meta[id]).sort((a, b) => S.wl[b] - S.wl[a]).slice(0, 40);
+    await Promise.all(ids.map(async id => {
+      let pv; tried++; try { pv = pvOf((await api(kindOf(id) + "/" + numOf(id) + "/watch/providers")).results?.DE); got++; } catch (e) { return; }
+      const mine = pv.filter(p => S.subs.includes(p.id)), old = av[id];
+      if (old) for (const p of mine) if (!old.includes(p.id) && !known(id, "av", p.n)) news.push({id, k:"av", x:p.n, t:Date.now()});
+      av[id] = mine.map(p => p.id);
+    }));
+    for (const id of Object.keys(av)) if (!S.wl[id]) delete av[id];
+    S.av = av; S.avs = subs;
+  }
+  const last = id => Math.max(S.ep?.[id]?.t || 0, S.w[id] || 0);
+  const tv = [...new Set([...Object.keys(S.ep || {}).filter(id => S.st?.[id] != "a"), ...Object.keys(S.w).filter(id => id[0] == "t")])].filter(id => S.meta[id]).sort((a, b) => last(b) - last(a)).slice(0, 30);
+  const sn = {...(S.sn || {})}, today = TODAY();
+  await Promise.all(tv.map(async id => {
+    let d; tried++; try { d = await api("tv/" + numOf(id)); got++; } catch (e) { return; }
+    const aired = (d.seasons || []).filter(x => x.season_number > 0 && x.episode_count > 0 && x.air_date && x.air_date <= today).reduce((a, x) => Math.max(a, x.season_number), 0);
+    const nx = d.next_episode_to_air, ann = nx && nx.episode_number == 1 && nx.season_number > aired && nx.air_date ? nx.season_number : 0, old = sn[id];
+    if (old) {
+      if (aired > old.n) { if (!known(id, "se", "Staffel " + aired)) news.push({id, k:"se", x:"Staffel " + aired, t:Date.now()}); }
+      else if (ann > (old.a || 0) && !known(id, "sd", "Staffel " + ann)) news.push({id, k:"sd", x:"Staffel " + ann, d:nx.air_date, t:Date.now()});
+    }
+    sn[id] = {n:aired, a:Math.max(ann, old?.a || 0)};
+  }));
+  for (const id of Object.keys(sn)) if (!tv.includes(id)) delete sn[id];
+  S.sn = sn;
+  if (tried && !got) return;   // offline: beim nächsten Öffnen nochmal versuchen
+  try { localStorage.setItem("shemflix_news", day); } catch (e) {}
+  if (news.length) S.nw = [...news, ...(S.nw || [])].slice(0, 20);
+  save(); if (news.length) render();
+}
+const newsTxt = x => x.k == "av" ? `Jetzt bei ${x.x}, in deinem Abo` : x.k == "se" ? `${x.x} ist da` : `${x.x} startet am ${fmtDate(x.d)}`;
+const newsHtml = () => {
+  const nw = (S.nw || []).filter(x => meta(x.id)); if (!nw.length) return "";
+  return `<section aria-labelledby="h-news"><div class="sec"><div><h2 id="h-news">Neu für dich</h2></div>${nw.length > 1 ? `<button class="chip" data-newsoff="all">Alle ausblenden</button>` : ""}</div><div class="list">${nw.slice(0, 6).map(x => { const m = meta(x.id), key = esc(x.id + "|" + x.k);
+    return `<div class="card li nwc"><button class="li" data-open="${esc(x.id)}" data-news="${key}"${x.k == "av" ? " data-where" : ""}><span style="width:44px;flex:none">${poster(m)}</span><span class="m"><b>${esc(m.t)}</b><span>${esc(newsTxt(x))}</span></span></button><button class="nwx" data-newsoff="${key}" aria-label="Hinweis zu ${esc(m.t)} ausblenden">${ic("x",16)}</button></div>`; }).join("")}</div>
+   ${nw.some(x => x.k == "av") ? `<p class="note" style="margin:8px 2px 0">Angebote gelten für Deutschland laut JustWatch. Sie können sich ändern und regional abweichen.</p>` : ""}</section>`;
+};
+
 /* ---------- Was schauen wir heute? ---------- */
 // Jede Auswahl: [Name, Film-Genre-IDs, Serien-Genre-IDs]
 const MOODS = [["Lustig",[35],[35]],["Spannend",[53,80],[80,9648]],["Gefühlvoll",[18,10749],[18]],["Actionreich",[28,12],[10759]],["Gruselig",[27],[9648]],["Fantastisch",[878,14],[10765]],["Zum Nachdenken",[99,36],[99,18]],["Leicht & entspannt",[10751,16,35],[10751,16,35]]];
@@ -2123,7 +2174,8 @@ document.addEventListener("click", e => {
   if ("freset" in d) { F = {...F0}; SR = null; srKey = ""; render(); syncSearchUrl(); return document.querySelector("[data-fopen]")?.focus({preventScroll:true}); }
   if ("fshare" in d) return shareSearch();
   if ("retry" in d) { H.err = null; render(); return loadHome(); }
-  if (d.open) { if ("where" in d) WHERE = d.open; return showDetail(d.open); }
+  if (d.open) { if ("where" in d) WHERE = d.open; if (d.news) { S.nw = (S.nw || []).filter(x => x.id + "|" + x.k != d.news); save(); } return showDetail(d.open); }
+  if (d.newsoff) { const old = S.nw || [], all = d.newsoff == "all"; S.nw = all ? [] : old.filter(x => x.id + "|" + x.k != d.newsoff); toast(all ? "Hinweise ausgeblendet" : "Hinweis ausgeblendet", () => { S.nw = old; upd(); }); upd(); return (document.querySelector("#app [data-newsoff]") || $("app")).focus({preventScroll:true}); }
   if (d.w) { const id = d.w; keep(id); if (S.w[id]) { const old = S.w[id], on = S.wn?.[id]; delete S.w[id]; if (S.wn) delete S.wn[id]; toast("Nicht mehr als gesehen markiert", () => { S.w[id] = old; if (on) (S.wn = S.wn || {})[id] = on; upd(); }); } else { const wl = S.wl[id]; S.w[id] = Date.now(); delete S.wl[id]; toast("Abgehakt. Wie fandest du ihn?", () => { delete S.w[id]; if (wl) S.wl[id] = wl; upd(); }); } return upd(); }
   if (d.fav) { const id = d.fav; keep(id); const l = favList(true), i = l.items.indexOf(id); if (i > -1) { l.items.splice(i, 1); toast("Kein Liebling mehr", () => { if (!l.items.includes(id)) l.items.splice(i, 0, id); upd(); }); } else { l.items.unshift(id); toast("Zu deinen Lieblingen hinzugefügt"); } return upd(); }
   if (d.again) { const id = d.again, ot = S.w[id], on = S.wn?.[id]; keep(id); (S.wn = S.wn || {})[id] = (on || 1) + 1; S.w[id] = Date.now(); toast("Erneut angesehen", () => { S.w[id] = ot; if (on) S.wn[id] = on; else delete S.wn[id]; upd(); }); return upd(); }
@@ -2442,7 +2494,9 @@ render = function () { if (tab == "start" && H.recsDirty && !sheetFn) { H.recsDi
 if (/[?&](chat|tab)=/.test(location.search)) { const u = location.href; history.replaceState(null, "", location.pathname); setTimeout(() => openFromUrl(u), 300); }
 route();
 loadHome();
-if (ACC) syncDown();
+// Neuigkeiten erst prüfen, wenn die Seite steht und (mit Konto) der Stand vom Server da ist
+const newsSoon = () => setTimeout(() => checkNews().catch(() => {}), 3500);
+if (ACC) syncDown().then(newsSoon); else newsSoon();
 
 /* ---------- Mitteilungen (Push) ---------- */
 const PUSH_OK = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;

@@ -494,3 +494,6 @@ select.field{min-height:44px;appearance:auto;font:inherit;font-size:16px;color:v
 .gser{display:grid;gap:8px;padding:12px}.gser .m span:empty{display:none}
 .gser ul{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:14px}
 .gser ul li{display:flex;justify-content:space-between;gap:12px}.gser ul li>span:first-child{font-weight:600;overflow-wrap:anywhere}.gser ul .note{text-align:end}
+/* Neuigkeiten auf Start: neu im eigenen Abo, neue Staffeln */
+.nwc{padding:8px 4px 8px 12px;gap:4px}.nwc>.li{flex:1;min-width:0;min-height:44px}.nwc .m span{display:block}
+.nwx{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;color:var(--mute)}
