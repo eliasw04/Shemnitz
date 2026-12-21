@@ -1,7 +1,8 @@
 // Geprüfte Oscar-Gewinner: TMDB-Film-ID → Anzahl gewonnener Oscars.
 // Quelle der Anzahl ist OMDb (Feld „Awards“, „Won N Oscars“), abgefragt am Stand unten über /api/ratings. Aufgenommen sind nur Filme,
 // bei denen OMDb mindestens einen gewonnenen Oscar nennt und die bei TMDB ein Plakat und mindestens 200 Stimmen haben.
-// Nach einer neuen Verleihung: Filme hier ergänzen und STAND ändern (dann baut /api/oscars die Liste neu).
+// Neue Preisträger sucht /api/oscars seit dem 21.12.2026 selbst (einmal pro Woche, gleiche Quelle, gleiche Bedingungen). Diese Datei bleibt der geprüfte Grundstock
+// und muss nach einer Verleihung nicht mehr von Hand ergänzt werden. Wer hier doch etwas ändert, ändert auch STAND (dann baut /api/oscars die Liste neu).
 export const STAND = "2026-12-20";
 export const WON = {
   11: 6, 12: 1, 13: 6, 14: 5, 15: 1, 28: 2, 33: 4, 38: 1, 58: 1, 62: 1, 64: 1, 69: 1, 70: 4, 85: 4,

@@ -41,3 +41,11 @@ export async function tmdb(path, query = {}) {
     headers: short ? { Accept: "application/json" } : { Authorization: `Bearer ${key}`, Accept: "application/json" },
   });
 }
+
+// OMDb-Schlüssel finden, auch wenn Name und Wert bei Vercel vertauscht eingetragen wurden
+export function omdbKey() {
+  const env = Object.entries(process.env);
+  return (process.env.OMDB_KEY || env.find(([n]) => /omdb/i.test(n))?.[1] || env.find(([n, v]) => /^[a-f0-9]{8}$/i.test(n) && /omdb/i.test(v))?.[0] || "").trim();
+}
+// Auszeichnungen: OMDb liefert einen Satz wie „Won 7 Oscars. 44 wins & 148 nominations total“.
+export const oscarsOf = awards => { const aw = String(awards || ""); return { won: +(aw.match(/Won (\d+) Oscars?/i)?.[1] || 0), nom: +(aw.match(/Nominated for (\d+) Oscars?/i)?.[1] || 0) }; };

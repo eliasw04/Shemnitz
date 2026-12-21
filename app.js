@@ -9,6 +9,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 /* ---------- Konto ---------- */
 let ACC = null;
 try { ACC = JSON.parse(localStorage.getItem("shemflix_auth") || "null"); } catch (e) {}
+let PRIVBUSY = false;
 let NOSETUP = false, synced = false, FRIENDS = null, CHATL = null, FEED = null, CHAT = null, PROF = null, pollT = null;
 // Likes und Kommentare: SO merkt die Zahlen je Beitrag („name|ziel“ → {lk, me, nc}). Ziel = Titel (Kritik dazu) oder „L<Listen-ID>“ (öffentliche Liste).
 // BLOCKS: wen ich blockiert habe. SL/SLINV: gemeinsame Listen und Einladungen dazu.
@@ -63,6 +64,8 @@ const EMPTY = {r:{}, w:{}, wl:{}, meta:{}, lists:[{id:"l1", n:"Meine Lieblingsfi
 let S = JSON.parse(JSON.stringify(EMPTY));
 try { const l = localStorage.getItem("kinoabend2"); if (l) S = Object.assign(S, JSON.parse(l)); } catch (e) {}
 let putT;
+// Profil privat (nur mit Konto von Belang): Freunde sehen dann nur Namen und Bild
+const privOn = () => !!(ACC && S.priv);
 // Merker für die Startseite: Wer persönliche Empfehlungen hat (ab 5 Bewertungen), sieht ein eigenes Titelbild. Dann lädt die Seite das allgemeine nicht vor.
 const persFlag = () => { try { Object.keys(S.r || {}).length >= 5 ? localStorage.setItem("shemflix_pers", "1") : localStorage.removeItem("shemflix_pers"); } catch (e) {} };
 persFlag();
@@ -77,7 +80,7 @@ let tab = "start", q = "", sheetFn = null, sheetId = null;
 const TABPATH = {start:"/", search:"/suche", lists:"/meine", friends:"/freunde", vote:"/abstimmen", movies:"/filme", series:"/serien"};
 const PATHTAB = Object.fromEntries(Object.entries(TABPATH).map(([k, v]) => [v, k]));
 let LISTK = null;   // geöffnete „Alle anzeigen“-Liste
-// Reiter, zu dem die aktuelle Ansicht gehört (Filme, Serien und Listen gehören zu Start, eigene Listen zu Meine)
+// Reiter, zu dem die aktuelle Ansicht gehört (Filme, Serien und Listen gehören zu Start, eigene Listen zur Bibliothek)
 const baseTab = () => tab == "all" && MINE[LISTK] ? "lists" : tab == "movies" || tab == "series" || tab == "all" ? "start" : tab;
 const curPath = () => tab == "all" ? "/liste/" + LISTK : tab == "search" ? "/suche" + searchQS() : TABPATH[tab] || "/";
 const atPath = () => (tab == "search" ? location.pathname + location.search : location.pathname) == curPath();
@@ -392,11 +395,20 @@ let OSCL = null, OSCJOB = null, OSCWAIT = false;
 const OSCN = {}, AWD = {};   // id → Anzahl gewonnener Oscars (aus der Liste oder beim Öffnen eines Titels von OMDb); id → {won, nom}
 const oscTxt = n => n > 1 ? n + " Oscars" : "1 Oscar";
 const oscBadge = n => `<span class="osc">${ic("award",12)}${n > 1 ? n + " Oscars" : "Oscar"}</span>`;
+// Neue Preisträger (nach einer Verleihung) sucht der Server selbst, höchstens einmal pro Woche. Den Anstoß gibt die App im Hintergrund:
+// je Gerät einmal am Tag, und solange der Server meldet, dass heute noch etwas offen ist, bis zu dreimal hintereinander.
+function oscarScan(n = 0) {
+  try {
+    const day = new Date().toISOString().slice(0, 10);
+    if (!n) { if (localStorage.getItem("shemflix_oscscan") == day) return; localStorage.setItem("shemflix_oscscan", day); }
+    fetch("/api/oscars?scan=1", {method:"POST"}).then(r => r.ok ? r.json() : null).then(r => { if (r?.more && n < 2) oscarScan(n + 1); }).catch(() => {});
+  } catch (e) {}
+}
 function loadOscars() {
   return OSCJOB || (OSCJOB = fetch("/api/oscars").then(r => r.ok ? r.json() : {films:[]}).then(d => {
     OSCL = (d.films || []).filter(m => m && m.id && m.t && m.n > 0);
     for (const m of OSCL) { OSCN[m.id] = m.n; if (!SEEN[m.id]) DETmeta(m); }
-    render(); return OSCL;
+    oscarScan(); render(); return OSCL;
   }).catch(() => { OSCL = []; render(); return OSCL; }));
 }
 // Noch nicht gesehene Oscar-Gewinner, die am besten zum eigenen Geschmack passen (ohne eigene Bewertungen: die bestbewerteten zuerst)
@@ -774,32 +786,40 @@ function pSearch() {
    (FOPEN ? fPanel() : "") +
    `<div id="res" aria-live="polite">${resHtml()}</div>`;
 }
-// Eigene Listen als ganze Seite („Alle anzeigen“ unter Meine)
+// Eigene Listen als ganze Seite („Alle anzeigen“ in der Bibliothek)
 const MINE = {
   gesehen: {t:"Gesehen", ids:() => Object.keys(S.w).filter(i => S.meta[i]).sort((a, b) => S.w[b] - S.w[a]), empty:"Du hast noch nichts als gesehen markiert."},
   merkliste: {t:"Merkliste", ids:() => Object.keys(S.wl).filter(i => S.meta[i]), empty:"Deine Merkliste ist leer."},
 };
 let MINEN = 60;   // so viele Titel zeigt die Seite, „Mehr anzeigen“ legt nach
+// Sterne-Filter für „Gesehen“: "" = alle, "5" bis "1" = so viele ganze Sterne (halbe zählen zum Stern darunter, ein halber Stern zu „1“), "0" = gesehen, aber nicht bewertet
+let MSTAR = "";
+const starOf = i => S.r[i] ? Math.max(1, Math.floor(S.r[i])) : 0;
+const STARTXT = {5:"mit 5 Sternen", 4:"mit 4 oder 4,5 Sternen", 3:"mit 3 oder 3,5 Sternen", 2:"mit 2 oder 2,5 Sternen", 1:"mit 0,5 bis 1,5 Sternen", 0:"ohne Sterne (gesehen, aber nicht bewertet)"};
+const mineIds = k => { const ids = MINE[k].ids(); return k == "gesehen" && MSTAR !== "" ? ids.filter(i => starOf(i) == +MSTAR) : ids; };
+// Die Auswahl erscheint erst, wenn mindestens ein gesehener Titel Sterne hat (vorher gäbe es nichts zu filtern).
+const starChips = all => !all.some(i => S.r[i]) ? (MSTAR = "") : `<div class="chips mstar" role="group" aria-label="Gesehene Titel nach deinen Sternen zeigen"><button class="chip${MSTAR === "" ? " a" : ""}" data-mstar="" aria-pressed="${MSTAR === ""}">Alle</button>${[5, 4, 3, 2, 1, 0].map(n => `<button class="chip${MSTAR === String(n) ? " a" : ""}" data-mstar="${n}" aria-pressed="${MSTAR === String(n)}" aria-label="${n ? (n == 1 ? "1 Stern" : n + " Sterne") : "0 Sterne: gesehen, aber nicht bewertet"}">${n} <span aria-hidden="true">★</span></button>`).join("")}</div>`;
+const starNote = (n, all) => MSTAR === "" ? `${all} Titel` : `${n} von ${all} Titeln ${STARTXT[MSTAR]}`;
 function pMine() {
-  const L = MINE[LISTK], ids = L.ids(), n = Math.min(ids.length, MINEN);
-  return head() + `<div class="phead"><a class="backl" href="/meine" data-tab="lists">${ic("back",18)} Meine</a><h1>${L.t}</h1><p class="note">${ids.length} Titel</p></div>` +
-   (!ids.length ? `<p class="empty">${L.empty}</p>` : `<div class="grid">${ids.slice(0, n).map(i => tile(S.meta[i], S.r[i] ? stars(S.r[i]) : "")).join("")}</div>` +
+  const L = MINE[LISTK], all = L.ids(), chips = LISTK == "gesehen" ? starChips(all) : "", ids = mineIds(LISTK), n = Math.min(ids.length, MINEN);
+  return head() + `<div class="phead"><a class="backl" href="/meine" data-tab="lists">${ic("back",18)} Bibliothek</a><h1>${L.t}</h1><p class="note" aria-live="polite">${LISTK == "gesehen" ? starNote(ids.length, all.length) : all.length + " Titel"}</p></div>` + chips +
+   (!all.length ? `<p class="empty">${L.empty}</p>` : !ids.length ? `<p class="empty">Du hast keinen Titel ${STARTXT[MSTAR]}.</p>` : `<div class="grid">${ids.slice(0, n).map(i => tile(S.meta[i], S.r[i] ? stars(S.r[i]) : "")).join("")}</div>` +
      (n < ids.length ? `<p style="text-align:center;margin-top:18px"><button class="btn g" data-minemore>Mehr anzeigen</button></p>` : ""));
 }
 function pLists() {
-  const seen = MINE.gesehen.ids(), wl = MINE.merkliste.ids();
+  const seenAll = MINE.gesehen.ids(), mchips = starChips(seenAll), seen = mineIds("gesehen"), wl = MINE.merkliste.ids();
   // Reihen zeigen höchstens 20 Titel (sonst wird die Seite bei vielen Titeln schwer und hakt), alle stehen unter „Alle anzeigen“.
   const strip = (ids, emp) => ids.length ? `<div class="row">${ids.slice(0, 20).map(i => tile(S.meta[i], S.r[i] ? stars(S.r[i]) : "")).join("")}</div>` : `<p class="empty">${emp}</p>`;
-  const sec = (key, n) => `<div class="sec"><div><h2>${MINE[key].t}</h2><p>${n} Titel</p></div>${n > 3 ? `<a class="more" href="/liste/${key}" data-all="${key}">Alle anzeigen<span class="sr"> (${MINE[key].t})</span></a>` : ""}</div>`;
+  const sec = (key, n, note) => `<div class="sec"><div><h2>${MINE[key].t}</h2><p${note ? ' aria-live="polite"' : ""}>${note || n + " Titel"}</p></div>${n > 3 ? `<a class="more" href="/liste/${key}" data-all="${key}">Alle anzeigen<span class="sr"> (${MINE[key].t})</span></a>` : ""}</div>`;
   const yr = new Date().getFullYear(), wa = watching().filter(([id]) => S.st?.[id] != "a").sort((a, b) => (S.st?.[a[0]] ? 1 : 0) - (S.st?.[b[0]] ? 1 : 0)), fp = fpList();
   return head(`<button class="btn" data-newlist>${ic("plus",18)} Liste</button>`) + `<h1 class="sr">Bibliothek: deine Filme und Serien</h1>` +
    `<div class="btns" style="margin-top:4px"><button class="card tonight" data-year style="flex:1"><span>${ic("chart",26)}</span><span><b>Dein Jahr ${yr}</b><span class="note">Stunden, Genres, Highlights</span></span></button><button class="card tonight" data-subs style="flex:1"><span>${ic("tv",26)}</span><span><b>Meine Abos</b><span class="note">${S.subs?.length ? S.subs.length + " ausgewählt" : "Noch keine gewählt"}</span></span></button></div>` +
    `<button class="card tonight" data-myprof><span>${ic("user",26)}</span><span><b>Mein Profil</b><span class="note">Lieblingsfilme und Lieblingsserien, Bewertungen, Genres</span></span></button>` +
    (STANDALONE ? "" : `<button class="card tonight" data-home><span>${ic("phone",26)}</span><span><b>Als App speichern</b><span class="note">Shemflix auf den Home-Bildschirm legen</span></span></button>`) + (wa.length ? `<div class="sec"><h2>Serien, die du schaust</h2></div><div class="row">${wa.map(([id, e]) => tile(S.meta[id], (S.st?.[id] ? "Pausiert · " : "") + (e.e == 0 ? `Weiter mit Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`))).join("")}</div>` : "") +
-   sec("gesehen", seen.length) + (seen.length ? strip(seen) : `<div class="card emptyc"><p style="margin:0">Du hast noch nichts als gesehen markiert. Bewerte ein paar Filme, die du kennst, dann werden deine Empfehlungen persönlich.</p><a class="btn" href="/liste/top-filme" data-all="top-filme">Erste Titel bewerten</a></div>`) +
+   sec("gesehen", seen.length, seenAll.length ? starNote(seen.length, seenAll.length) : "") + mchips + (seen.length ? strip(seen) : seenAll.length ? `<p class="empty">Du hast keinen Titel ${STARTXT[MSTAR]}.</p>` : `<div class="card emptyc"><p style="margin:0">Du hast noch nichts als gesehen markiert. Bewerte ein paar Filme, die du kennst, dann werden deine Empfehlungen persönlich.</p><a class="btn" href="/liste/top-filme" data-all="top-filme">Erste Titel bewerten</a></div>`) +
    sec("merkliste", wl.length) + strip(wl, "Hier landet alles, was du noch schauen willst. Tippe bei einem Titel auf „Merken“. Das geht auch ohne Konto.") +
    (fp.length ? `<div class="sec"><div><h2>Personen, denen du folgst</h2><p>${fp.length == 1 ? "1 Person" : fp.length + " Personen"}</p></div></div><div class="row prow">${fp.map(([pid, x]) => `<button class="pav" data-person="${esc(pid)}">${x.p ? `<img src="${IMG}w185${esc(x.p)}" alt="" width="64" height="64" loading="lazy">` : `<span class="pph" aria-hidden="true">${ic("user",26)}</span>`}<b>${esc(x.n)}</b>${fpDept(x.d) ? `<span>${fpDept(x.d)}</span>` : ""}</button>`).join("")}</div>` : "") +
-   `<div class="sec"><h2>Meine Listen</h2></div>` + (ACC && SLINV.length ? `<div class="list" style="margin-bottom:10px">${SLINV.map(slInvCard).join("")}</div>` : "") + `<div class="list">${S.lists.map(l => `<button class="card li" data-list="${l.id}"><div style="display:flex">${l.items.slice(0, 3).map(i => S.meta[i]).filter(Boolean).map((m, k) => `<div style="width:44px;margin-left:${k ? -18 : 0}px">${poster(m)}</div>`).join("") || `<div class="av" style="background:var(--card2);color:var(--mute)">${ic("list",20)}</div>`}</div><div class="m"><b>${esc(l.n)}</b><span>${l.items.length} Titel · ${l.pub ? "öffentlich" : "privat"}</span></div>${ic(l.pub ? "globe" : "lock", 18)}</button>`).join("")}${ACC ? (SL || []).map(slCard).join("") : ""}</div>` +
+   `<div class="sec"><h2>Meine Listen</h2></div>` + (ACC && SLINV.length ? `<div class="list" style="margin-bottom:10px">${SLINV.map(slInvCard).join("")}</div>` : "") + `<div class="list">${S.lists.map(l => `<button class="card li" data-list="${l.id}"><div style="display:flex">${l.items.slice(0, 3).map(i => S.meta[i]).filter(Boolean).map((m, k) => `<div style="width:44px;margin-left:${k ? -18 : 0}px">${poster(m)}</div>`).join("") || `<div class="av" style="background:var(--card2);color:var(--mute)">${ic("list",20)}</div>`}</div><div class="m"><b>${esc(l.n)}</b><span>${l.items.length} Titel · ${l.pub ? (privOn() ? "nur für dich (Profil privat)" : "öffentlich") : "privat"}</span></div>${ic(l.pub && !privOn() ? "globe" : "lock", 18)}</button>`).join("")}${ACC ? (SL || []).map(slCard).join("") : ""}</div>` +
    `<div style="margin-top:22px"></div>` + `<button class="card tonight" data-import><span>${ic("upload",26)}</span><span><b>Filme importieren</b><span class="note">Aus deinen Notizen oder anderen Film-Apps wie Letterboxd oder IMDb</span></span></button>` +
    `<p class="note expl"><button class="lk" data-export>Meine Daten exportieren</button><span>Als Tabelle (CSV): Bewertungen, Rezensionen, Listen und Merkliste.</span></p>`;
 }
@@ -1257,13 +1277,19 @@ function ownProfile() {
 function dProfile() {
   const p = PROF;
   if (!p) return `<div class="db"><p class="empty">Lädt …</p></div>`;
+  // Privates Profil: Der Server schickt dann nur den Namen. (Bei „So sehen Freunde dein Profil“ gilt das auch für das eigene.)
+  if (p.priv) { const me = p.name == ACC?.name; return `<div style="display:flex;align-items:center;gap:12px;padding:16px;border-bottom:1px solid var(--line)"><button data-close aria-label="Zurück" style="width:44px;height:44px;display:grid;place-items:center">${ic("back")}</button>${av(p.name, 48)}<div class="m" style="flex:1"><h2 style="font-size:20px">${esc(p.name)}</h2><div class="note">Privates Profil</div></div></div>
+  <div class="db"><div class="card privc">${ic("lock",26)}<div><b>${me ? "Dein Profil ist privat." : "Dieses Profil ist privat."}</b><p class="note" style="margin:4px 0 0">${me ? "Freunde sehen nur deinen Namen und dein Bild. Was du gesehen und bewertet hast, deine Kritiken, Listen und deine Merkliste siehst nur du." : esc(p.name) + " zeigt Freunden nicht, was gesehen und bewertet wurde. Schreiben und gemeinsam abstimmen könnt ihr wie gewohnt."}</p></div></div>
+  ${me ? `<button class="btn g" data-myprof>Zu meinem Profil</button>` : `<div class="btns"><button class="chip" data-unfriend="${esc(p.name)}">Als Freund entfernen</button><button class="chip danger" data-block="${esc(p.name)}">Blockieren</button></div>`}
+  </div>`; }
   const own = !!p.own, dist = p.dist || [], dmax = Math.max(1, ...dist), gs = (p.genres || []).filter(g => GN[g[0]]), gmax = gs[0]?.[1] || 1;
   const row = (h, ms, sub) => `<div><h3>${h}</h3><div class="row">${ms.map(m => tile(m, sub ? sub(m) : "")).join("")}</div></div>`;
   const distTxt = dist.map((n, i) => n ? `${n} mal ${String((i + 1) / 2).replace(".", ",")} Sterne` : "").filter(Boolean).join(", ");
   const rvs = (p.reviews || []).filter(m => own || !hid(p.name, m.id)), lists = p.lists.filter(l => own || !hid(p.name, "L" + l.id));
   return `<div style="display:flex;align-items:center;gap:12px;padding:16px;border-bottom:1px solid var(--line)"><button data-close aria-label="Zurück" style="width:44px;height:44px;display:grid;place-items:center">${ic("back")}</button>${p.name ? av(p.name, 48) : ""}<div class="m" style="flex:1"><h2 style="font-size:20px">${own ? "Mein Profil" : esc(p.name)}</h2><div class="note">${p.seen} gesehen · ${p.rated || 0} bewertet${p.avg ? " · Schnitt " + fmtV(p.avg) + " von 5" : ""}</div></div></div>
   <div class="db">
-  ${own ? `<p class="note" style="margin:0">${ACC ? "So sehen dich deine Freunde. Private Listen" + (S.wlPub ? "" : " und deine Merkliste") + " siehst nur du." : "Dein Profil auf diesem Gerät. Mit einem Konto können Freunde es sehen."}</p>` : ""}
+  ${own ? `<p class="note" style="margin:0">${!ACC ? "Dein Profil auf diesem Gerät. Mit einem Konto können Freunde es sehen." : S.priv ? "Dein Profil ist privat. Freunde sehen nur deinen Namen und dein Bild." : "So sehen dich deine Freunde. Private Listen" + (S.wlPub ? "" : " und deine Merkliste") + " siehst nur du."}</p>` : ""}
+  ${own && ACC ? `<button class="li card" data-priv role="switch" aria-checked="${!!S.priv}"><div class="m"><b>Profil privat</b><span>${S.priv ? "Nur du siehst, was du gesehen und bewertet hast. Das gilt auch für Kritiken, Listen und deine Merkliste." : "Aus: Freunde sehen, was du gesehen und bewertet hast"}</span></div><span class="sw${S.priv ? " on" : ""}"></span></button>` : ""}
   ${p.match != null ? `<div class="card" style="display:flex;gap:16px;align-items:center"><b class="big">${p.match}%</b><div><b>Ihr habt eine Übereinstimmung von ${p.match} Prozent.</b><div class="note">${p.common >= 3 ? `${p.common} gemeinsam bewertete Titel${p.dev != null ? `, im Schnitt ${fmtV(p.dev)} Sterne Abweichung` : ""}.` : "Geschätzt aus euren Lieblingsgenres, weil ihr noch keine drei Titel beide bewertet habt."}</div></div></div>` : ""}
   <div><h3>Lieblingsfilme</h3>${p.favs?.length ? `<div class="fav4">${p.favs.map(m => tile(m)).join("")}</div>` : `<p class="note" style="margin:0">${own ? "Noch keine. Tippe bei einem Film auf das Herz. Die ersten vier deiner Lieblingsfilme stehen hier." : "Noch keine Lieblingsfilme."}</p>`}</div>
   ${p.favTv?.length || own ? `<div><h3>Lieblingsserien</h3>${p.favTv?.length ? `<div class="fav4">${p.favTv.map(m => tile(m)).join("")}</div>` : `<p class="note" style="margin:0">Noch keine. Tippe bei einer Serie auf das Herz. Die ersten vier deiner Lieblingsserien stehen hier.</p>`}</div>` : ""}
@@ -1274,9 +1300,9 @@ function dProfile() {
   ${rvs.length ? `<div><h3>Kritiken</h3><div class="list">${rvs.map(m => `<div class="card li" style="align-items:flex-start"><button data-open="${esc(m.id)}" aria-label="${esc(m.t)} öffnen" style="width:44px;flex:none">${poster(m)}</button><div class="m"><button data-open="${esc(m.id)}" class="rvt"><b>${esc(m.t)}</b>${m.r ? stars(m.r) : ""}</button>${rvHtml(p.name + m.id, own ? {...m, sp:0} : m, own ? null : m.id)}${own && m.sp ? `<p class="note" style="margin:2px 0 0">Als Spoiler markiert</p>` : ""}${soRow(p.name, m.id)}</div></div>`).join("")}</div></div>` : ""}
   ${p.forMe?.length ? row(`Tipps von ${esc(p.name)} für dich`, p.forMe, m => stars(m.r)) : ""}
   ${p.both?.length ? row("Wollt ihr beide sehen", p.both) : ""}
-  ${lists.map(l => `<div><h3>${esc(l.n)}${own ? ` <span class="note">· ${l.pub ? "öffentlich" : "privat"}</span>` : ""}</h3>${l.d ? `<p class="note" style="margin:0 0 8px">${esc(l.d)}</p>` : ""}${l.items.length ? `<div class="row">${l.items.map((m, i) => tile(m, l.num ? "Platz " + (i + 1) : "")).join("")}</div>` : `<p class="note" style="margin:0">Noch leer</p>`}${l.id && (!own || l.pub) ? soRow(p.name, "L" + l.id) : ""}</div>`).join("")}
-  ${p.wl ? `<div><h3>Merkliste${own ? ` <span class="note">· ${S.wlPub ? "für Freunde sichtbar" : "privat"}</span>` : ""}</h3>${p.wl.length ? `<div class="row">${p.wl.map(m => tile(m)).join("")}</div>` : `<p class="note" style="margin:0">Leer</p>`}</div>` : ""}
-  ${own ? `<button class="li card" data-wlpub aria-pressed="${!!S.wlPub}"><div class="m"><b>Merkliste für Freunde sichtbar</b><span>${S.wlPub ? "Freunde sehen auf deinem Profil, was du noch schauen willst" : "Deine Merkliste siehst nur du"}</span></div><span class="sw${S.wlPub ? " on" : ""}"></span></button>` : ""}
+  ${lists.map(l => `<div><h3>${esc(l.n)}${own ? ` <span class="note">· ${l.pub ? (privOn() ? "nur für dich, solange dein Profil privat ist" : "öffentlich") : "privat"}</span>` : ""}</h3>${l.d ? `<p class="note" style="margin:0 0 8px">${esc(l.d)}</p>` : ""}${l.items.length ? `<div class="row">${l.items.map((m, i) => tile(m, l.num ? "Platz " + (i + 1) : "")).join("")}</div>` : `<p class="note" style="margin:0">Noch leer</p>`}${l.id && (!own || l.pub) ? soRow(p.name, "L" + l.id) : ""}</div>`).join("")}
+  ${p.wl ? `<div><h3>Merkliste${own ? ` <span class="note">· ${S.wlPub && !privOn() ? "für Freunde sichtbar" : "privat"}</span>` : ""}</h3>${p.wl.length ? `<div class="row">${p.wl.map(m => tile(m)).join("")}</div>` : `<p class="note" style="margin:0">Leer</p>`}</div>` : ""}
+  ${own && !privOn() ? `<button class="li card" data-wlpub aria-pressed="${!!S.wlPub}"><div class="m"><b>Merkliste für Freunde sichtbar</b><span>${S.wlPub ? "Freunde sehen auf deinem Profil, was du noch schauen willst" : "Deine Merkliste siehst nur du"}</span></div><span class="sw${S.wlPub ? " on" : ""}"></span></button>` : ""}
   ${!own && p.name != ACC.name ? `<div class="btns"><button class="chip" data-unfriend="${esc(p.name)}">Als Freund entfernen</button><button class="chip danger" data-block="${esc(p.name)}">Blockieren</button></div>` : ""}
   </div>`;
 }
@@ -1430,7 +1456,7 @@ function dList(lid) {
   return `<div style="display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)"><button data-close aria-label="Zurück" style="width:44px;height:44px;display:grid;place-items:center;margin-left:-6px">${ic("back")}</button><h2 style="flex:1;font:inherit;font-weight:700">Liste<span class="sr">: ${esc(l.n)}</span></h2><button class="chip" data-duplist="${lid}">Duplizieren</button><button class="chip" data-dellist="${lid}">Löschen</button></div>
   <div class="db">
   <div class="lhead">${cover ? `<div class="lcover">${poster(cover)}</div>` : ""}<div class="lmeta"><label class="sr" for="ln">Name der Liste</label><input class="field" id="ln" data-l="${lid}" value="${esc(l.n)}" maxlength="80" autocomplete="off"><label class="sr" for="ld">Beschreibung</label><textarea class="field" id="ld" data-l="${lid}" rows="2" maxlength="280" placeholder="Beschreibung (optional)">${esc(l.d || "")}</textarea></div></div>
-  <button class="li card" data-pub="${lid}" role="switch" aria-checked="${!!l.pub}"><div class="m"><b>Öffentlich</b><span>${l.pub ? "Freunde sehen die Liste in deinem Profil" : "Nur du siehst diese Liste"}</span></div><span class="sw${l.pub ? " on" : ""}"></span></button>
+  <button class="li card" data-pub="${lid}" role="switch" aria-checked="${!!l.pub}"><div class="m"><b>Öffentlich</b><span>${l.pub ? (privOn() ? "Dein Profil ist privat. Deshalb siehst im Moment nur du diese Liste." : "Freunde sehen die Liste in deinem Profil") : "Nur du siehst diese Liste"}</span></div><span class="sw${l.pub ? " on" : ""}"></span></button>
   ${all.length > 1 ? `<div class="lbar"><label for="ls">Sortieren</label><select class="field" id="ls" data-l="${lid}">${LSORT.map(([v, n]) => `<option value="${v}"${(l.s || "") == v ? " selected" : ""}>${n}</option>`).join("")}</select></div>` : ""}
   <div class="chips lfil">${all.length > 1 ? `<button class="chip${filtered ? " a" : ""}" data-lfo aria-expanded="${!!LF.fo}">Filter${nf ? " · " + nf : ""}</button>` : ""}${canOrd || ord ? `<button class="chip${ord ? " a" : ""}" data-lord aria-pressed="${ord}">${ord ? "Fertig" : "Reihenfolge ändern"}</button>` : ""}<button class="chip" data-loo aria-expanded="${!!LF.oo}">Darstellung</button></div>
   ${LF.fo && all.length > 1 ? `<div class="chips lfil" role="group" aria-label="Liste filtern">${chip("movie", LF.kind == "movie", "Filme")}${chip("tv", LF.kind == "tv", "Serien")}${chip("unseen", LF.unseen, "Noch nicht gesehen")}${S.subs?.length ? chip("subs", LF.subs, "In meinen Abos") : ""}${chip("short", LF.short, "Unter 2 Std.")}${genres.length > 1 ? `<select class="field" id="lg" aria-label="Nach Genre filtern"><option value="0">Alle Genres</option>${genres.map(g => `<option value="${g}"${LF.genre == g ? " selected" : ""}>${esc(GN[g])}</option>`).join("")}</select>` : ""}${filtered ? `<button class="chip" data-lfx>Filter zurücksetzen</button>` : ""}</div>` : ""}
@@ -2370,6 +2396,7 @@ document.addEventListener("click", e => {
   if (d.all) { doClose(); tab = "all"; LISTK = d.all; MINEN = 60; if (d.all == "oscar-gewinner") delete ALL[d.all]; history.pushState(null, "", curPath()); scrollTo(0, 0); render(); $("app").focus({preventScroll:true}); return; }
   if ("allmore" in d) return loadAll(LISTK, true);
   if ("minemore" in d) { MINEN += 60; return render(); }
+  if ("mstar" in d) { MSTAR = MSTAR === d.mstar ? "" : d.mstar; MINEN = 60; return render(); }
   if (d.rowretry) { delete ROWS[d.rowretry]; return render(); }
   if (d.scroll) { const r = $("row-" + d.row); r?.scrollBy({left:+d.scroll * r.clientWidth * .85, behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); return; }
   if ("undo" in d) { const u = UNDO; UNDO = null; $("toast").classList.remove("o", "act"); u?.(); return; }
@@ -2456,7 +2483,7 @@ document.addEventListener("click", e => {
   if (d.cancelreq) { srv("cancelRequest", {name:d.cancelreq}).then(() => { toast("Anfrage zurückgezogen"); loadSocial(); }); return; }
   if (d.dm) { srv("dm", {name:d.dm}).then(r => { if (!CHATL?.some(c => c.id == r.chat.id)) CHATL = [r.chat, ...(CHATL || [])]; openChat(r.chat.id); }).catch(e => toast(e.message)); return; }
   if ("avdel" in d) { srv("setAvatar", {img:""}).then(() => { AVV = String(Date.now()); try { localStorage.setItem("shemflix_avv", AVV); } catch (e) {} AVOFF.add(ACC.name); toast("Profilbild entfernt"); refreshSheet(); render(); }).catch(e => toast(e.message)); return; }
-  if ("homeoff" in d) { try { localStorage.setItem("shemflix_home_off", "1"); } catch (e) {} toast("Findest du jederzeit unter Meine"); return render(); }
+  if ("homeoff" in d) { try { localStorage.setItem("shemflix_home_off", "1"); } catch (e) {} toast("Findest du jederzeit in der Bibliothek"); return render(); }
   if ("install" in d && A2HS) { A2HS.prompt(); A2HS = null; return close(); }
   if (d.imptab) { IMP.tab = d.imptab; IMP.err = ""; return refreshSheet(); }
   if ("impinfo" in d) { IMP.info = !IMP.info; return refreshSheet(); }
@@ -2476,8 +2503,17 @@ document.addEventListener("click", e => {
   if ("delacc" in d) { DELERR = ""; DELBUSY = false; open(dDelete); return setTimeout(() => $("dp")?.focus(), 60); }
   if ("logout" in d) { srv("logout").catch(() => {}); setAcc(null); S = JSON.parse(JSON.stringify(EMPTY)); save(); close(); toast("Abgemeldet"); return; }
   if ("myprof" in d) { PROF = ownProfile(); return open(dProfile); }
+  // Profil privat: gilt sofort, deshalb wird der Stand gleich gespeichert (nicht erst nach der üblichen kurzen Wartezeit). Klappt das nicht, bleibt die alte Einstellung.
+  if ("priv" in d) {
+    if (!ACC || PRIVBUSY) return;
+    if (!synced) return toast("Einen Moment, dein Konto wird noch geladen.");
+    const was = !!S.priv, set = v => { if (v) S.priv = 1; else delete S.priv; try { localStorage.setItem("kinoabend2", JSON.stringify(S)); } catch (e) {} PROF = ownProfile(); refreshSheet(); };
+    PRIVBUSY = true; set(!was); clearTimeout(putT);
+    srv("putState", {state:S}).then(() => toast(was ? "Freunde sehen dein Profil wieder" : "Dein Profil ist jetzt privat")).catch(() => { set(was); toast("Das hat nicht geklappt. Bitte prüfe deine Verbindung und versuch es noch einmal."); }).finally(() => { PRIVBUSY = false; });
+    return;
+  }
   if ("wlpub" in d) { S.wlPub = !S.wlPub; save(); PROF = ownProfile(); toast(S.wlPub ? "Freunde sehen jetzt deine Merkliste" : "Deine Merkliste ist wieder privat"); return refreshSheet(); }
-  if (d.prof) { PROF = null; open(dProfile); srv("profile", {name:d.prof}).then(r => { PROF = r; (r.favs || []).forEach(DETmeta); (r.recent || []).forEach(DETmeta); (r.wl || []).forEach(DETmeta); (r.reviews || []).forEach(DETmeta); r.top.forEach(DETmeta); r.lists.forEach(l => { l.items.forEach(DETmeta); soPut(r.name, "L" + l.id, l); }); (r.reviews || []).forEach(m => soPut(r.name, m.id, m)); refreshSheet(); }).catch(e => toast(e.message)); return; }
+  if (d.prof) { PROF = null; open(dProfile); srv("profile", {name:d.prof}).then(r => { PROF = r; (r.favs || []).forEach(DETmeta); (r.recent || []).forEach(DETmeta); (r.wl || []).forEach(DETmeta); (r.reviews || []).forEach(DETmeta); (r.top || []).forEach(DETmeta); (r.lists || []).forEach(l => { l.items.forEach(DETmeta); soPut(r.name, "L" + l.id, l); }); (r.reviews || []).forEach(m => soPut(r.name, m.id, m)); refreshSheet(); }).catch(e => toast(e.message)); return; }
   if (d.unfriend) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich entfernen?"; return; } srv("removeFriend", {name:d.unfriend}).then(() => { close(); loadSocial(); }); return; }
   if ("newchat" in d) { if (!FRIENDS?.length) return toast("Füge zuerst Freunde hinzu"); NCIMG = ""; NCNAME = ""; NCPICK = []; open(dNewChat); return; }
   if (d.pick) { NCPICK = tog(NCPICK, d.pick); if ($("ncn")) NCNAME = $("ncn").value; if ($("egn")) NCNAME = $("egn").value; if ($("nl")) NLNAME = $("nl").value; return refreshSheet(); }

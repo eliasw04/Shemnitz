@@ -524,3 +524,6 @@ select.field{min-height:44px;appearance:auto;font:inherit;font-size:16px;color:v
 .dst .row{margin:0 -16px;padding-inline:16px;scroll-padding-inline:16px}.dst .hb{max-width:560px}
 /* „Für dich“: Alle, Filme, Serien */
 .reck{padding:0 0 12px}.phead+.reck{padding-top:2px}
+/* Bibliothek: Gesehenes nach eigenen Sternen. Sieben gleich breite Knöpfe, ab 360 px ohne Scrollen */
+.mstar{padding:0 0 12px;gap:3px}.phead+.mstar{padding-top:2px}.mstar .chip{flex:1 0 44px;max-width:72px;min-width:44px;justify-content:center;padding:8px 6px;gap:3px}
+.privc{display:flex;gap:14px;align-items:flex-start}.privc>svg{flex:none;color:var(--acc2);margin-top:2px}

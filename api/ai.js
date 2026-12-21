@@ -95,7 +95,8 @@ export default async function handler(req, res) {
     const feed = [];
     if (fr.length) {
       const states = await redis(...fr.slice(0, 20).map(f => ["GET", "state:" + f]));
-      states.forEach((raw, i) => { if (!raw) return; const fs = JSON.parse(raw); for (const [id, r] of Object.entries(fs.r || {})) if (r >= 4.5 && fs.meta?.[id]) feed.push(`${fs.meta[id].t} (${fr[i]}: ${r})`); });
+      states.forEach((raw, i) => { if (!raw) return; const fs = JSON.parse(raw); if (fs.priv) return;   // private Profile fließen nicht in die Tipps anderer ein
+        for (const [id, r] of Object.entries(fs.r || {})) if (r >= 4.5 && fs.meta?.[id]) feed.push(`${fs.meta[id].t} (${fr[i]}: ${r})`); });
     }
 
     const prompt = profile(s, feed.slice(0, 30));

@@ -177,7 +177,13 @@ const soGone = tg => new Fail(tg[0] == "L" ? "Diese Liste gibt es nicht mehr." :
 async function soAccess(u, b) {
   const name = String(b.name || "").toLowerCase(), tg = String(b.tg || "");
   if (!NAME.test(name) || !TG.test(tg)) throw new Fail("Nicht gefunden", 404);
-  if (name != u && !(await isFriend(u, name))) throw new Fail("Nur für Freunde sichtbar", 403);
+  if (name != u) {
+    const [fr, st] = await redis(["SISMEMBER", "friends:" + u, name], ["GET", "state:" + name]);
+    if (fr != 1) throw new Fail("Nur für Freunde sichtbar", 403);
+    // Privates Profil: Kritiken und Listen sind für Freunde nicht da, also auch nicht ihre Likes und Kommentare
+    let priv = false; try { priv = !!JSON.parse(st || "{}")?.priv; } catch (e) {}
+    if (priv) throw new Fail("Dieses Profil ist privat.", 403);
+  }
   return [name, tg];
 }
 // Wen u nicht sehen soll: wen u blockiert hat und wer u blockiert hat
@@ -342,7 +348,7 @@ const A = {
     const off = new Set(all[2 * n + 1] || []);
     const items = [];
     fr.forEach((f, i) => {
-      const s = all[i] ? JSON.parse(all[i]) : null; if (!s) return;
+      const s = all[i] ? JSON.parse(all[i]) : null; if (!s || s.priv) return;   // privates Profil: nichts davon bei Freunden
       const so = soParse(all[n + i]);
       // bewertete Titel und Kritiken (eine Kritik geht auch ohne Sterne)
       for (const id of new Set([...Object.keys(s.r || {}), ...Object.keys(s.rv || {})])) {
@@ -366,6 +372,7 @@ const A = {
     const by = new Map();
     mem.forEach((f, i) => {
       let s = null; try { s = states[i] ? JSON.parse(states[i]) : null; } catch (e) {}
+      if (s?.priv && f != u) return;   // privates Profil: Den eigenen Fortschritt sieht nur man selbst
       for (const [id, e] of Object.entries(s?.ep || {})) {
         const m = s.meta?.[id]; if (!m || !/^t\d{1,9}$/.test(id) || !(e?.n > 0)) continue;
         const o = by.get(id) || { m: { id, k: "tv", t: String(m.t || "").slice(0, 200), y: m.y || "", d: m.d || "", g: m.g || [], p: m.p || "", b: "", v: m.v || 0 }, who: [] };
@@ -386,7 +393,7 @@ const A = {
     const by = new Map();
     const add = (id, f, s, t) => { const m = s.meta?.[id]; if (!m || !/^[mt]\d+$/.test(id)) return; const o = by.get(id) || { m: { id, k: m.k, t: m.t, y: m.y, d: m.d || "", g: m.g || [], p: m.p || "", b: "", v: m.v || 0 }, by: [], t: 0 }; if (!o.by.includes(f)) o.by.push(f); o.t = Math.max(o.t, t || 0); by.set(id, o); };
     fr.forEach((f, i) => {
-      const s = states[i] ? JSON.parse(states[i]) : null; if (!s) return;
+      const s = states[i] ? JSON.parse(states[i]) : null; if (!s || s.priv) return;
       for (const id of Object.keys(s.r || {})) add(id, f, s, s.rt?.[id] || s.w?.[id] || 0);
       for (const l of s.lists || []) if (l.pub) for (const id of l.items || []) add(id, f, s, 0);
     });
@@ -396,7 +403,10 @@ const A = {
     const u = await who(req), f = String(b.name || "").toLowerCase();
     if (f != u && !(await isFriend(u, f))) throw new Fail("Nur für Freunde sichtbar", 403);
     const [st, soRaw, offRaw] = await redis(["GET", "state:" + f], ["HGETALL", "so:" + f], ["SMEMBERS", "modhide"]);
-    const s = (st ? JSON.parse(st) : null) || {}, so = soParse(soRaw, f == u ? null : await hidden(u)), off = new Set(f == u ? [] : offRaw || []);
+    const s = (st ? JSON.parse(st) : null) || {};
+    // Privates Profil: Freunde bekommen nur den Namen. Das gilt auch für die eigene Ansicht „So sehen Freunde dein Profil“ (das eigene Profil baut die App aus dem eigenen Stand).
+    if (s.priv) return { name: f, priv: true };
+    const so = soParse(soRaw, f == u ? null : await hidden(u)), off = new Set(f == u ? [] : offRaw || []);
     // Öffentliche Listen in der gewählten Sortierung, mit Beschreibung und Kennzeichen „nummeriert“
     const sortL = (l, ms) => (l.s == "t" ? [...ms].sort((a, b) => String(a.t).localeCompare(String(b.t), "de")) : l.s == "r" ? [...ms].sort((a, b) => (s.r?.[b.id] || 0) - (s.r?.[a.id] || 0)) : l.s == "y" ? [...ms].sort((a, b) => (+b.y || 0) - (+a.y || 0)) : ms);
     const lists = (s.lists || []).filter(l => l.pub && !off.has(f + " L" + l.id)).map(l => ({ id: String(l.id), n: l.n, d: cleanText(l.d, 280), num: !!l.num, items: sortL(l, (l.items || []).map(id => s.meta?.[id]).filter(Boolean)), ...soStat(so, "L" + l.id, u) }));
