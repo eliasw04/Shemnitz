@@ -917,7 +917,10 @@ function dFilm(id) {
   const va = d?.vote_average ?? m.v, vc = d?.vote_count ?? m.vc;
   const sc = [["TMDB", va && vc ? fmtV(va) : "", "von 10", vc ? vc.toLocaleString("de-DE") + " Stimmen" : ""], ["IMDb", rv("Internet Movie Database")?.split("/")[0]?.replace(".", ","), "von 10"], ["Rotten Tomatoes", rv("Rotten Tomatoes"), "Kritiker"], ["Metacritic", rv("Metacritic")?.split("/")[0], "von 100"]].filter(x => x[1]);
   const fr = (FEED || []).filter(x => x.id == id);
-  const dirs = d ? (tv ? (d.created_by || []).map(c => c.name) : (d.credits?.crew || []).filter(c => c.job == "Director").map(c => c.name)) : [];
+  // Regie (bei Serien: Idee) bleibt unter „Fakten“ und ist dort antippbar: kleines Bild, Name, öffnet die Seite der Person wie bei der Besetzung
+  const dirAll = d ? (tv ? d.created_by || [] : (d.credits?.crew || []).filter(c => c.job == "Director")) : [];
+  const dirs = dirAll.map(c => c.name), dirP = dirAll.filter((c, i, a) => c.name && (!c.id || a.findIndex(x => x.id == c.id) == i));
+  const dirHtml = dirP.some(c => c.id) ? `<span class="pchips">${dirP.map(c => c.id ? `<button class="pchip" data-person="${c.id}" data-as="dir">${c.profile_path ? `<img src="${IMG}w185${esc(c.profile_path)}" alt="" width="32" height="32" loading="lazy">` : `<span class="pph" aria-hidden="true">${ic("user",16)}</span>`}<span>${esc(c.name)}</span></button>` : `<span>${esc(c.name)}</span>`).join("")}</span>` : "";
   const cast = (d?.credits?.cast || []).slice(0, 10);
   const sim = uniq((d?.recommendations?.results || []).map(x => norm(x, m.k)).filter(x => x && x.p && x.id != id)).slice(0, 12);
   const facts = [
@@ -930,7 +933,7 @@ function dFilm(id) {
     ...(tv && d?.status ? [["Status", STATUS[d.status] || d.status]] : []),
     ...(tv && d?.next_episode_to_air?.air_date ? [["Nächste Folge", fmtDate(d.next_episode_to_air.air_date)]] : []),
     ...(fsk ? [["Altersfreigabe", "FSK " + fsk]] : d ? [["Altersfreigabe", "Keine Angabe"]] : []),
-    ...(dirs.length ? [[tv ? "Idee" : "Regie", dirs.join(", ")]] : []),
+    ...(dirs.length ? [[tv ? "Idee" : "Regie", dirs.join(", "), dirHtml]] : []),
     ...(OSCN[id] ? [["Auszeichnungen", oscTxt(OSCN[id]) + " gewonnen"]] : AWD[id]?.nom ? [["Auszeichnungen", `Für ${oscTxt(AWD[id].nom)} nominiert`]] : []),
   ];
   return `<div class="dh"><div class="bg">${m.b ? `<img src="${IMG}w780${esc(m.b)}" alt="" fetchpriority="high">` : art(m)}</div><button class="x" data-close aria-label="Schließen">${ic("x",20)}</button><div style="width:110px;flex:none;z-index:1">${poster(m, "", "110px")}</div><div class="tx"><h2>${esc(title)}</h2>${soon ? `<p class="soonb">Noch nicht veröffentlicht${date ? " · ab " + fmtDate(date) : ""}</p>` : ""}${OSCN[id] ? `<p class="osc oscb">${ic("award",14)}${OSCN[id] > 1 ? OSCN[id] + " Oscars gewonnen" : "Oscar-Gewinner"}</p>` : ""}${sea ? `<p class="seab">${ic("layers",14)}${sea}</p>` : tv && !d ? `<p class="seab ld" aria-hidden="true">&nbsp;</p>` : ""}<p class="tag">${[m.y || date.slice(0, 4), kindName(m), len, fsk ? "FSK " + fsk : ""].filter(Boolean).map(esc).join(" · ")}</p><p class="tag">${esc(gen.join(", "))}</p></div></div>
@@ -947,7 +950,7 @@ function dFilm(id) {
   ${tv && d?.seasons && !soon ? progressHtml(id, d) : ""}
   <div><h3>Worum geht's?</h3><p style="margin:0">${d ? esc(d.overview || "Für diesen Titel gibt es noch keine Inhaltsangabe.") : "Lädt …"}${d?._en ? ' <span class="note">(nur auf Englisch verfügbar)</span>' : ""}</p></div>
   ${sc.length ? `<div><h3>Bewertungen</h3><dl class="scores" style="grid-template-columns:repeat(${Math.min(sc.length, 4)},minmax(0,1fr))">${sc.map(s => `<div><dt>${s[0]}</dt><dd><b>${esc(s[1])}</b> <span class="sr">${s[2]}</span><span>${s[3] ? esc(s[3]) : ""}</span></dd></div>`).join("")}</dl></div>` : ""}
-  ${d ? `<div><h3>Fakten</h3><dl class="facts">${facts.map(f => `<div><dt>${f[0]}</dt><dd>${esc(f[1])}</dd></div>`).join("")}</dl></div>` : ""}
+  ${d ? `<div><h3>Fakten</h3><dl class="facts">${facts.map(f => `<div${f[2] ? ' class="pf"' : ""}><dt>${f[0]}</dt><dd>${f[2] || esc(f[1])}</dd></div>`).join("")}</dl></div>` : ""}
   ${cast.length ? `<div><h3>Besetzung</h3><ul class="cast">${cast.map(c => `<li><button class="castb" data-person="${c.id}"><b>${esc(c.name)}</b>${c.character ? `<span>${esc(c.character)}</span>` : ""}</button></li>`).join("")}</ul></div>` : ""}
   <div id="where" tabindex="-1"><div class="sec" style="margin:0 0 4px"><h3>Wo ansehen?</h3><label class="ccsel"><span class="sr">Land für Streaming-Angebote</span><select id="cc">${CCS.map(c => `<option value="${c[0]}"${c[0] == cc ? " selected" : ""}>${c[1]}</option>`).join("")}</select></label></div>
    ${d ? (pv ? prov(pv.flatrate, "Im Abo") + prov(pv.free || pv.ads, "Kostenlos") + prov(pv.rent, "Leihen") + prov(pv.buy, "Kaufen") : `<p class="note">${soon ? "Noch nicht verfügbar, weil der Titel noch nicht erschienen ist." : "Gerade bei keinem Anbieter in " + ccName(cc) + "."}</p>`) : `<p class="note">Lädt …</p>`}
