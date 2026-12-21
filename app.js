@@ -10,6 +10,11 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 let ACC = null;
 try { ACC = JSON.parse(localStorage.getItem("shemflix_auth") || "null"); } catch (e) {}
 let NOSETUP = false, synced = false, FRIENDS = null, CHATL = null, FEED = null, CHAT = null, PROF = null, pollT = null;
+// Likes und Kommentare: SO merkt die Zahlen je Beitrag („name|ziel“ → {lk, me, nc}). Ziel = Titel (Kritik dazu) oder „L<Listen-ID>“ (öffentliche Liste).
+// BLOCKS: wen ich blockiert habe. SL/SLINV: gemeinsame Listen und Einladungen dazu.
+let SO = {}, BLOCKS = [], ADMIN = false, SL = null, SLINV = [];
+const soKey = (name, tg) => name + "|" + tg;
+const soPut = (name, tg, x) => { SO[soKey(name, tg)] = {lk:x.lk || 0, me:x.me || 0, nc:x.nc || 0}; };
 async function srv(action, data = {}) {
   const r = await fetch("/api/app", {method:"POST", headers:{"Content-Type":"application/json", ...(ACC ? {Authorization:"Bearer " + ACC.token} : {})}, body:JSON.stringify({action, ...data})});
   const j = await r.json().catch(() => ({error:"Keine Verbindung"}));
@@ -18,7 +23,7 @@ async function srv(action, data = {}) {
   if (!r.ok) throw new Error(j.error || "Fehler");
   return j;
 }
-function setAcc(a) { ACC = a; synced = false; FRIENDS = CHATL = FEED = null; try { a ? localStorage.setItem("shemflix_auth", JSON.stringify(a)) : localStorage.removeItem("shemflix_auth"); } catch (e) {} }
+function setAcc(a) { ACC = a; synced = false; FRIENDS = CHATL = FEED = SL = null; SO = {}; BLOCKS = []; ADMIN = false; SLINV = []; try { a ? localStorage.setItem("shemflix_auth", JSON.stringify(a)) : localStorage.removeItem("shemflix_auth"); } catch (e) {} }
 const COLS = ["#8a6f55","#6b7254","#a0826d","#5c4636","#9c8463","#7d6b5d","#7f7a5c","#6e5a4a"];
 const col = n => COLS[[...n].reduce((a, c) => a + c.charCodeAt(0), 0) % COLS.length];
 // Profilbild: Anfangsbuchstabe als Hintergrund, eigenes Bild (falls vorhanden) darüber
@@ -34,7 +39,7 @@ async function syncDown() {
       // Server-Stand übernehmen, lokale Extras dazunehmen
       const loc = S; S = Object.assign(JSON.parse(JSON.stringify(EMPTY)), state);
       if (!S.subs?.length && loc.subs?.length) S.subs = loc.subs;
-      for (const k of ["r","w","wl","meta","rt","ep","rv","wn"]) S[k] = Object.assign({}, loc[k] || {}, S[k] || {});
+      for (const k of ["r","w","wl","meta","rt","ep","rv","wn","hid"]) S[k] = Object.assign({}, loc[k] || {}, S[k] || {});
     }
     synced = true; save(); H.recsDirty = true; render();
   } catch (e) {}
@@ -42,8 +47,12 @@ async function syncDown() {
 async function loadSocial() {
   if (!ACC) return;
   try {
-    const [f, c, fd, rq] = await Promise.all([srv("friends"), srv("chats"), srv("feed"), srv("requests").catch(() => ({incoming:[], sent:[]}))]);
-    FRIENDS = f.friends; REQ = rq; CHATL = c.chats; GINV = c.invites || []; FEED = fd.items; FEED.forEach(it => DETmeta(it.m));
+    const [f, c, fd, rq, sl] = await Promise.all([srv("friends"), srv("chats"), srv("feed"), srv("requests").catch(() => ({incoming:[], sent:[]})), srv("slists").catch(() => null)]);
+    FRIENDS = f.friends; BLOCKS = f.blocks || []; ADMIN = !!f.admin; REQ = rq; CHATL = c.chats; GINV = c.invites || []; FEED = fd.items;
+    FEED.forEach(it => { DETmeta(it.m); if (it.x || it.l) soPut(it.f, it.id, it); });
+    for (const k of Object.keys(SO)) if (k.startsWith(ACC.name + "|")) delete SO[k];
+    for (const [tg, st] of Object.entries(fd.mine || {})) soPut(ACC.name, tg, st);
+    if (sl) slSet(sl);
     if (!AIR.data) loadAI(false, true);
   } catch (e) { FRIENDS = FRIENDS || []; CHATL = CHATL || []; FEED = FEED || []; }
   render(); refreshSheet();
@@ -300,6 +309,7 @@ const I = {
  award:'<circle cx="12" cy="9" r="6"/><path d="M8.6 14.2L7 22l5-2.8 5 2.8-1.6-7.8"/>',
  layers:'<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17.5l9 5 9-5"/>',
  user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.2 3.6-7 8-7s8 2.8 8 7"/>',
+ users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M17.6 14.3c2.3.8 3.9 2.8 3.9 5.7"/>',
  vote:'<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>',
  filter:'<path d="M4 6h16M7 12h10M10 18h4"/>',
  clap:'<path d="M4 10h16v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 10l-.6-3.2a1 1 0 0 1 .8-1.2l13.6-2.5a1 1 0 0 1 1.2.8L19.6 7z"/><path d="M8.5 5l2.2 3.2M13.4 4.1l2.2 3.2"/>', search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
@@ -387,7 +397,7 @@ function pStart() {
   if (!pers) loadRow("angesagt");
   const hero = recs?.find(r => r.m.b)?.m || ROWS.angesagt?.items?.find(m => m.b) || recs?.[0]?.m || ROWS.angesagt?.items?.[0];
   const skip = new Set(hero ? [hero.id] : []);
-  const fr = FEED?.filter(it => it.r >= 4) || [];
+  const fr = FEED?.filter(it => it.r >= 4) || [], rvs = ACC ? (FEED || []).filter(it => (it.x || it.l) && !hid(it.f, it.id)) : [];
   return head(seen ? `<span class="pill">${ic("eye",16)} ${seen} gesehen</span>` : "") +
    `<h1 class="sr">Shemflix: Filme und Serien gemeinsam entdecken</h1>` +
    `<a class="search sbtn" href="/suche" data-tab="search">${ic("search",20)}<span>Film, Serie oder Person suchen</span></a>` +
@@ -401,6 +411,7 @@ function pStart() {
    rowSec("angesagt", {why:(m, i) => "Platz " + (i + 1), skip}) +
    rowSec("demnaechst") +
    `<section aria-labelledby="h-fr"><div class="sec"><h2 id="h-fr">Deine Freunde lieben gerade</h2></div>` + (!ACC ? joinCard() : FEED == null ? skel(4) : fr.length ? rowWrap("fr", "Deine Freunde lieben gerade", fr.map(it => tile(meta(it.id) || it.m, `${esc(it.f)} · ${String(it.r).replace(".", ",")}★${it.t ? " · " + agoT(it.t) : ""}`)).join("")) : `<p class="empty">Noch nichts da. Füge unter „Freunde“ deine Leute hinzu.</p>`) + `</section>` +
+   (rvs.length ? `<section aria-labelledby="h-frv"><div class="sec"><h2 id="h-frv">Neue Kritiken von Freunden</h2></div><div class="list">${rvs.slice(0, RVALL ? 20 : 3).map(rvCard).join("")}</div>${rvs.length > 3 && !RVALL ? `<p style="margin:10px 0 0"><button class="chip" data-rvall>Mehr Kritiken anzeigen</button></p>` : ""}</section>` : "") +
    rowSec("serien-trend") + homeBanner();
 }
 function pMovies() {
@@ -610,7 +621,7 @@ function pLists() {
    (STANDALONE ? "" : `<button class="card tonight" data-home><span>${ic("phone",26)}</span><span><b>Als App speichern</b><span class="note">Shemflix auf den Home-Bildschirm legen</span></span></button>`) + (watching.length ? `<div class="sec"><h2>Serien, die du schaust</h2></div><div class="row">${watching.map(([id, e]) => tile(S.meta[id], e.e == 0 ? `Weiter mit Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`)).join("")}</div>` : "") +
    sec("gesehen", seen.length) + (seen.length ? strip(seen) : `<div class="card emptyc"><p style="margin:0">Du hast noch nichts als gesehen markiert. Bewerte ein paar Filme, die du kennst, dann werden deine Empfehlungen persönlich.</p><a class="btn" href="/liste/top-filme" data-all="top-filme">Erste Titel bewerten</a></div>`) +
    sec("merkliste", wl.length) + strip(wl, "Hier landet alles, was du noch schauen willst. Tippe bei einem Titel auf „Merken“. Das geht auch ohne Konto.") +
-   `<div class="sec"><h2>Meine Listen</h2></div><div class="list">${S.lists.map(l => `<button class="card li" data-list="${l.id}"><div style="display:flex">${l.items.slice(0, 3).map(i => S.meta[i]).filter(Boolean).map((m, k) => `<div style="width:44px;margin-left:${k ? -18 : 0}px">${poster(m)}</div>`).join("") || `<div class="av" style="background:var(--card2);color:var(--mute)">${ic("list",20)}</div>`}</div><div class="m"><b>${esc(l.n)}</b><span>${l.items.length} Titel · ${l.pub ? "öffentlich" : "privat"}</span></div>${ic(l.pub ? "globe" : "lock", 18)}</button>`).join("")}</div>` +
+   `<div class="sec"><h2>Meine Listen</h2></div>` + (ACC && SLINV.length ? `<div class="list" style="margin-bottom:10px">${SLINV.map(slInvCard).join("")}</div>` : "") + `<div class="list">${S.lists.map(l => `<button class="card li" data-list="${l.id}"><div style="display:flex">${l.items.slice(0, 3).map(i => S.meta[i]).filter(Boolean).map((m, k) => `<div style="width:44px;margin-left:${k ? -18 : 0}px">${poster(m)}</div>`).join("") || `<div class="av" style="background:var(--card2);color:var(--mute)">${ic("list",20)}</div>`}</div><div class="m"><b>${esc(l.n)}</b><span>${l.items.length} Titel · ${l.pub ? "öffentlich" : "privat"}</span></div>${ic(l.pub ? "globe" : "lock", 18)}</button>`).join("")}${ACC ? (SL || []).map(slCard).join("") : ""}</div>` +
    `<div style="margin-top:22px"></div>` + `<button class="card tonight" data-import><span>${ic("upload",26)}</span><span><b>Filme importieren</b><span class="note">Aus deinen Notizen oder anderen Film-Apps wie Letterboxd oder IMDb</span></span></button>` +
    `<p class="note expl"><button class="lk" data-export>Meine Daten exportieren</button><span>Als Tabelle (CSV): Bewertungen, Rezensionen, Listen und Merkliste.</span></p>`;
 }
@@ -691,6 +702,18 @@ const rvHtml = (key, v) => {
   if (v.sp && !SPO[key]) return `<p class="rvq"><button class="chip rvsp" data-spoil="${esc(key)}">Enthält Spoiler · anzeigen</button></p>`;
   return `${v.x ? `<p class="rvq">„${esc(v.x)}“</p>` : ""}${v.l ? (SPO["l" + key] ? `<p class="rvq rvlong">${esc(v.l)}</p>` : `<p class="rvq"><button class="chip rvsp" data-spoil="l${esc(key)}">Ganze Rezension lesen</button></p>`) : ""}${v.e ? `<p class="note" style="margin:2px 0 0">bearbeitet</p>` : ""}`;
 };
+// Gemeldete Beiträge blendet die App für einen selbst aus (S.hid, wandert mit dem Konto mit).
+const hid = (name, tg, cid) => !!S.hid?.[name + " " + tg + (cid ? " " + cid : "")];
+// Herz und Kommentare unter einer Kritik oder Liste von Freunden. Unter eigenen Beiträgen steht nur ein Knopf mit den Zahlen, sobald es welche gibt.
+const soRow = (name, tg) => {
+  if (!ACC || !name) return "";
+  const k = soKey(name, tg), st = SO[k] || {};
+  if (name == ACC.name) return st.lk || st.nc ? `<div class="sor"><button class="sob" data-sothread="${esc(k)}" aria-label="Gefällt ${st.lk || 0} mal, ${st.nc || 0} ${st.nc == 1 ? "Kommentar" : "Kommentare"}. Ansehen">${ic("heart",16)}<span aria-hidden="true">${st.lk || 0}</span>${ic("chat",16)}<span aria-hidden="true">${st.nc || 0}</span></button></div>` : "";
+  return `<div class="sor"><button class="sob${st.me ? " on" : ""}" data-solike="${esc(k)}" aria-pressed="${!!st.me}" aria-label="Gefällt mir${st.lk ? ` (bisher ${st.lk})` : ""}">${ic("heart",16)}<span aria-hidden="true">${st.lk || ""}</span></button><button class="sob" data-sothread="${esc(k)}" aria-label="${st.nc ? (st.nc == 1 ? "1 Kommentar" : st.nc + " Kommentare") + " lesen" : "Kommentieren"}">${ic("chat",16)}<span aria-hidden="true">${st.nc || ""}</span></button></div>`;
+};
+// Kritik eines Freundes als Karte (Startseite)
+const rvCard = it => { const m = meta(it.id) || it.m; return `<div class="card li" style="align-items:flex-start"><button data-open="${esc(it.id)}" aria-label="${esc(m.t)} öffnen" style="width:44px;flex:none">${poster(m)}</button><div class="m"><button data-open="${esc(it.id)}" class="rvt"><b>${esc(m.t)}</b><span>${esc(it.f)}${it.t ? " · " + agoT(it.t) : ""}</span>${it.r ? stars(it.r) : ""}</button>${rvHtml(it.f + it.id, it)}${soRow(it.f, it.id)}</div></div>`; };
+let RVALL = false;
 function dFilm(id) {
   const m = meta(id) || {id, k:kindOf(id), t:"", y:"", g:[], p:"", b:"", v:0}, d = DET[id], r = S.r[id] || 0, tv = m.k == "tv";
   if (d?._err) return `<div class="db" style="padding-top:22px"><button class="x" data-close aria-label="Schließen" style="background:var(--card2);color:var(--ink)">${ic("x",20)}</button>
@@ -740,7 +763,7 @@ function dFilm(id) {
    ${r || S.w[id] ? `<label class="sr" for="rvx">Kurzreaktion</label><textarea class="field rvx" id="rvx" data-id="${id}" rows="2" maxlength="${RVMAX}" placeholder="Kurzreaktion für deine Freunde (optional)">${esc(rw.x)}</textarea>
     <div class="rvbar"><button class="chip" data-rvlong="${id}" aria-expanded="${longOpen}">${longOpen ? "Rezension einklappen" : rw.l ? "Ausführliche Rezension bearbeiten" : "Ausführliche Rezension schreiben"}</button><span class="rvend"><span class="note" id="rvc" aria-hidden="true">${rw.x.length} / ${RVMAX}</span><button class="rvok${RVOK == id ? " ok" : ""}" id="rvok" data-rvok="${id}" aria-label="Rezension speichern" title="Speichern"${rw.x || rw.l ? "" : " hidden"}><span>${ic("check",16)}</span></button></span></div>
     ${longOpen ? `<label class="sr" for="rvl">Ausführliche Rezension</label><textarea class="field rvx" id="rvl" data-id="${id}" rows="6" maxlength="${RVLMAX}" placeholder="Deine ausführliche Rezension (optional)">${esc(rw.l)}</textarea>` : ""}
-    <label class="chkl" id="rvspl"${rw.x || rw.l ? "" : " hidden"}><input type="checkbox" id="rvsp" data-id="${id}"${rw.sp ? " checked" : ""}> Enthält Spoiler <span class="note">(Freunde müssen den Text erst aufklappen)</span></label>${rw.e ? `<p class="note" style="margin:4px 0 0">Zuletzt bearbeitet am ${fmtDate(isoDay(rw.e))}</p>` : ""}` : ""}</div>`}
+    <label class="chkl" id="rvspl"${rw.x || rw.l ? "" : " hidden"}><input type="checkbox" id="rvsp" data-id="${id}"${rw.sp ? " checked" : ""}> Enthält Spoiler <span class="note">(Freunde müssen den Text erst aufklappen)</span></label>${rw.e ? `<p class="note" style="margin:4px 0 0">Zuletzt bearbeitet am ${fmtDate(isoDay(rw.e))}</p>` : ""}${rw.x || rw.l ? soRow(ACC?.name, id) : ""}` : ""}</div>`}
   ${tr ? `<div class="trailer" id="tr">${TRON == id ? `<iframe src="https://www.youtube-nocookie.com/embed/${tr.key}?autoplay=1&playsinline=1" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen title="Trailer: ${esc(title)}"></iframe>` : `<button class="btn g" data-trailer="${id}">${ic("play",18)} Trailer ansehen${tr.iso_639_1 == "de" ? "" : " (Englisch)"}</button>`}</div>` : ""}
   ${tv && d?.seasons && !soon ? progressHtml(id, d) : ""}
   <div><h3>Worum geht's?</h3><p style="margin:0">${d ? esc(d.overview || "Für diesen Titel gibt es noch keine Inhaltsangabe.") : "Lädt …"}${d?._en ? ' <span class="note">(nur auf Englisch verfügbar)</span>' : ""}</p></div>
@@ -751,8 +774,8 @@ function dFilm(id) {
    ${d ? (pv ? prov(pv.flatrate, "Im Abo") + prov(pv.free || pv.ads, "Kostenlos") + prov(pv.rent, "Leihen") + prov(pv.buy, "Kaufen") : `<p class="note">${soon ? "Noch nicht verfügbar, weil der Titel noch nicht erschienen ist." : "Gerade bei keinem Anbieter in " + ccName(cc) + "."}</p>`) : `<p class="note">Lädt …</p>`}
    <p class="note" style="margin:8px 0 0">Angebote für ${ccName(cc)} laut <a href="${esc(pv?.link || "https://www.justwatch.com")}" target="_blank" rel="noopener">JustWatch</a>. Sie können sich ändern und regional abweichen.</p></div>
   ${sim.length ? `<div><h3>Ähnliche Titel</h3>${rowWrap("sim", "Ähnliche Titel", sim.map(x => tile(x)).join(""))}</div>` : ""}
-  ${fr.length ? `<div><h3>Freunde</h3>${fr.map(x => `<div class="li" style="align-items:flex-start">${av(x.f, 32)}<div class="m">${esc(x.f)} ${x.r ? stars(x.r) : ""} <span>${agoT(x.t)}</span>${rvHtml(x.f + id, x)}</div></div>`).join("")}</div>` : ""}
-  <div><h3>In Listen</h3><div class="chips" style="padding-top:0;flex-wrap:wrap">${S.lists.map(l => `<button class="chip${inL.includes(l) ? " a" : ""}" data-tl="${l.id}" data-f="${id}" aria-pressed="${inL.includes(l)}">${inL.includes(l) ? "✓ " : "+ "}${esc(l.n)}</button>`).join("")}</div></div>
+  ${fr.length ? `<div><h3>Freunde</h3>${fr.map(x => `<div class="li" style="align-items:flex-start">${av(x.f, 32)}<div class="m">${esc(x.f)} ${x.r ? stars(x.r) : ""} <span>${agoT(x.t)}</span>${hid(x.f, id) ? "" : rvHtml(x.f + id, x) + (x.x || x.l ? soRow(x.f, id) : "")}</div></div>`).join("")}</div>` : ""}
+  <div><h3>In Listen</h3><div class="chips" style="padding-top:0;flex-wrap:wrap">${S.lists.map(l => `<button class="chip${inL.includes(l) ? " a" : ""}" data-tl="${l.id}" data-f="${id}" aria-pressed="${inL.includes(l)}">${inL.includes(l) ? "✓ " : "+ "}${esc(l.n)}</button>`).join("")}${(SL || []).map(l => { const on = l.items.some(x => x.m.id == id); return `<button class="chip${on ? " a" : ""}" data-sltl="${esc(l.id)}" data-f="${id}" aria-pressed="${on}">${on ? "✓ " : "+ "}${esc(l.n)} ${ic("users",14)}<span class="sr"> (gemeinsame Liste)</span></button>`; }).join("")}</div></div>
   <div><h3>An Freunde schicken</h3>${!ACC ? `<p class="note">Mit einem Konto kannst du Filme in eure Chats schicken. <button class="chip" data-auth>Konto erstellen</button></p>` : CHATL?.length ? `<div class="chips" style="padding-top:0;flex-wrap:wrap">${CHATL.map(c => `<button class="chip" data-share="${id}" data-c="${esc(c.id)}">${ic("send",14)} ${esc(chatName(c))}</button>`).join("")}</div>` : `<p class="note">Starte zuerst unter „Freunde“ einen Chat.</p>`}</div>
   <p class="note">Daten von TMDB${rat.length ? ", IMDb, Rotten Tomatoes und Metacritic über OMDb" : ""}. Jahr = ursprüngliches Erscheinungsjahr.</p>
   </div>`;
@@ -762,6 +785,7 @@ function chatBody(c) {
   <div class="chat">${!c.dm && Object.keys(c.inv || {}).length ? `<div class="sysm">Eingeladen: ${esc(Object.keys(c.inv).join(", "))}. Wer annimmt, ist dabei.</div>` : ""}${c.msgs.length ? "" : `<p class="empty">Schick den ersten Filmvorschlag: Tippe unten links auf die Filmklappe und such einen Titel aus.</p>`}${c.msgs.map((x, i) => {
     const me = x.f == ACC.name;
     if (x.sys) return `<div class="sysm">${esc(sysTxt(x))}</div>`;
+    if (!me && BLOCKS.includes(x.f)) return `<div class="sysm">Nachricht einer blockierten Person</div>`;
     if (x.gif && GIFOK.test(x.gif.u || "")) {
       // Wer „Bewegung reduzieren“ eingestellt hat, sieht zuerst ein Standbild und startet das GIF selbst.
       const g = x.gif, still = g.s && GIFOK.test(g.s) && !GIFON.has(g.id + x.t) && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1000,7 +1024,7 @@ function ownProfile() {
     recent:Object.keys(S.w).filter(m).sort((a, b) => S.w[b] - S.w[a]).slice(0, 12).map(id => ({...m(id), r:S.r[id] || 0})),
     top:rated.sort((a, b) => b[1] - a[1] || (S.rt?.[b[0]] || 0) - (S.rt?.[a[0]] || 0)).slice(0, 20).map(([id, r]) => ({...m(id), r})),
     reviews:Object.keys(S.rv || {}).filter(m).sort((a, b) => (S.rv[b].t || 0) - (S.rv[a].t || 0)).slice(0, 15).map(id => { const v = rvOf(id); return {...m(id), r:S.r[id] || 0, x:v.x, l:v.l, sp:v.sp ? 1 : 0, e:v.e || 0, ts:v.t || 0, own:true}; }),
-    lists:S.lists.map(l => ({n:l.n, d:l.d || "", num:!!l.num, pub:l.pub, items:listSorted(l)})),
+    lists:S.lists.map(l => ({id:l.id, n:l.n, d:l.d || "", num:!!l.num, pub:l.pub, items:listSorted(l)})),
     wl:Object.keys(S.wl).filter(m).sort((a, b) => S.wl[b] - S.wl[a]).slice(0, 30).map(m), match:null};
 }
 function dProfile() {
@@ -1009,6 +1033,7 @@ function dProfile() {
   const own = !!p.own, dist = p.dist || [], dmax = Math.max(1, ...dist), gs = (p.genres || []).filter(g => GN[g[0]]), gmax = gs[0]?.[1] || 1;
   const row = (h, ms, sub) => `<div><h3>${h}</h3><div class="row">${ms.map(m => tile(m, sub ? sub(m) : "")).join("")}</div></div>`;
   const distTxt = dist.map((n, i) => n ? `${n} mal ${String((i + 1) / 2).replace(".", ",")} Sterne` : "").filter(Boolean).join(", ");
+  const rvs = (p.reviews || []).filter(m => own || !hid(p.name, m.id)), lists = p.lists.filter(l => own || !hid(p.name, "L" + l.id));
   return `<div style="display:flex;align-items:center;gap:12px;padding:16px;border-bottom:1px solid var(--line)"><button data-close aria-label="Zurück" style="width:44px;height:44px;display:grid;place-items:center">${ic("back")}</button>${p.name ? av(p.name, 48) : ""}<div class="m" style="flex:1"><h2 style="font-size:20px">${own ? "Mein Profil" : esc(p.name)}</h2><div class="note">${p.seen} gesehen · ${p.rated || 0} bewertet${p.avg ? " · Schnitt " + fmtV(p.avg) + " von 5" : ""}</div></div></div>
   <div class="db">
   ${own ? `<p class="note" style="margin:0">${ACC ? "So sehen dich deine Freunde. Private Listen" + (S.wlPub ? "" : " und deine Merkliste") + " siehst nur du." : "Dein Profil auf diesem Gerät. Mit einem Konto können Freunde es sehen."}</p>` : ""}
@@ -1018,13 +1043,13 @@ function dProfile() {
   <div><h3>Bewertungen</h3>${p.rated ? `<div class="months dist" role="img" aria-label="Verteilung der Bewertungen: ${distTxt}">${dist.map((n, i) => `<div><b>${n || ""}</b><i style="height:${n / dmax * 78}%"></i><span>${i % 2 ? (i + 1) / 2 : i ? String((i + 1) / 2).replace(".5", "½") : "½"}</span></div>`).join("")}</div><p class="note" style="margin:6px 0 0">Sterne von ½ bis 5, darüber die Anzahl der Titel.</p>` : `<p class="note" style="margin:0">Noch nichts bewertet.</p>`}</div>
   ${p.top?.length ? row("Am besten bewertet", p.top, m => stars(m.r)) : ""}
   ${gs.length ? `<div><h3>Häufigste Genres</h3>${gs.map(([g, n]) => `<div class="hb"><span>${esc(GN[g])}</span><i style="width:${n / gmax * 100}%"></i><b>${n}</b></div>`).join("")}</div>` : ""}
-  ${p.reviews?.length ? `<div><h3>Kritiken</h3><div class="list">${p.reviews.map(m => `<div class="card li" style="align-items:flex-start"><button data-open="${esc(m.id)}" aria-label="${esc(m.t)} öffnen" style="width:44px;flex:none">${poster(m)}</button><div class="m"><button data-open="${esc(m.id)}" class="rvt"><b>${esc(m.t)}</b>${m.r ? stars(m.r) : ""}</button>${rvHtml(p.name + m.id, own ? {...m, sp:0} : m)}${own && m.sp ? `<p class="note" style="margin:2px 0 0">Als Spoiler markiert</p>` : ""}</div></div>`).join("")}</div></div>` : ""}
+  ${rvs.length ? `<div><h3>Kritiken</h3><div class="list">${rvs.map(m => `<div class="card li" style="align-items:flex-start"><button data-open="${esc(m.id)}" aria-label="${esc(m.t)} öffnen" style="width:44px;flex:none">${poster(m)}</button><div class="m"><button data-open="${esc(m.id)}" class="rvt"><b>${esc(m.t)}</b>${m.r ? stars(m.r) : ""}</button>${rvHtml(p.name + m.id, own ? {...m, sp:0} : m)}${own && m.sp ? `<p class="note" style="margin:2px 0 0">Als Spoiler markiert</p>` : ""}${soRow(p.name, m.id)}</div></div>`).join("")}</div></div>` : ""}
   ${p.forMe?.length ? row(`Tipps von ${esc(p.name)} für dich`, p.forMe, m => stars(m.r)) : ""}
   ${p.both?.length ? row("Wollt ihr beide sehen", p.both) : ""}
-  ${p.lists.map(l => `<div><h3>${esc(l.n)}${own ? ` <span class="note">· ${l.pub ? "öffentlich" : "privat"}</span>` : ""}</h3>${l.d ? `<p class="note" style="margin:0 0 8px">${esc(l.d)}</p>` : ""}${l.items.length ? `<div class="row">${l.items.map((m, i) => tile(m, l.num ? "Platz " + (i + 1) : "")).join("")}</div>` : `<p class="note" style="margin:0">Noch leer</p>`}</div>`).join("")}
+  ${lists.map(l => `<div><h3>${esc(l.n)}${own ? ` <span class="note">· ${l.pub ? "öffentlich" : "privat"}</span>` : ""}</h3>${l.d ? `<p class="note" style="margin:0 0 8px">${esc(l.d)}</p>` : ""}${l.items.length ? `<div class="row">${l.items.map((m, i) => tile(m, l.num ? "Platz " + (i + 1) : "")).join("")}</div>` : `<p class="note" style="margin:0">Noch leer</p>`}${l.id && (!own || l.pub) ? soRow(p.name, "L" + l.id) : ""}</div>`).join("")}
   ${p.wl ? `<div><h3>Merkliste${own ? ` <span class="note">· ${S.wlPub ? "für Freunde sichtbar" : "privat"}</span>` : ""}</h3>${p.wl.length ? `<div class="row">${p.wl.map(m => tile(m)).join("")}</div>` : `<p class="note" style="margin:0">Leer</p>`}</div>` : ""}
   ${own ? `<button class="li card" data-wlpub aria-pressed="${!!S.wlPub}"><div class="m"><b>Merkliste für Freunde sichtbar</b><span>${S.wlPub ? "Freunde sehen auf deinem Profil, was du noch schauen willst" : "Deine Merkliste siehst nur du"}</span></div><span class="sw${S.wlPub ? " on" : ""}"></span></button>` : ""}
-  ${!own && p.name != ACC.name ? `<div><button class="chip" data-unfriend="${esc(p.name)}">Als Freund entfernen</button></div>` : ""}
+  ${!own && p.name != ACC.name ? `<div class="btns"><button class="chip" data-unfriend="${esc(p.name)}">Als Freund entfernen</button><button class="chip danger" data-block="${esc(p.name)}">Blockieren</button></div>` : ""}
   </div>`;
 }
 let authMode = "register", authErr = "", authBusy = false, PWSHOW = false;
@@ -1053,13 +1078,95 @@ const dAccount = () => `<div class="db" style="padding-top:22px"><button class="
   <button class="btn g" data-export>Meine Daten exportieren</button>
   <button class="btn g" data-subs>Meine Abos</button>
   ${STANDALONE ? "" : `<button class="btn g" data-home>Als App auf den Home-Bildschirm</button>`}
+  ${BLOCKS.length ? `<button class="btn g" data-blocks>Blockierte Personen (${BLOCKS.length})</button>` : ""}
+  ${ADMIN ? `<button class="btn g" data-reports>Meldungen ansehen</button>` : ""}
   <button class="btn g" data-logout>Abmelden</button>
   <button class="dangerl" data-delacc>Konto löschen</button></div>`;
+const xBtn = () => `<button class="x" data-close aria-label="Schließen" style="background:var(--card2);color:var(--ink)">${ic("x",20)}</button>`;
+const dBlocks = () => `<div class="db" style="padding-top:22px">${xBtn()}<h2 style="font-size:24px">Blockierte Personen</h2>
+  <p class="note" style="margin:0">Wer blockiert ist, kann dir keine Anfrage schicken, dir nicht schreiben und sieht nichts von dir. Nach dem Freigeben seid ihr nicht automatisch wieder befreundet.</p>
+  ${BLOCKS.length ? `<div class="list">${BLOCKS.map(n => `<div class="card li gmem"><div class="gm">${av(n)}<span class="m"><b>${esc(n)}</b></span></div><button class="chip" data-unblock="${esc(n)}">Freigeben</button></div>`).join("")}</div>` : `<p class="empty">Niemand ist blockiert.</p>`}
+  <button class="btn g" data-acc>Zurück zum Konto</button></div>`;
+/* ---------- Kommentare zu einer Kritik oder Liste, Melden ---------- */
+let TH = null, REP = null, REPL = null;
+const WHYS = [["spoiler","Spoiler ohne Hinweis"],["beleidigung","Beleidigend oder verletzend"],["spam","Spam oder Werbung"],["sonstiges","Etwas anderes"]];
+// Woher die Kritik oder Liste stammt, die über den Kommentaren steht
+const soCtx = (name, tg) => {
+  const own = name == ACC?.name;
+  if (tg[0] == "L") { const l = own ? S.lists.find(l => "L" + l.id == tg) : PROF?.name == name ? PROF.lists.find(l => "L" + l.id == tg) : null; return {list:{n:l?.n || "Liste", d:l?.d || "", count:l?.items.length || 0}}; }
+  if (own) return {m:meta(tg), r:S.r[tg] || 0, v:{...rvOf(tg), sp:0}};
+  const it = FEED?.find(x => x.f == name && x.id == tg) || (PROF?.name == name ? PROF.reviews?.find(m => m.id == tg) : null);
+  return {m:meta(tg) || it?.m || (typeof it?.t == "string" ? it : null), r:it?.r || 0, v:it || {}};
+};
+// Eigener Beitrag ist weg (Kritik gelöscht, Liste gelöscht oder privat): Likes und Kommentare dazu auch
+const soGone = tg => { if (!ACC || !SO[soKey(ACC.name, tg)]) return; delete SO[soKey(ACC.name, tg)]; srv("soClear", {tg}).catch(() => {}); };
+const thSet = r => { if (!TH) return; TH.data = r; soPut(TH.name, TH.tg, {lk:r.likes.length, me:r.likes.includes(ACC.name) ? 1 : 0, nc:r.comments.length}); refreshSheet(); render(); };
+function openThread(key) {
+  const [name, tg] = key.split("|");
+  // Zurück führt wieder dorthin, wo man herkam (Titel oder Profil)
+  const back = sheetFn && sheetFn != dThread && sheetFn != dReport ? {fn:sheetFn, id:sheetId, path:location.pathname, y:$("pane").scrollTop} : TH?.back || null;
+  const t = TH = {name, tg, ...soCtx(name, tg), data:null, back};
+  open(dThread, null, location.pathname);
+  srv("soThread", {name, tg}).then(r => { if (TH == t) thSet(r); }).catch(e => toast(e.message));
+}
+function dThread() {
+  const t = TH;
+  if (!t) return `<div class="db"><p class="empty">Lädt …</p></div>`;
+  const me = ACC.name, own = t.name == me, key = soKey(t.name, t.tg), st = SO[key] || {}, d = t.data;
+  const cs = (d?.comments || []).filter(c => !hid(t.name, t.tg, c.id)), ln = d ? [...d.likes.filter(n => n != me), ...(d.likes.includes(me) ? ["dir"] : [])] : [];
+  const ctx = t.list ? `<div class="card"><b>${esc(t.list.n)}</b><div class="note">Liste von ${own ? "dir" : esc(t.name)} · ${t.list.count} Titel</div>${t.list.d ? `<p class="note" style="margin:6px 0 0">${esc(t.list.d)}</p>` : ""}</div>`
+    : `<div class="card li" style="align-items:flex-start">${t.m ? `<button data-open="${esc(t.tg)}" aria-label="${esc(t.m.t)} öffnen" style="width:44px;flex:none">${poster(t.m)}</button>` : ""}<div class="m"><b>${esc(t.m?.t || "")}</b><span>${own ? "Deine Kritik" : "Kritik von " + esc(t.name)}</span> ${t.r ? stars(t.r) : ""}${rvHtml(t.name + t.tg, t.v)}</div></div>`;
+  return `<div style="display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)"><button data-thback aria-label="Zurück" style="width:44px;height:44px;display:grid;place-items:center;margin-left:-6px">${ic("back")}</button><h2 style="flex:1;font:inherit;font-weight:700">Kommentare</h2></div>
+  <div class="db">${ctx}
+  ${own && !ln.length ? "" : `<div class="sor" style="margin:0">${own ? "" : `<button class="sob${st.me ? " on" : ""}" data-solike="${esc(key)}" aria-pressed="${!!st.me}">${ic("heart",16)}<span>Gefällt mir</span></button>`}<span class="note" aria-live="polite">${ln.length > 1 || (ln.length && ln[0] != "dir") ? "Gefällt " + esc(ln.length > 1 ? ln.slice(0, -1).join(", ") + " und " + ln[ln.length - 1] : ln[0]) : ""}</span></div>`}
+  <div>${!d ? `<p class="note" style="margin:0">Lädt …</p>` : cs.length ? `<ul class="cmts">${cs.map(c => `<li>${av(c.f, 32)}<div class="m"><b>${c.f == me ? "Du" : esc(c.f)}</b> <span class="note">${agoT(c.t)}</span><p>${esc(c.x)}</p></div><span class="cact">${c.f != me ? `<button class="lk sm" data-sorep="${c.id}" data-who="${esc(c.f)}">Melden</button>` : ""}${c.f == me || own ? `<button class="chip" data-sodel="${c.id}" aria-label="Kommentar von ${c.f == me ? "dir" : esc(c.f)} löschen">${ic("x",14)}</button>` : ""}</span></li>`).join("")}</ul>` : `<p class="note" style="margin:0">Noch keine Kommentare.</p>`}</div>
+  <form id="sof" class="sof"><label class="sr" for="sox">Kommentar schreiben</label><input class="field" id="sox" maxlength="300" placeholder="Kommentar schreiben …" autocomplete="off" enterkeyhint="send"><button class="btn" aria-label="Kommentar senden">${ic("send",18)}</button></form>
+  ${own ? "" : `<p style="margin:0"><button class="lk sm" data-sorep="" data-who="${esc(t.name)}">${t.list ? "Liste" : "Kritik"} melden</button></p>`}
+  </div>`;
+}
+function dReport() {
+  const r = REP;
+  if (!r) return `<div class="db"><p class="empty">Lädt …</p></div>`;
+  return `<div class="db" style="padding-top:22px"><h2 style="font-size:24px">Melden</h2>
+  <p style="margin:0">${r.cid ? "Kommentar" : r.tg[0] == "L" ? "Liste" : "Kritik"} von <b>${esc(r.who)}</b>. Warum möchtest du das melden?</p>
+  <div class="list">${WHYS.map(([k, n]) => `<button class="btn g" data-repwhy="${k}" style="justify-content:flex-start">${n}</button>`).join("")}</div>
+  <button class="li card" data-repblock role="switch" aria-checked="${!!r.block}"><div class="m"><b>${esc(r.who)} außerdem blockieren</b><span>Ihr seid dann nicht mehr befreundet und seht nichts mehr voneinander</span></div><span class="sw${r.block ? " on" : ""}"></span></button>
+  <p class="note" style="margin:0">Tippe auf einen Grund, dann wird gemeldet. Der Beitrag ist danach für dich ausgeblendet, die Meldung wird für den Betreiber der App gespeichert.</p>
+  <div class="btns"><button class="btn g" data-repcancel>Abbrechen</button></div></div>`;
+}
+const dReports = () => `<div class="db" style="padding-top:22px">${xBtn()}<h2 style="font-size:24px">Meldungen</h2>
+  ${REPL == null ? `<p class="empty">Lädt …</p>` : REPL.length ? `<div class="list">${REPL.map(r => `<div class="card" style="display:grid;gap:8px"><div><b>${esc(r.by)}</b> meldet ${r.kind == "kommentar" ? "einen Kommentar" : r.kind == "liste" ? "eine Liste" : "eine Kritik"} von <b>${esc(r.about)}</b><div class="note">${esc(WHYS.find(w => w[0] == r.why)?.[1] || r.why)} · ${agoT(r.t)}${r.tg[0] != "L" && meta(r.tg) ? " · " + esc(meta(r.tg).t) : ""}</div></div><p class="rvq" style="margin:0">„${esc(r.text)}“</p><div class="btns"><button class="btn g" data-repdone="${esc(r.id)}">Nichts tun</button><button class="btn g" data-repdone="${esc(r.id)}" data-rm="1">${r.kind == "kommentar" ? "Kommentar löschen" : "Für alle ausblenden"}</button></div></div>`).join("")}</div>` : `<p class="empty">Keine offenen Meldungen.</p>`}
+  <button class="btn g" data-acc>Zurück zum Konto</button></div>`;
+/* ---------- Gemeinsame Listen ---------- */
+let SLO = {id:null, mem:false}, NLNAME = "";
+const slKnow = l => l.items.forEach(x => { if (!meta(x.m.id)) DETmeta(x.m); });
+const slPut = l => { SL = (SL || []).some(x => x.id == l.id) ? SL.map(x => x.id == l.id ? l : x) : [l, ...(SL || [])]; slKnow(l); };
+const slSet = r => { SL = r.lists || []; SLINV = r.invites || []; SL.forEach(slKnow); };
+async function loadShared() { if (!ACC) return; try { slSet(await srv("slists")); } catch (e) { SL = SL || []; } render(); refreshSheet(); }
+const slCard = l => { const o = l.members.filter(m => m != ACC?.name); return `<button class="card li" data-slist="${esc(l.id)}"><div style="display:flex">${l.items.slice(0, 3).map((x, k) => `<div style="width:44px;margin-left:${k ? -18 : 0}px">${poster(x.m)}</div>`).join("") || `<div class="av" style="background:var(--card2);color:var(--mute)">${ic("list",20)}</div>`}</div><div class="m"><b>${esc(l.n)}</b><span>${l.items.length} Titel · gemeinsam${o.length ? " mit " + esc(o.slice(0, 2).join(", ")) + (o.length > 2 ? " und " + (o.length - 2) + " weiteren" : "") : ""}</span></div>${ic("users",18)}</button>`; };
+const slInvCard = g => `<div class="card reqc"><div class="li"><div class="av" style="background:var(--card2);color:var(--mute)">${ic("users",20)}</div><div class="m"><b>${esc(g.n)}</b><span>${esc(g.by)} lädt dich ein, diese Liste gemeinsam zu füllen · ${g.count} Titel</span></div></div><div class="reqb"><button class="btn" data-slinv="${esc(g.id)}" data-yes="1">${ic("check",18)} Mitmachen</button><button class="btn g" data-slinv="${esc(g.id)}">Ablehnen</button></div></div>`;
+function dShared(id) {
+  const l = (SL || []).find(l => l.id == id);
+  if (!l) return `<div class="db"><p class="empty">${SL ? "Diese Liste gibt es nicht mehr." : "Lädt …"}</p><div class="btns"><button class="btn g" data-close>Schließen</button></div></div>`;
+  const me = ACC.name, own = l.owner == me, inv = Object.entries(l.inv || {}), others = (FRIENDS || []).filter(f => !l.members.includes(f) && !(l.inv || {})[f]);
+  const row = (n, sub, act) => `<div class="card li gmem"><div class="gm">${av(n)}<span class="m"><b>${n == me ? "Du" : esc(n)}</b><span>${sub}</span></span></div>${act || ""}</div>`;
+  const cover = l.items[0]?.m;
+  return `<div style="display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)"><button data-close aria-label="Zurück" style="width:44px;height:44px;display:grid;place-items:center;margin-left:-6px">${ic("back")}</button><h2 style="flex:1;font:inherit;font-weight:700">Gemeinsame Liste<span class="sr">: ${esc(l.n)}</span></h2></div>
+  <div class="db">
+  <div class="lhead">${cover ? `<div class="lcover">${poster(cover)}</div>` : ""}<div class="lmeta">${own ? `<label class="sr" for="sln">Name der Liste</label><input class="field" id="sln" data-l="${esc(id)}" value="${esc(l.n)}" maxlength="80" autocomplete="off"><label class="sr" for="sld">Beschreibung</label><textarea class="field" id="sld" data-l="${esc(id)}" rows="2" maxlength="280" placeholder="Beschreibung (optional)">${esc(l.d || "")}</textarea>` : `<p class="slname">${esc(l.n)}</p>${l.d ? `<p class="note" style="margin:0">${esc(l.d)}</p>` : ""}`}</div></div>
+  <div class="chips lfil"><button class="chip${SLO.mem ? " a" : ""}" data-slmem aria-expanded="${!!SLO.mem}">${ic("users",16)} ${l.members.length} ${l.members.length == 1 ? "Mitglied" : "Mitglieder"}${inv.length ? " · " + inv.length + " eingeladen" : ""}</button></div>
+  ${SLO.mem ? `<div class="lopt" role="group" aria-label="Mitglieder">
+   <div class="list">${l.members.map(n => row(n, n == l.owner ? "Hat die Liste erstellt" : "", own && n != me ? `<button class="chip" data-slkick="${esc(n)}">Entfernen</button>` : "")).join("")}${inv.map(([n, by]) => row(n, "Eingeladen" + (by != me ? " von " + esc(by) : "") + ", hat noch nicht geantwortet", own || by == me ? `<button class="chip" data-sluninv="${esc(n)}">Zurückziehen</button>` : "")).join("")}</div>
+   ${others.length ? `<div><p class="note" style="margin:0 0 6px">Freunde einladen</p><div class="chips" style="flex-wrap:wrap;padding-top:0">${others.map(f => `<button class="chip${NCPICK.includes(f) ? " a" : ""}" data-pick="${esc(f)}" aria-pressed="${NCPICK.includes(f)}">${esc(f)}</button>`).join("")}</div><div class="btns" style="margin-top:10px"><button class="btn" data-slinvite${NCPICK.length ? "" : " disabled"}>${ic("send",18)} Einladung senden</button></div></div>` : ""}
+   <div><button class="chip danger" data-slleave>Liste verlassen</button><p class="note" style="margin:8px 0 0">${l.members.length == 1 ? "Du bist allein in der Liste. Wenn du gehst, wird sie gelöscht." : own ? `Wenn du gehst, übernimmt ${esc(l.members.find(m => m != me))} die Liste.` : "Für die anderen bleibt die Liste bestehen."}</p></div></div>` : ""}
+  <p class="note" style="margin:0">Alle Mitglieder können Titel hinzufügen und entfernen.</p>
+  <div class="list">${l.items.length ? l.items.map(x => `<div class="li lrow"><button class="li" data-open="${esc(x.m.id)}" style="flex:1;min-width:0">${poster(x.m)}<div class="m"><b>${esc(x.m.t)}</b><span>${esc([x.m.y, kindName(x.m)].filter(Boolean).join(" · "))}${x.by ? " · von " + (x.by == me ? "dir" : esc(x.by)) : ""}</span></div></button><button class="chip" data-slrm="${esc(x.m.id)}" aria-label="${esc(x.m.t)} aus der Liste entfernen">${ic("x",14)}</button></div>`).join("") : `<p class="empty">Noch leer. Öffne einen Film oder eine Serie und tippe bei „In Listen“ auf diese Liste.</p>`}</div></div>`;
+}
 let DELERR = "", DELBUSY = false;
 const dDelete = () => `<div class="db" style="padding-top:22px"><button class="x" data-close aria-label="Schließen" style="background:var(--card2);color:var(--ink)">${ic("x",20)}</button>
   <h2 style="font-size:28px">Konto löschen</h2>
   <p style="margin:0">Damit wird dein Konto <b>${esc(ACC?.name || "")}</b> endgültig gelöscht. Das lässt sich nicht rückgängig machen.</p>
-  <div><p style="margin:0 0 4px">Gelöscht werden:</p><ul class="dellist"><li>deine Bewertungen, Kurzkritiken, Listen und die Merkliste</li><li>deine Freunde, Anfragen und Einzelchats</li><li>deine Nachrichten, Stimmen und Bewertungen in Gruppen</li><li>dein Profilbild und deine Mitteilungen</li></ul></div>
+  <div><p style="margin:0 0 4px">Gelöscht werden:</p><ul class="dellist"><li>deine Bewertungen, Kurzkritiken, Listen und die Merkliste</li><li>deine Freunde, Anfragen und Einzelchats</li><li>deine Nachrichten, Stimmen und Bewertungen in Gruppen</li><li>deine Likes und Kommentare</li><li>dein Profilbild und deine Mitteilungen</li></ul></div>
   <p class="note" style="margin:0">Auch die Daten auf diesem Gerät werden entfernt. Dein Benutzername wird danach wieder frei.</p>
   <form id="delf" style="display:grid;gap:10px">
    <label for="dp"><b>Zur Bestätigung dein Passwort</b></label>
@@ -1104,7 +1211,9 @@ function dList(lid) {
   ${LBUSY ? `<p class="note" role="status" style="margin:0">Prüft Laufzeiten und Anbieter …</p>` : filtered ? `<p class="note" role="status" style="margin:0">${ms.length} von ${all.length} Titeln passen${LF.short && all.some(m => m.k != "tv" && !(m.rn > 0)) ? ". Bei manchen Filmen ist keine Laufzeit bekannt, sie fehlen hier" : ""}.</p>` : ""}
   <div class="list">${ms.length ? ms.map(m => { const n = rank.get(m.id); return `<div class="li lrow">${l.num ? `<span class="lno" aria-label="Platz ${n}">${n}</span>` : ""}<button class="li" data-open="${m.id}" style="flex:1;min-width:0">${poster(m)}<div class="m"><b>${esc(m.t)}</b><span>${S.r[m.id] ? stars(S.r[m.id]) : esc([m.y, kindName(m)].filter(Boolean).join(" · "))}</span></div></button>${ord ? `<button class="chip" data-lmv="${m.id}" data-dir="-1" aria-label="${esc(m.t)} nach oben"${n == 1 ? " disabled" : ""}>${ic("arrup",16)}</button><button class="chip" data-lmv="${m.id}" data-dir="1" aria-label="${esc(m.t)} nach unten"${n == all.length ? " disabled" : ""}>${ic("arrdn",16)}</button>` : `<button class="chip" data-tl="${lid}" data-f="${m.id}" aria-label="${esc(m.t)} aus der Liste entfernen">${ic("x",14)}</button>`}</div>`; }).join("") : all.length ? `<p class="empty">Kein Titel passt zu diesen Filtern.</p>` : `<p class="empty">Leer. Öffne einen Film und tippe bei „In Listen“ auf diese Liste.</p>`}</div></div>`;
 }
-const dNewList = () => `<div class="db"><h2>Neue Liste</h2><input class="field" id="nl" placeholder="z. B. Beste Filme 2026" autocomplete="off"><div class="btns"><button class="btn" data-mklist>Anlegen</button><button class="btn g" data-close>Abbrechen</button></div></div>`;
+const dNewList = () => `<div class="db"><h2>Neue Liste</h2><label class="sr" for="nl">Name der Liste</label><input class="field" id="nl" placeholder="z. B. Beste Filme 2026" autocomplete="off" maxlength="80" value="${esc(NLNAME)}">
+  ${ACC && FRIENDS?.length ? `<div><h3>Gemeinsam mit Freunden? <span class="note">(optional)</span></h3><div class="chips" style="flex-wrap:wrap;padding-top:0">${FRIENDS.map(f => `<button class="chip${NCPICK.includes(f) ? " a" : ""}" data-pick="${esc(f)}" aria-pressed="${NCPICK.includes(f)}">${esc(f)}</button>`).join("")}</div><p class="note" style="margin:8px 0 0">${NCPICK.length ? "Die Ausgewählten bekommen eine Einladung. Wer annimmt, kann ebenfalls Titel hinzufügen und entfernen." : "Wählst du Freunde aus, wird daraus eine gemeinsame Liste, die ihr zusammen füllt."}</p></div>` : ""}
+  <div class="btns"><button class="btn" data-mklist>${NCPICK.length ? "Anlegen und einladen" : "Anlegen"}</button><button class="btn g" data-close>Abbrechen</button></div></div>`;
 
 /* ---------- Abos ---------- */
 const PV = {};      // Anbieter je Titel (DE): [{id, n}]
@@ -1756,7 +1865,7 @@ function renderPage() {
   if (keep && $("q") && $("q") != keep) { $("q").replaceWith(keep); if (f) keep.focus({preventScroll:true}); }
   if (keepA && $(aid) && $(aid) != keepA) { $(aid).replaceWith(keepA); if (fa) keepA.focus({preventScroll:true}); }
   const bt = baseTab();
-  $("tabs").innerHTML = TABS.map(t => `<a href="${TABPATH[t[0]]}" data-tab="${t[0]}"${t[0] == bt ? ' class="a" aria-current="page"' : ""}>${ic(t[2])}<span>${t[1]}</span>${t[0] == "friends" && (REQ.incoming?.length || 0) + GINV.length ? `<i class="badge" aria-label="${(REQ.incoming?.length || 0) + GINV.length} offene Anfragen und Einladungen">${(REQ.incoming?.length || 0) + GINV.length}</i>` : ""}${t[0] == "vote" && ROOMS?.some(r => r.todo) ? `<i class="badge" aria-label="${ROOMS.filter(r => r.todo).length} Runden warten auf dich">${ROOMS.filter(r => r.todo).length}</i>` : ""}</a>`).join("");
+  $("tabs").innerHTML = TABS.map(t => `<a href="${TABPATH[t[0]]}" data-tab="${t[0]}"${t[0] == bt ? ' class="a" aria-current="page"' : ""}>${ic(t[2])}<span>${t[1]}</span>${t[0] == "friends" && (REQ.incoming?.length || 0) + GINV.length ? `<i class="badge" aria-label="${(REQ.incoming?.length || 0) + GINV.length} offene Anfragen und Einladungen">${(REQ.incoming?.length || 0) + GINV.length}</i>` : ""}${t[0] == "lists" && ACC && SLINV.length ? `<i class="badge" aria-label="${SLINV.length} ${SLINV.length == 1 ? "Einladung" : "Einladungen"} zu gemeinsamen Listen">${SLINV.length}</i>` : ""}${t[0] == "vote" && ROOMS?.some(r => r.todo) ? `<i class="badge" aria-label="${ROOMS.filter(r => r.todo).length} Runden warten auf dich">${ROOMS.filter(r => r.todo).length}</i>` : ""}</a>`).join("");
   if (f && $("q") && document.activeElement != $("q")) { const e = $("q"); e.focus({preventScroll:true}); e.setSelectionRange(e.value.length, e.value.length); }
   if (!sheetFn) { const T = tab == "all" ? [((LD[LISTK] || MINE[LISTK])?.t || "Liste") + " - Shemflix", LD[LISTK]?.sub] : TITLES[tab] || TITLES.start; setMeta(T[0], T[1]); }
   scrollTo(0, y);
@@ -1782,7 +1891,8 @@ let COLD = /^\/(film|serie)\/\d+/.test(location.pathname);
 // Schließen per Knopf/Escape/Wischen: über den Verlauf, damit „Zurück“ und Knopf dasselbe tun
 function close() { if (sheetFn && history.state?.sheet) return history.back(); doClose(); if (!atPath()) history.replaceState(null, "", curPath()); }
 function doClose() {
-  clearInterval(pollT); const was = !!sheetFn; sheetFn = null; sheetId = null; document.body.style.overflow = "";
+  clearInterval(pollT); const was = !!sheetFn, wid = sheetId; sheetFn = null; sheetId = null; document.body.style.overflow = "";
+  if (synced && wid && /^[mt]\d+$/.test(wid) && !S.rv?.[wid]) soGone(wid);
   $("app").inert = false; document.querySelector("nav.tabs").inert = false;
   if (was && RET) setTimeout(() => { const e = document.querySelector(RET); RET = null; e?.focus({preventScroll:true}); }, 0);
   COLD = false;
@@ -1800,6 +1910,7 @@ function goTab(t, quiet) {
   doClose(); tab = t;
   if (!atPath()) history.pushState(null, "", curPath());
   if (t == "friends") loadSocial();
+  if (t == "lists") loadShared();
   if (t == "vote") loadRooms();
   scrollTo(0, 0); render();
   if (t == "search" && !quiet) setTimeout(() => $("q")?.focus(), 30); else $("app").focus({preventScroll:true});
@@ -1933,10 +2044,10 @@ document.addEventListener("click", e => {
   if ("logout" in d) { srv("logout").catch(() => {}); setAcc(null); S = JSON.parse(JSON.stringify(EMPTY)); save(); close(); toast("Abgemeldet"); return; }
   if ("myprof" in d) { PROF = ownProfile(); return open(dProfile); }
   if ("wlpub" in d) { S.wlPub = !S.wlPub; save(); PROF = ownProfile(); toast(S.wlPub ? "Freunde sehen jetzt deine Merkliste" : "Deine Merkliste ist wieder privat"); return refreshSheet(); }
-  if (d.prof) { PROF = null; open(dProfile); srv("profile", {name:d.prof}).then(r => { PROF = r; (r.favs || []).forEach(DETmeta); (r.recent || []).forEach(DETmeta); (r.wl || []).forEach(DETmeta); (r.reviews || []).forEach(DETmeta); r.top.forEach(DETmeta); r.lists.forEach(l => l.items.forEach(DETmeta)); refreshSheet(); }).catch(e => toast(e.message)); return; }
+  if (d.prof) { PROF = null; open(dProfile); srv("profile", {name:d.prof}).then(r => { PROF = r; (r.favs || []).forEach(DETmeta); (r.recent || []).forEach(DETmeta); (r.wl || []).forEach(DETmeta); (r.reviews || []).forEach(DETmeta); r.top.forEach(DETmeta); r.lists.forEach(l => { l.items.forEach(DETmeta); soPut(r.name, "L" + l.id, l); }); (r.reviews || []).forEach(m => soPut(r.name, m.id, m)); refreshSheet(); }).catch(e => toast(e.message)); return; }
   if (d.unfriend) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich entfernen?"; return; } srv("removeFriend", {name:d.unfriend}).then(() => { close(); loadSocial(); }); return; }
   if ("newchat" in d) { if (!FRIENDS?.length) return toast("Füge zuerst Freunde hinzu"); NCIMG = ""; NCNAME = ""; NCPICK = []; open(dNewChat); return; }
-  if (d.pick) { NCPICK = tog(NCPICK, d.pick); if ($("ncn")) NCNAME = $("ncn").value; if ($("egn")) NCNAME = $("egn").value; return refreshSheet(); }
+  if (d.pick) { NCPICK = tog(NCPICK, d.pick); if ($("ncn")) NCNAME = $("ncn").value; if ($("egn")) NCNAME = $("egn").value; if ($("nl")) NLNAME = $("nl").value; return refreshSheet(); }
   if ("mkchat" in d) { if (!NCPICK.length) return toast("Wähle mindestens einen Freund aus"); const k = NCPICK.length; srv("newChat", {n:$("ncn").value, members:NCPICK, img:NCIMG}).then(r => { CHATL = [r.chat, ...(CHATL || [])]; NCIMG = ""; NCNAME = ""; NCPICK = []; openChat(r.chat.id); toast(k == 1 ? "Gruppe erstellt, Einladung ist verschickt" : "Gruppe erstellt, Einladungen sind verschickt"); }).catch(e => toast(e.message)); return; }
   if ("ginfo" in d || "editgrp" in d) { if (!CHAT || CHAT.dm) return; NCIMG = CHAT.img || ""; NCNAME = CHAT.n; NCPICK = []; GEDIT = false; clearInterval(pollT); open(dGroupInfo); const gid = CHAT.id; srv("chat", {id:gid}).then(r => { if (sheetFn == dGroupInfo && CHAT?.id == gid && JSON.stringify(r.chat) != JSON.stringify(CHAT)) { CHAT = r.chat; refreshSheet(); } }).catch(() => {}); return; }
   if ("backchat" in d) return openChat(CHAT.id);
@@ -1993,10 +2104,63 @@ document.addEventListener("click", e => {
   if (d.person) { PERSON = null; open(dPerson); api("person/" + d.person, {append_to_response:"combined_credits"}).then(p => { PERSON = p; refreshSheet(); $("pane").setAttribute("aria-label", p.name); }).catch(() => { PERSON = {_err:true}; refreshSheet(); }); return; }
   if (d.ni) return notInterested(d.ni, d.tni != null ? +d.tni : null);
   if (d.tnnext) return tnNext(+d.tnnext);
-  if ("newlist" in d) { open(dNewList); setTimeout(() => $("nl")?.focus(), 50); return; }
-  if ("mklist" in d) { const n = $("nl").value.trim(); if (!n) return $("nl").focus(); const id = "l" + Date.now(); S.lists.push({id, n, pub:false, items:[]}); save(); open(() => dList(id)); return render(); }
+  // Likes und Kommentare
+  if (d.solike) {
+    const [n, tg] = d.solike.split("|"), st = SO[d.solike] = SO[d.solike] || {lk:0, me:0, nc:0}, on = !st.me, flip = v => { st.me = v ? 1 : 0; st.lk = Math.max(0, st.lk + (v ? 1 : -1)); if (TH?.data && soKey(TH.name, TH.tg) == d.solike) TH.data.likes = v ? [...TH.data.likes.filter(x => x != ACC.name), ACC.name].sort() : TH.data.likes.filter(x => x != ACC.name); render(); refreshSheet(); };
+    flip(on); srv("soLike", {name:n, tg, on}).catch(e => { toast(e.message); flip(!on); });
+    return;
+  }
+  if (d.sothread) return openThread(d.sothread);
+  if ("thback" in d) { const bk = TH?.back; if (!bk) return close(); open(bk.fn, bk.id, bk.path); $("pane").scrollTop = bk.y || 0; return; }
+  if (d.sodel && TH) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Löschen?"; return; } const t = TH; srv("soDelComment", {name:t.name, tg:t.tg, cid:d.sodel}).then(r => { if (TH == t) thSet(r); }).catch(e => toast(e.message)); return; }
+  if ("sorep" in d && TH) { REP = {name:TH.name, tg:TH.tg, cid:d.sorep, who:d.who, block:false}; return open(dReport, null, location.pathname); }
+  if ("repblock" in d && REP) { REP.block = !REP.block; return refreshSheet(); }
+  if ("repcancel" in d) { REP = null; return TH ? open(dThread, null, location.pathname) : close(); }
+  if (d.repwhy && REP) {
+    const r = REP; b.disabled = true;
+    srv("report", {name:r.name, tg:r.tg, cid:r.cid, why:d.repwhy}).then(async () => {
+      (S.hid = S.hid || {})[r.name + " " + r.tg + (r.cid ? " " + r.cid : "")] = 1; save();
+      if (r.block) { try { BLOCKS = (await srv("block", {name:r.who})).blocks; } catch (e) {} }
+      REP = null; toast(r.block ? "Gemeldet und blockiert" : "Gemeldet. Der Beitrag ist für dich ausgeblendet.");
+      // Kommentar gemeldet: zurück zu den Kommentaren. Kritik oder Liste gemeldet (oder die Person gleich blockiert): zurück zur Seite.
+      if (r.cid && TH && !(r.block && r.who == r.name)) open(dThread, null, location.pathname); else close();
+      if (r.block) loadSocial(); else render();
+    }).catch(e => { b.disabled = false; toast(e.message); });
+    return;
+  }
+  if ("reports" in d) { REPL = null; open(dReports); srv("reports").then(r => { REPL = r.items; refreshSheet(); }).catch(e => toast(e.message)); return; }
+  if (d.repdone) { b.disabled = true; srv("reportDone", {id:d.repdone, remove:"rm" in d}).then(() => { REPL = (REPL || []).filter(r => r.id != d.repdone); refreshSheet(); toast("Erledigt"); }).catch(e => toast(e.message)); return; }
+  if (d.block) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich blockieren?"; return; } const n = d.block; srv("block", {name:n}).then(r => { BLOCKS = r.blocks; close(); toast(n + " ist blockiert. Freigeben kannst du in deinem Konto."); loadSocial(); }).catch(e => toast(e.message)); return; }
+  if ("blocks" in d) return open(dBlocks);
+  if (d.unblock) { const n = d.unblock; srv("unblock", {name:n}).then(r => { BLOCKS = r.blocks; toast(n + " ist wieder freigegeben"); refreshSheet(); }).catch(e => toast(e.message)); return; }
+  if ("rvall" in d) { RVALL = true; return render(); }
+  // Gemeinsame Listen
+  if (d.slist) { SLO = {id:d.slist, mem:false}; NCPICK = []; open(() => dShared(d.slist)); loadShared(); return; }
+  if ("slmem" in d) { SLO.mem = !SLO.mem; return refreshSheet(); }
+  if (d.slinv) { const yes = !!d.yes, id = d.slinv; b.disabled = true; srv("slAnswer", {id, yes}).then(r => { SLINV = SLINV.filter(g => g.id != id); if (yes && r.list) { slPut(r.list); SLO = {id, mem:false}; NCPICK = []; open(() => dShared(id)); toast("Du bist jetzt dabei"); } else toast("Einladung abgelehnt"); render(); }).catch(e => { toast(e.message); loadShared(); }); return; }
+  if (d.sltl) {
+    const l = SL?.find(l => l.id == d.sltl), f = d.f; if (!l) return;
+    const has = l.items.some(x => x.m.id == f); keep(f); b.disabled = true;
+    srv(has ? "slRemove" : "slAdd", {id:l.id, film:has ? f : meta(f)}).then(r => { slPut(r.list); toast((has ? "Aus „" : "Zu „") + l.n + (has ? "“ entfernt" : "“ hinzugefügt")); render(); refreshSheet(); }).catch(e => { toast(e.message); refreshSheet(); });
+    return;
+  }
+  if (d.slrm) {
+    const id = SLO.id, l = SL?.find(l => l.id == id), x = l?.items.find(x => x.m.id == d.slrm); if (!x) return;
+    b.disabled = true;
+    srv("slRemove", {id, film:x.m.id}).then(r => { slPut(r.list); render(); refreshSheet(); toast("Aus „" + l.n + "“ entfernt", () => srv("slAdd", {id, film:x.m}).then(r2 => { slPut(r2.list); render(); refreshSheet(); }).catch(e => toast(e.message))); }).catch(e => { toast(e.message); refreshSheet(); });
+    return;
+  }
+  if ("slinvite" in d) { if (!NCPICK.length) return; srv("slInvite", {id:SLO.id, names:NCPICK}).then(r => { slPut(r.list); NCPICK = []; toast(r.invited.length == 1 ? "Einladung an " + r.invited[0] + " gesendet" : r.invited.length + " Einladungen gesendet"); refreshSheet(); }).catch(e => toast(e.message)); return; }
+  if (d.sluninv) { srv("slUninvite", {id:SLO.id, name:d.sluninv}).then(r => { slPut(r.list); toast("Einladung zurückgezogen"); refreshSheet(); }).catch(e => toast(e.message)); return; }
+  if (d.slkick) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich entfernen?"; return; } const n = d.slkick; srv("slKick", {id:SLO.id, name:n}).then(r => { slPut(r.list); toast(n + " ist nicht mehr in der Liste"); refreshSheet(); }).catch(e => toast(e.message)); return; }
+  if ("slleave" in d) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich verlassen?"; return; } const id = SLO.id; srv("slLeave", {id}).then(() => { SL = (SL || []).filter(l => l.id != id); close(); render(); toast("Du hast die Liste verlassen"); }).catch(e => toast(e.message)); return; }
+  if ("newlist" in d) { NCPICK = []; NLNAME = ""; open(dNewList); setTimeout(() => $("nl")?.focus(), 50); return; }
+  if ("mklist" in d) { const n = $("nl").value.trim(); if (!n) return $("nl").focus();
+    // Mit ausgewählten Freunden wird es eine gemeinsame Liste (liegt auf dem Server), sonst eine eigene.
+    if (ACC && NCPICK.length) { const k = NCPICK.length; b.disabled = true; srv("slNew", {n, names:NCPICK}).then(r => { NCPICK = []; NLNAME = ""; slPut(r.list); SLO = {id:r.list.id, mem:false}; open(() => dShared(r.list.id)); render(); toast(k == 1 ? "Liste angelegt, Einladung ist verschickt" : "Liste angelegt, Einladungen sind verschickt"); }).catch(e => { b.disabled = false; toast(e.message); }); return; }
+    const id = "l" + Date.now(); S.lists.push({id, n, pub:false, items:[]}); save(); open(() => dList(id)); return render(); }
   if (d.list) return open(() => dList(d.list));
-  if (d.pub) { const l = S.lists.find(l => l.id == d.pub); l.pub = !l.pub; toast(l.pub ? "Liste ist jetzt öffentlich" : "Liste ist jetzt privat"); return upd(); }
+  if (d.pub) { const l = S.lists.find(l => l.id == d.pub); l.pub = !l.pub; if (!l.pub) soGone("L" + l.id); toast(l.pub ? "Liste ist jetzt öffentlich" : "Liste ist jetzt privat"); return upd(); }
   if (d.lf) { const k = d.lf; if (k == "movie" || k == "tv") LF.kind = LF.kind == k ? "" : k; else LF[k] = !LF[k]; refreshSheet(); if ((k == "subs" || k == "short") && LF[k]) { const l = S.lists.find(l => l.id == LF.id); if (l) listInfo(l); } return; }
   if (d.lnum) { const l = S.lists.find(l => l.id == d.lnum); if (!l) return; l.num = !l.num; return upd(); }
   if ("lord" in d) { LORD = !LORD; return refreshSheet(); }
@@ -2005,7 +2169,7 @@ document.addEventListener("click", e => {
   if ("lfx" in d) { Object.assign(LF, {kind:"", unseen:false, subs:false, short:false, genre:0}); refreshSheet(); return document.querySelector("[data-lfo]")?.focus({preventScroll:true}); }
   if (d.lmv) { const l = S.lists.find(l => l.id == LF.id), i = l ? l.items.indexOf(d.lmv) : -1, k = i + +d.dir; if (i < 0 || k < 0 || k >= l.items.length) return; [l.items[i], l.items[k]] = [l.items[k], l.items[i]]; upd(); const sel = `[data-lmv="${CSS.escape(d.lmv)}"]`; return (document.querySelector(`${sel}[data-dir="${d.dir}"]:not([disabled])`) || document.querySelector(`${sel}:not([disabled])`))?.focus({preventScroll:true}); }
   if (d.duplist) { const l = S.lists.find(l => l.id == d.duplist); if (!l) return; const id = "l" + Date.now(), c = {id, n:(l.n + " (Kopie)").slice(0, 80), pub:false, items:[...l.items]}; if (l.d) c.d = l.d; if (l.num) c.num = true; if (l.s) c.s = l.s; if (l.c) c.c = l.c; S.lists.push(c); save(); render(); open(() => dList(id)); return toast("Liste dupliziert. Die Kopie ist privat."); }
-  if (d.dellist) { if (b.dataset.sure) { S.lists = S.lists.filter(l => l.id != d.dellist); close(); upd(); } else { b.dataset.sure = 1; b.textContent = "Wirklich löschen?"; } }
+  if (d.dellist) { if (b.dataset.sure) { S.lists = S.lists.filter(l => l.id != d.dellist); soGone("L" + d.dellist); close(); upd(); } else { b.dataset.sure = 1; b.textContent = "Wirklich löschen?"; } }
 });
 // Am Handy: Tippt man ins Nachrichtenfeld, kommt die Tastatur; die Emoji-Auswahl macht dann Platz.
 document.addEventListener("focusin", e => { if (e.target.id == "cm" && !finePointer() && $("chemo") && !$("chemo").hidden) emoShow(false); });
@@ -2028,6 +2192,7 @@ document.addEventListener("input", e => {
 document.addEventListener("change", async e => {
   if (e.target.id == "ls" || e.target.id == "lc") { const l = S.lists.find(l => l.id == e.target.dataset.l); if (!l) return; const k = e.target.id == "ls" ? "s" : "c"; if (e.target.value) l[k] = e.target.value; else delete l[k]; if (k == "s") LORD = false; return upd(); }
   if (e.target.id == "lg") { LF.genre = +e.target.value || 0; return refreshSheet(); }
+  if (e.target.id == "sln" || e.target.id == "sld") { srv("slEdit", {id:e.target.dataset.l, [e.target.id == "sln" ? "n" : "d"]:e.target.value}).then(r => { slPut(r.list); render(); toast("Gespeichert"); }).catch(er => toast(er.message)); return; }
   if (FSEL[e.target.id]) { const [k, fn] = FSEL[e.target.id]; return setF({[k]:fn ? fn(e.target.value) : e.target.value}); }
   if (e.target.id == "avimg" && e.target.files[0]) {
     try { const file = e.target.files[0]; e.target.value = ""; const img = await cropImage(file); if (!img) return; await srv("setAvatar", {img}); AVV = String(Date.now()); try { localStorage.setItem("shemflix_avv", AVV); } catch (er) {} AVOFF.delete(ACC.name); toast("Profilbild gespeichert"); refreshSheet(); render(); } catch (err) { toast(err.message); }
@@ -2047,6 +2212,11 @@ document.addEventListener("submit", e => {
     const v = $("cm").value.trim(); if (!v || !CHAT) return; $("cm").value = "";
     CHAT.msgs.push({f:ACC.name, x:v}); refreshSheet(); $("pane").scrollTop = 1e6;
     srv("send", {id:CHAT.id, x:v}).then(r => { CHAT = r.chat; }).catch(e => toast(e.message));
+  }
+  if (e.target.id == "sof") {
+    const v = $("sox").value.trim(), t = TH; if (!v || !t || t.busy) return;
+    t.busy = true;
+    srv("soComment", {name:t.name, tg:t.tg, x:v}).then(r => { if (TH != t) return; if ($("sox")) $("sox").value = ""; thSet(r); }).catch(er => toast(er.message)).finally(() => { t.busy = false; });
   }
   if (e.target.id == "nrf") {
     const b = e.target.querySelector("button"); if (b.disabled) return;

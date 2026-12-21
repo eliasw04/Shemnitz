@@ -29,10 +29,10 @@ const GROUP_MAX = 30;
 const invOf = c => (c.inv && typeof c.inv == "object" ? c.inv : {});
 const sysMsg = (c, f, sys, x) => { c.msgs.push({ f, sys, x, t: Date.now() }); if (c.msgs.length > 500) c.msgs = c.msgs.slice(-500); c.t = Date.now(); };
 // Freunde von u einladen; liefert die Namen, die wirklich neu eingeladen wurden.
-async function inviteInto(c, u, names) {
+async function inviteInto(c, u, names, max = GROUP_MAX) {
   const fr = new Set((await one("SMEMBERS", "friends:" + u)) || []), inv = { ...invOf(c) }, add = [];
   for (const x of [...new Set((Array.isArray(names) ? names : []).map(x => String(x).toLowerCase()))]) {
-    if (!fr.has(x) || c.members.includes(x) || inv[x] || c.members.length + Object.keys(inv).length >= GROUP_MAX) continue;
+    if (!fr.has(x) || c.members.includes(x) || inv[x] || c.members.length + Object.keys(inv).length >= max) continue;
     inv[x] = u; add.push(x);
   }
   c.inv = inv;
@@ -108,6 +108,71 @@ async function roomDrop(r, u) {
 const rvPub = v => ({ x: String(v?.x || "").slice(0, 600), l: String(v?.l || "").slice(0, 4000), sp: v?.sp ? 1 : 0, e: +v?.e || 0 });
 const cleanCand = m => { const c = cleanMeta(m); if (!c || !c.t) return null; c.fit = Math.max(0, Math.min(ROOM_MAX, Math.round(+m.fit || 0))); return c; };
 
+
+/* ---------- Likes und Kommentare, Melden, Blockieren ---------- */
+// Alles zu den Kritiken und öffentlichen Listen einer Person liegt in einem Hash so:<name>:
+// „l <ziel> <wer>“ → Zeit (Like), „c <ziel> <id>“ → Kommentar {f, x, t}. Jeder Like und jeder Kommentar ist ein eigenes Feld, damit sich gleichzeitige Einträge nicht überschreiben.
+// Ziel = Titel (m123, t45) für die Kritik dazu oder „L<Listen-ID>“ für eine öffentliche Liste.
+const TG = /^(?:[mt]\d{1,9}|L\w{1,40})$/, CID = /^[a-f0-9]{12}$/, CMAX = 100, CLEN = 300;
+const tgUrl = tg => (tg[0] == "m" ? "/film/" + tg.slice(1) : tg[0] == "t" ? "/serie/" + tg.slice(1) : "/?tab=lists");
+function soParse(raw, hide) {
+  const o = {};
+  for (const [k, v] of Object.entries(pairs(raw))) {
+    const [kind, tg, x] = k.split(" "), e = (o[tg] = o[tg] || { likes: [], comments: [] });
+    if (kind == "l") { if (!hide?.has(x)) e.likes.push(x); }
+    else { try { const c = JSON.parse(v); if (!hide?.has(c.f)) e.comments.push({ id: x, f: c.f, x: c.x, t: c.t }); } catch (err) {} }
+  }
+  for (const e of Object.values(o)) { e.likes.sort(); e.comments.sort((a, b) => a.t - b.t); }
+  return o;
+}
+const soStat = (so, tg, u) => ({ lk: so[tg]?.likes.length || 0, me: so[tg]?.likes.includes(u) ? 1 : 0, nc: so[tg]?.comments.length || 0 });
+// Gibt es das Ziel noch, und wie heißt es? Kritik: Text vorhanden. Liste: öffentlich (die eigene auch privat).
+function soTarget(s, tg, own) {
+  if (tg[0] == "L") { const l = (s.lists || []).find(l => "L" + l.id == tg); return l && (l.pub || own) ? { t: cleanText(l.n, 80), list: true, text: cleanText(l.d, 280) } : null; }
+  const v = s.rv?.[tg];
+  return (v?.x || v?.l) && s.meta?.[tg] ? { t: cleanText(s.meta[tg].t, 200), text: cleanText([v.x, v.l].filter(Boolean).join(" / "), 600) } : null;
+}
+const soGone = tg => new Fail(tg[0] == "L" ? "Diese Liste gibt es nicht mehr." : "Diese Kritik gibt es nicht mehr.", 404);
+// Kritiken und Listen sehen nur Freunde (und man selbst)
+async function soAccess(u, b) {
+  const name = String(b.name || "").toLowerCase(), tg = String(b.tg || "");
+  if (!NAME.test(name) || !TG.test(tg)) throw new Fail("Nicht gefunden", 404);
+  if (name != u && !(await isFriend(u, name))) throw new Fail("Nur für Freunde sichtbar", 403);
+  return [name, tg];
+}
+// Wen u nicht sehen soll: wen u blockiert hat und wer u blockiert hat
+const hidden = async u => { const [a, b] = await redis(["SMEMBERS", "block:" + u], ["SMEMBERS", "blockedby:" + u]); return new Set([...(a || []), ...(b || [])]); };
+async function soThread(u, name, tg) {
+  const [raw, hide] = await Promise.all([one("HGETALL", "so:" + name), hidden(u)]);
+  const e = soParse(raw, hide)[tg] || { likes: [], comments: [] };
+  return { name, tg, likes: e.likes, comments: e.comments };
+}
+// Freundschaft endet (entfernt oder blockiert): Likes und Kommentare der beiden beieinander verschwinden
+async function soUnlink(a, b) {
+  const [ra, rb] = await redis(["HGETALL", "so:" + a], ["HGETALL", "so:" + b]);
+  const of = (raw, who) => Object.entries(pairs(raw)).filter(([k, v]) => { const p = k.split(" "); if (p[0] == "l") return p[2] == who; try { return JSON.parse(v).f == who; } catch (e) { return false; } }).map(e => e[0]);
+  const da = of(ra, b), db = of(rb, a);
+  if (da.length || db.length) await redis(...(da.length ? [["HDEL", "so:" + a, ...da]] : []), ...(db.length ? [["HDEL", "so:" + b, ...db]] : []));
+}
+// Meldungen liest nur das Konto, das bei Vercel als ADMIN_USER eingetragen ist
+const isAdmin = u => !!u && u === String(process.env.ADMIN_USER || "").trim().toLowerCase();
+const WHY = ["spoiler", "beleidigung", "spam", "sonstiges"];
+
+/* ---------- Gemeinsame Listen ---------- */
+// Eine Liste, die mehrere Freunde zusammen füllen: slist:<id> {id, n, d, owner, members, inv, items:[{m, by, t}], t}.
+// Wie bei Gruppen: Freunde werden eingeladen und sind erst mit ihrer Zusage dabei (slists:<name> Mitglied, linv:<name> eingeladen).
+const SL_MAX = 12, SL_ITEMS = 300, SL_ID = /^[a-f0-9]{16}$/;
+const slOf = async (id, u) => { const l = SL_ID.test(String(id)) ? await getJSON("slist:" + id) : null; if (!l || !l.members.includes(u)) throw new Fail("Diese Liste gibt es nicht (mehr).", 404); return l; };
+const slSave = l => ["SET", "slist:" + l.id, JSON.stringify(l)];
+// Jemand verlässt die Liste (oder löscht sein Konto). Geht die Erstellerin, übernimmt das älteste Mitglied; ist niemand mehr da, wird die Liste gelöscht.
+function slDrop(l, u) {
+  const rest = l.members.filter(m => m != u);
+  if (!rest.length) return [["DEL", "slist:" + l.id], ["SREM", "slists:" + u, l.id], ...Object.keys(invOf(l)).map(m => ["SREM", "linv:" + m, l.id])];
+  l.members = rest; if (l.owner == u) l.owner = rest[0];
+  for (const k of Object.keys(invOf(l))) if (l.inv[k] == u) l.inv[k] = l.owner;
+  return [slSave(l), ["SREM", "slists:" + u, l.id]];
+}
+
 const A = {
   async register(req, b) {
     await limit(req, "reg", 10);
@@ -158,8 +223,8 @@ const A = {
     return { ok: true };
   },
   async friends(req) {
-    const u = await who(req);
-    return { friends: ((await one("SMEMBERS", "friends:" + u)) || []).sort() };
+    const u = await who(req), [fr, bl] = await redis(["SMEMBERS", "friends:" + u], ["SMEMBERS", "block:" + u]);
+    return { friends: (fr || []).sort(), blocks: (bl || []).sort(), admin: isAdmin(u) };
   },
   // Freundschaftsanfrage schicken. Hat der andere mich schon angefragt, seid ihr sofort befreundet.
   async addFriend(req, b) {
@@ -167,6 +232,10 @@ const A = {
     if (f == u) throw new Fail("Das bist du selbst 🙂");
     if (!NAME.test(f) || !(await one("EXISTS", "user:" + f))) throw new Fail("Diesen Benutzer gibt es nicht.");
     if (await isFriend(u, f)) return { name: f, status: "friends" };
+    const [iBlock, blocksMe] = await redis(["SISMEMBER", "block:" + u, f], ["SISMEMBER", "block:" + f, u]);
+    if (iBlock == 1) throw new Fail(`Du hast ${f} blockiert. Gib die Person zuerst in deinem Konto wieder frei.`);
+    // Wer blockiert wurde, erfährt das nicht: Die Anfrage sieht verschickt aus, kommt aber nicht an.
+    if (blocksMe == 1) { await one("SADD", "sent:" + u, f); return { name: f, status: "sent" }; }
     if ((await one("SISMEMBER", "req:" + u, f)) == 1) { await befriend(u, f); await notify([f], { title: "Neue Freundschaft", body: `${u} hat deine Anfrage angenommen`, url: "/?tab=friends", tag: "friend-" + u }); return { name: f, status: "friends" }; }
     const [added] = await redis(["SADD", "req:" + f, u], ["SADD", "sent:" + u, f]);
     if (added) await notify([f], { title: "Freundschaftsanfrage", body: `${u} möchte mit dir befreundet sein`, url: "/?tab=friends", tag: "req-" + u });
@@ -197,7 +266,23 @@ const A = {
   async removeFriend(req, b) {
     const u = await who(req), f = String(b.name || "").toLowerCase();
     await redis(["SREM", "friends:" + u, f], ["SREM", "friends:" + f, u]);
+    if (NAME.test(f)) await soUnlink(u, f);
     return {};
+  },
+  // Blockieren: Freundschaft und Anfragen enden, die Person kann keine Anfrage mehr schicken, nicht mehr schreiben und sieht nichts mehr von mir.
+  async block(req, b) {
+    const u = await who(req), f = String(b.name || "").toLowerCase();
+    if (!NAME.test(f) || f == u) throw new Fail("Diese Person gibt es nicht.");
+    const [, , , , , , , , dmId] = await redis(["SADD", "block:" + u, f], ["SADD", "blockedby:" + f, u], ["SREM", "friends:" + u, f], ["SREM", "friends:" + f, u],
+      ["SREM", "req:" + u, f], ["SREM", "sent:" + f, u], ["SREM", "sent:" + u, f], ["SREM", "req:" + f, u], ["GET", "dm:" + [u, f].sort().join(":")]);
+    if (dmId) await one("SREM", "chats:" + u, dmId);   // der Einzelchat verschwindet aus meiner Liste
+    await soUnlink(u, f);
+    return { blocks: ((await one("SMEMBERS", "block:" + u)) || []).sort() };
+  },
+  async unblock(req, b) {
+    const u = await who(req), f = String(b.name || "").toLowerCase();
+    await redis(["SREM", "block:" + u, f], ["SREM", "blockedby:" + f, u]);
+    return { blocks: ((await one("SMEMBERS", "block:" + u)) || []).sort() };
   },
   // Einzelchat mit einem Freund öffnen (wird beim ersten Mal angelegt)
   async dm(req, b) {
@@ -212,15 +297,24 @@ const A = {
   // Was Freunde zuletzt gut bewertet haben
   async feed(req) {
     const u = await who(req), fr = (await one("SMEMBERS", "friends:" + u)) || [];
-    if (!fr.length) return { items: [] };
-    const states = await redis(...fr.map(f => ["GET", "state:" + f]));
+    if (!fr.length) return { items: [], mine: {} };
+    const n = fr.length, all = await redis(...fr.map(f => ["GET", "state:" + f]), ...fr.map(f => ["HGETALL", "so:" + f]), ["HGETALL", "so:" + u], ["SMEMBERS", "modhide"]);
+    const off = new Set(all[2 * n + 1] || []);
     const items = [];
     fr.forEach((f, i) => {
-      const s = states[i] ? JSON.parse(states[i]) : null; if (!s) return;
-      for (const [id, r] of Object.entries(s.r || {})) if ((r >= 4 || s.rv?.[id]?.x || s.rv?.[id]?.l) && s.meta?.[id]) items.push({ f, id, r, ...rvPub(s.rv?.[id]), t: s.rv?.[id]?.t || s.rt?.[id] || s.w?.[id] || 0, m: s.meta[id] });
+      const s = all[i] ? JSON.parse(all[i]) : null; if (!s) return;
+      const so = soParse(all[n + i]);
+      // bewertete Titel und Kritiken (eine Kritik geht auch ohne Sterne)
+      for (const id of new Set([...Object.keys(s.r || {}), ...Object.keys(s.rv || {})])) {
+        const r = +s.r?.[id] || 0, txt = (s.rv?.[id]?.x || s.rv?.[id]?.l) && !off.has(f + " " + id);
+        if ((r >= 4 || txt) && s.meta?.[id]) items.push({ f, id, r, ...rvPub(txt ? s.rv[id] : null), ...(txt ? soStat(so, id, u) : {}), t: s.rv?.[id]?.t || s.rt?.[id] || s.w?.[id] || 0, m: s.meta[id] });
+      }
     });
     items.sort((a, b) => b.t - a.t);
-    return { items: items.slice(0, 60) };
+    // mine: Likes und Kommentare zu den eigenen Kritiken und Listen (für die Anzeige bei sich selbst)
+    const my = soParse(all[2 * n]), mine = {};
+    for (const tg of Object.keys(my)) { const st = soStat(my, tg, u); if (st.lk || st.nc) mine[tg] = st; }
+    return { items: items.slice(0, 60), mine };
   },
   // Für den Suchfilter „Von Freunden“: Titel, die Freunde bewertet oder in einer öffentlichen Liste haben (ohne Merkliste, ohne private Listen)
   async friendTitles(req) {
@@ -239,10 +333,11 @@ const A = {
   async profile(req, b) {
     const u = await who(req), f = String(b.name || "").toLowerCase();
     if (f != u && !(await isFriend(u, f))) throw new Fail("Nur für Freunde sichtbar", 403);
-    const s = (await getJSON("state:" + f)) || {};
+    const [st, soRaw, offRaw] = await redis(["GET", "state:" + f], ["HGETALL", "so:" + f], ["SMEMBERS", "modhide"]);
+    const s = (st ? JSON.parse(st) : null) || {}, so = soParse(soRaw, f == u ? null : await hidden(u)), off = new Set(f == u ? [] : offRaw || []);
     // Öffentliche Listen in der gewählten Sortierung, mit Beschreibung und Kennzeichen „nummeriert“
     const sortL = (l, ms) => (l.s == "t" ? [...ms].sort((a, b) => String(a.t).localeCompare(String(b.t), "de")) : l.s == "r" ? [...ms].sort((a, b) => (s.r?.[b.id] || 0) - (s.r?.[a.id] || 0)) : l.s == "y" ? [...ms].sort((a, b) => (+b.y || 0) - (+a.y || 0)) : ms);
-    const lists = (s.lists || []).filter(l => l.pub).map(l => ({ n: l.n, d: cleanText(l.d, 280), num: !!l.num, items: sortL(l, (l.items || []).map(id => s.meta?.[id]).filter(Boolean)) }));
+    const lists = (s.lists || []).filter(l => l.pub && !off.has(f + " L" + l.id)).map(l => ({ id: String(l.id), n: l.n, d: cleanText(l.d, 280), num: !!l.num, items: sortL(l, (l.items || []).map(id => s.meta?.[id]).filter(Boolean)), ...soStat(so, "L" + l.id, u) }));
     const top = Object.entries(s.r || {}).filter(e => s.meta?.[e[0]]).sort((a, b) => b[1] - a[1] || (s.rt?.[b[0]] || 0) - (s.rt?.[a[0]] || 0)).slice(0, 20).map(([id, r]) => ({ ...s.meta[id], r }));
     // Geschmacks-Match: gemeinsame Bewertungen vergleichen, sonst Genres
     let match = null, common = 0, dev = null, forMe = [], both = [];
@@ -260,7 +355,7 @@ const A = {
       forMe = Object.entries(s.r || {}).filter(([id, r]) => r >= 4 && !me.w?.[id] && s.meta?.[id]).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([id, r]) => ({ ...s.meta[id], r }));
       both = Object.keys(s.wl || {}).filter(id => me.wl?.[id] && s.meta?.[id]).slice(0, 15).map(id => s.meta[id]);
     }
-    const reviews = Object.entries(s.rv || {}).filter(([id, v]) => (v?.x || v?.l) && s.meta?.[id]).sort((a, b) => (b[1].t || 0) - (a[1].t || 0)).slice(0, 15).map(([id, v]) => ({ ...s.meta[id], r: s.r?.[id] || 0, ...rvPub(v), ts: v.t || 0 }));
+    const reviews = Object.entries(s.rv || {}).filter(([id, v]) => (v?.x || v?.l) && s.meta?.[id] && !off.has(f + " " + id)).sort((a, b) => (b[1].t || 0) - (a[1].t || 0)).slice(0, 15).map(([id, v]) => ({ ...s.meta[id], r: s.r?.[id] || 0, ...rvPub(v), ts: v.t || 0, ...soStat(so, id, u) }));
     // Profil: bis zu vier Lieblinge (aus der Lieblingsliste, nur wenn sie öffentlich ist), zuletzt gesehen, Verteilung der Bewertungen, häufigste Genres
     const rated = Object.entries(s.r || {}).filter(e => s.meta?.[e[0]] && e[1] > 0);
     const dist = Array(10).fill(0); for (const [, r] of rated) { const i = Math.round(r * 2) - 1; if (i >= 0 && i < 10) dist[i]++; }
@@ -300,6 +395,7 @@ const A = {
   },
   async send(req, b) {
     const u = await who(req), c = await chatOf(String(b.id), u);
+    if (c.dm) { const o = c.members.find(m => m != u); if (o) { const [x1, x2] = await redis(["SISMEMBER", "block:" + u, o], ["SISMEMBER", "block:" + o, u]); if (x1 == 1 || x2 == 1) throw new Fail("Du kannst dieser Person nicht schreiben.", 403); } }
     const meta = cleanMeta(b.film), gif = meta ? null : cleanGif(b.gif), x = gif ? "GIF" : cleanText(b.x, 1000);
     if (b.gif && !gif && !meta) throw new Fail("Dieses GIF kann nicht geschickt werden.");
     if (!meta && !x) throw new Fail("Leere Nachricht");
@@ -400,6 +496,164 @@ const A = {
     await redis(["SET", "chat:" + c.id, JSON.stringify(c)], ["SREM", "chats:" + u, c.id]);
     return {};
   },
+  /* ---------- Likes und Kommentare ---------- */
+  async soThread(req, b) { const u = await who(req), [name, tg] = await soAccess(u, b); return soThread(u, name, tg); },
+  async soLike(req, b) {
+    const u = await who(req), [name, tg] = await soAccess(u, b), key = `l ${tg} ${u}`;
+    if (!b.on) { await one("HDEL", "so:" + name, key); return { ok: true }; }
+    const t = soTarget((await getJSON("state:" + name)) || {}, tg, name == u);
+    if (!t) throw soGone(tg);
+    const fresh = await one("HSETNX", "so:" + name, key, String(Date.now()));
+    if (fresh == 1 && name != u) await notify([name], { title: "Gefällt " + u, body: t.list ? `${u} gefällt deine Liste „${t.t}“` : `${u} gefällt deine Kritik zu „${t.t}“`, url: tgUrl(tg), tag: `like-${tg}-${u}` });
+    return { ok: true };
+  },
+  async soComment(req, b) {
+    const u = await who(req), [name, tg] = await soAccess(u, b), x = cleanText(b.x, CLEN);
+    if (!x) throw new Fail("Leerer Kommentar");
+    await limit(req, "soc", 60);
+    const [st, raw] = await redis(["GET", "state:" + name], ["HGETALL", "so:" + name]);
+    const t = soTarget(st ? JSON.parse(st) : {}, tg, name == u), old = soParse(raw)[tg]?.comments || [];
+    if (!t) throw soGone(tg);
+    if (old.length >= CMAX) throw new Fail("Hier stehen schon sehr viele Kommentare. Mehr gehen nicht.");
+    await one("HSET", "so:" + name, `c ${tg} ${crypto.randomBytes(6).toString("hex")}`, JSON.stringify({ f: u, x, t: Date.now() }));
+    // Mitteilung an die Person, der die Kritik oder Liste gehört. Antwortet sie selbst, erfahren es alle, die dort schon geschrieben haben.
+    const hide = await hidden(u), to = (name != u ? [name] : [...new Set(old.map(c => c.f))].slice(0, 20)).filter(f => f != u && !hide.has(f));
+    await notify(to, { title: t.list ? `Kommentar zur Liste „${t.t}“` : `Kommentar zur Kritik von „${t.t}“`, body: `${u}: ${cut(x, 120)}`, url: tgUrl(tg), tag: `soc-${name}-${tg}` });
+    return soThread(u, name, tg);
+  },
+  // Kommentar löschen: wer ihn geschrieben hat oder wem die Kritik bzw. Liste gehört
+  async soDelComment(req, b) {
+    const u = await who(req), [name, tg] = await soAccess(u, b), cid = String(b.cid || "");
+    let c = null; try { c = CID.test(cid) ? JSON.parse(await one("HGET", "so:" + name, `c ${tg} ${cid}`)) : null; } catch (e) {}
+    if (!c) throw new Fail("Diesen Kommentar gibt es nicht mehr.", 404);
+    if (c.f != u && name != u) throw new Fail("Das kann nur, wer den Kommentar geschrieben hat oder wem der Beitrag gehört.", 403);
+    await one("HDEL", "so:" + name, `c ${tg} ${cid}`);
+    return soThread(u, name, tg);
+  },
+  // Eigene Kritik gelöscht oder Liste gelöscht bzw. nicht mehr öffentlich: Likes und Kommentare dazu entfernen
+  async soClear(req, b) {
+    const u = await who(req), tg = String(b.tg || "");
+    if (!TG.test(tg)) return {};
+    const keys = Object.keys(pairs(await one("HGETALL", "so:" + u))).filter(k => k.split(" ")[1] == tg);
+    if (keys.length) await one("HDEL", "so:" + u, ...keys);
+    return {};
+  },
+  // Melden: Die Meldung wird mit dem gemeldeten Text gespeichert (höchstens 500). Ausblenden für die meldende Person macht die App.
+  async report(req, b) {
+    const u = await who(req), [name, tg] = await soAccess(u, b), cid = String(b.cid || "");
+    await limit(req, "report", 20);
+    const [st, craw] = await redis(["GET", "state:" + name], ["HGET", "so:" + name, `c ${tg} ${CID.test(cid) ? cid : "-"}`]);
+    let about = name, text = "", kind = tg[0] == "L" ? "liste" : "kritik";
+    if (cid) { let c = null; try { c = JSON.parse(craw); } catch (e) {} if (!c) throw new Fail("Diesen Kommentar gibt es nicht mehr.", 404); about = c.f; text = c.x; kind = "kommentar"; }
+    else { const t = soTarget(st ? JSON.parse(st) : {}, tg, false); if (!t) throw soGone(tg); text = (t.list ? t.t + (t.text ? ": " + t.text : "") : t.text); }
+    if (about == u) throw new Fail("Eigene Beiträge kannst du einfach löschen.");
+    const rep = { id: crypto.randomBytes(6).toString("hex"), by: u, about, owner: name, tg, cid: cid || "", kind, why: WHY.includes(b.why) ? b.why : "sonstiges", text: cut(String(text || ""), 600), t: Date.now() };
+    await redis(["LPUSH", "reports", JSON.stringify(rep)], ["LTRIM", "reports", 0, 499]);
+    return { ok: true };
+  },
+  async reports(req) {
+    const u = await who(req);
+    if (!isAdmin(u)) throw new Fail("Nicht erlaubt", 403);
+    return { items: ((await one("LRANGE", "reports", 0, 99)) || []).map(x => { try { return JSON.parse(x); } catch (e) { return null; } }).filter(Boolean) };
+  },
+  // Meldung abschließen. remove: den gemeldeten Kommentar löschen bzw. die Kritik oder Liste für alle außer der Verfasserin ausblenden.
+  async reportDone(req, b) {
+    const u = await who(req);
+    if (!isAdmin(u)) throw new Fail("Nicht erlaubt", 403);
+    const all = (await one("LRANGE", "reports", 0, 499)) || [], raw = all.find(x => { try { return JSON.parse(x).id === String(b.id); } catch (e) { return false; } });
+    if (!raw) return { ok: true };
+    const r = JSON.parse(raw), cmds = [["LREM", "reports", 0, raw]];
+    if (b.remove && NAME.test(r.owner) && TG.test(r.tg)) cmds.push(r.cid ? ["HDEL", "so:" + r.owner, `c ${r.tg} ${r.cid}`] : ["SADD", "modhide", r.owner + " " + r.tg]);
+    await redis(...cmds);
+    return { ok: true };
+  },
+  /* ---------- Gemeinsame Listen ---------- */
+  async slists(req) {
+    const u = await who(req), [ids, inv] = await redis(["SMEMBERS", "slists:" + u], ["SMEMBERS", "linv:" + u]);
+    const a = ids || [], i2 = inv || [];
+    if (!a.length && !i2.length) return { lists: [], invites: [] };
+    const raw = (await redis(...[...a, ...i2].map(id => ["GET", "slist:" + id]))).map(v => (v ? JSON.parse(v) : null));
+    const lists = raw.slice(0, a.length).filter(l => l && l.members.includes(u)).sort((x, y) => (y.t || 0) - (x.t || 0));
+    const invites = [], stale = [];
+    raw.slice(a.length).forEach((l, i) => { if (l && invOf(l)[u] && !l.members.includes(u)) invites.push({ id: l.id, n: l.n, by: invOf(l)[u], members: l.members, count: l.items.length }); else stale.push(i2[i]); });
+    if (stale.length) await one("SREM", "linv:" + u, ...stale);
+    return { lists, invites };
+  },
+  async slNew(req, b) {
+    const u = await who(req), n = cleanText(b.n, 80);
+    if (!n) throw new Fail("Gib der Liste einen Namen.");
+    await limit(req, "sl", 30);
+    const id = crypto.randomBytes(8).toString("hex"), l = { id, n, d: "", owner: u, members: [u], inv: {}, items: [], t: Date.now() };
+    const add = await inviteInto(l, u, b.names, SL_MAX);
+    if (!add.length) throw new Fail("Wähle mindestens einen Freund aus.");
+    await redis(slSave(l), ["SADD", "slists:" + u, id], ...add.map(m => ["SADD", "linv:" + m, id]));
+    await notify(add, { title: "Einladung zu einer Liste", body: `${u} lädt dich zur gemeinsamen Liste „${n}“ ein`, url: "/?tab=lists", tag: "linv-" + id });
+    return { list: l };
+  },
+  // Name und Beschreibung ändert, wer die Liste erstellt hat
+  async slEdit(req, b) {
+    const u = await who(req), l = await slOf(b.id, u);
+    if (l.owner != u) throw new Fail("Nur wer die Liste erstellt hat, kann Name und Beschreibung ändern.", 403);
+    if (b.n != null) l.n = cleanText(b.n, 80) || l.n;
+    if (b.d != null) l.d = cleanText(b.d, 280);
+    await redis(slSave(l));
+    return { list: l };
+  },
+  // Titel hinzufügen oder entfernen darf jedes Mitglied
+  async slAdd(req, b) {
+    const u = await who(req), l = await slOf(b.id, u), m = cleanMeta(b.film);
+    if (!m || !m.t) throw new Fail("Dieser Titel kann nicht hinzugefügt werden.");
+    if (l.items.some(x => x.m.id == m.id)) return { list: l };
+    if (l.items.length >= SL_ITEMS) throw new Fail("Die Liste ist voll (höchstens 300 Titel).");
+    l.items.push({ m, by: u, t: Date.now() }); l.t = Date.now();
+    await redis(slSave(l));
+    await notify(l.members.filter(x => x != u), { title: l.n, body: `${u} hat „${m.t}“ hinzugefügt`, url: "/?tab=lists", tag: "sl-" + l.id });
+    return { list: l };
+  },
+  async slRemove(req, b) {
+    const u = await who(req), l = await slOf(b.id, u), n = l.items.length;
+    l.items = l.items.filter(x => x.m.id != String(b.film));
+    if (l.items.length != n) { l.t = Date.now(); await redis(slSave(l)); }
+    return { list: l };
+  },
+  async slInvite(req, b) {
+    const u = await who(req), l = await slOf(b.id, u), add = await inviteInto(l, u, b.names, SL_MAX);
+    if (!add.length) throw new Fail(l.members.length + Object.keys(invOf(l)).length >= SL_MAX ? "Die Liste ist voll (höchstens 12 Personen)." : "Wähle mindestens einen Freund aus, der noch nicht dabei ist.");
+    await redis(slSave(l), ...add.map(m => ["SADD", "linv:" + m, l.id]));
+    await notify(add, { title: "Einladung zu einer Liste", body: `${u} lädt dich zur gemeinsamen Liste „${l.n}“ ein`, url: "/?tab=lists", tag: "linv-" + l.id });
+    return { list: l, invited: add };
+  },
+  async slAnswer(req, b) {
+    const u = await who(req), id = String(b.id), l = SL_ID.test(id) ? await getJSON("slist:" + id) : null;
+    if (!l || !invOf(l)[u]) { if (SL_ID.test(id)) await one("SREM", "linv:" + u, id); throw new Fail("Diese Einladung gibt es nicht mehr.", 404); }
+    delete l.inv[u];
+    if (!b.yes) { await redis(slSave(l), ["SREM", "linv:" + u, id]); return {}; }
+    if (l.members.length >= SL_MAX) throw new Fail("Die Liste ist voll (höchstens 12 Personen).");
+    if (!l.members.includes(u)) l.members.push(u);
+    await redis(slSave(l), ["SADD", "slists:" + u, id], ["SREM", "linv:" + u, id]);
+    return { list: l };
+  },
+  async slUninvite(req, b) {
+    const u = await who(req), l = await slOf(b.id, u), f = String(b.name || "").toLowerCase();
+    if (!invOf(l)[f]) throw new Fail("Diese Einladung gibt es nicht mehr.", 404);
+    if (l.owner != u && l.inv[f] != u) throw new Fail("Das kann nur, wer eingeladen oder die Liste erstellt hat.", 403);
+    delete l.inv[f];
+    await redis(slSave(l), ["SREM", "linv:" + f, l.id]);
+    return { list: l };
+  },
+  async slKick(req, b) {
+    const u = await who(req), l = await slOf(b.id, u), f = String(b.name || "").toLowerCase();
+    if (l.owner != u) throw new Fail("Nur wer die Liste erstellt hat, kann Mitglieder entfernen.", 403);
+    if (f == u || !l.members.includes(f)) throw new Fail("Dieses Mitglied gibt es nicht.", 404);
+    l.members = l.members.filter(m => m != f);
+    await redis(slSave(l), ["SREM", "slists:" + f, l.id]);
+    return { list: l };
+  },
+  async slLeave(req, b) {
+    const u = await who(req), l = await slOf(b.id, u);
+    await redis(...slDrop(l, u));
+    return {};
+  },
   /* ---------- Gemeinsam entscheiden ---------- */
   async rooms(req) {
     const u = await who(req), ids = ((await one("SMEMBERS", "rooms:" + u)) || []).filter(id => ROOM_ID.test(id));
@@ -429,6 +683,7 @@ const A = {
     if (!r.members.includes(u)) {
       if (!b.join) throw new Fail("Du bist nicht in dieser Runde.", 403);
       if (r.members.length >= ROOM_MAX) throw new Fail("Diese Runde ist schon voll.", 403);
+      if ((await one("SISMEMBER", "block:" + r.owner, u)) == 1) throw new Fail("Diese Runde gibt es nicht (mehr).", 404);
       await redis(["SADD", RK(r.id)[1], u], ["SADD", "rooms:" + u, r.id], ...touch(r.id));
       r.members.push(u);
       await notify([r.owner], { title: r.n, body: `${u} ist jetzt dabei`, url: "/abstimmen/" + r.id, tag: "room-" + r.id });
@@ -512,12 +767,29 @@ const A = {
     const rec = await getJSON("user:" + u);
     const ok = rec && crypto.timingSafeEqual(Buffer.from(hash(String(b.pw || ""), rec.salt), "hex"), Buffer.from(rec.hash, "hex"));
     if (!ok) throw new Fail("Das Passwort stimmt nicht.", 403);
-    const [friends, inc, sent, chatIds, ginv] = await redis(["SMEMBERS", "friends:" + u], ["SMEMBERS", "req:" + u], ["SMEMBERS", "sent:" + u], ["SMEMBERS", "chats:" + u], ["SMEMBERS", "ginv:" + u]);
+    const [friends, inc, sent, chatIds, ginv, blk, blkBy, slIds, slInv] = await redis(["SMEMBERS", "friends:" + u], ["SMEMBERS", "req:" + u], ["SMEMBERS", "sent:" + u], ["SMEMBERS", "chats:" + u], ["SMEMBERS", "ginv:" + u],
+      ["SMEMBERS", "block:" + u], ["SMEMBERS", "blockedby:" + u], ["SMEMBERS", "slists:" + u], ["SMEMBERS", "linv:" + u]);
     const cmds = [
       ...(friends || []).map(f => ["SREM", "friends:" + f, u]),
       ...(inc || []).map(f => ["SREM", "sent:" + f, u]),
       ...(sent || []).map(f => ["SREM", "req:" + f, u]),
+      ...(blk || []).map(f => ["SREM", "blockedby:" + f, u]),
+      ...(blkBy || []).map(f => ["SREM", "block:" + f, u]),
     ];
+    // Likes und Kommentare dieses Kontos bei Freunden entfernen (bei allen anderen sind sie schon mit dem Ende der Freundschaft verschwunden)
+    const fl = (friends || []).filter(f => NAME.test(f)), soAll = fl.length ? await redis(...fl.map(f => ["HGETALL", "so:" + f])) : [];
+    soAll.forEach((raw, i) => {
+      const mine = Object.entries(pairs(raw)).filter(([k, v]) => { const p = k.split(" "); if (p[0] == "l") return p[2] == u; try { return JSON.parse(v).f == u; } catch (e) { return false; } }).map(e => e[0]);
+      if (mine.length) cmds.push(["HDEL", "so:" + fl[i], ...mine]);
+    });
+    // Gemeinsame Listen: austreten; hinzugefügte Titel bleiben, aber ohne den Namen. Offene Einladungen an dieses Konto streichen.
+    const sl = [...(slIds || []), ...(slInv || [])].filter(id => SL_ID.test(id)), slRaw = sl.length ? await redis(...sl.map(id => ["GET", "slist:" + id])) : [];
+    slRaw.forEach(v => {
+      const l = v ? JSON.parse(v) : null; if (!l) return;
+      for (const x of l.items || []) if (x.by == u) x.by = "";
+      if (l.members.includes(u)) return cmds.push(...slDrop(l, u));
+      if (invOf(l)[u]) { delete l.inv[u]; cmds.push(slSave(l)); }
+    });
     // Chats: Einzelchats ganz löschen; in Gruppen austreten und eigene Nachrichten, Stimmen und Bewertungen entfernen.
     const raw = (chatIds || []).length ? await redis(...chatIds.map(id => ["GET", "chat:" + id])) : [];
     raw.forEach((v, i) => {
@@ -545,7 +817,7 @@ const A = {
     for (const r of await Promise.all(roomIds.map(roomLoad))) if (r && r.members.includes(u)) await roomDrop(r, u);
     cmds.push(["DEL", "rooms:" + u]);
     const day = new Date().toISOString().slice(0, 10);
-    cmds.push(["DEL", "friends:" + u, "req:" + u, "sent:" + u, "chats:" + u, "ginv:" + u, "state:" + u, "push:" + u, "avatar:" + u, "ai:" + u, `ailimit:${u}:${day}`, `implimit:${u}:${day}`],
+    cmds.push(["DEL", "friends:" + u, "req:" + u, "sent:" + u, "chats:" + u, "ginv:" + u, "so:" + u, "block:" + u, "blockedby:" + u, "slists:" + u, "linv:" + u, "state:" + u, "push:" + u, "avatar:" + u, "ai:" + u, `ailimit:${u}:${day}`, `implimit:${u}:${day}`],
       // Der Name wird sofort wieder frei (Elias' Wunsch). Eine frühere Sperre ("gone:") wird mit aufgeräumt.
       ["SREM", "users", u], ["DEL", "user:" + u, "gone:" + u]);
     await redis(...cmds);
