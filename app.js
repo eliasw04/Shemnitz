@@ -142,6 +142,8 @@ function norm(r, kind) {
 const list = (d, kind) => (d.results || []).map(r => norm(r, kind)).filter(Boolean);
 // Regel für Datumsangaben: Wir zeigen immer das ursprüngliche (weltweit erste) Erscheinungsdatum laut TMDB.
 const TODAY = () => new Date().toISOString().slice(0, 10);
+// Lange Texte am Wortende kürzen. Kurze bleiben ganz (vorher fehlte ihnen das letzte Wort).
+const cut = (s, n) => s.length > n ? s.slice(0, n).replace(/\s\S*$/, "") + " …" : s;
 const released = m => !!m.d && m.d <= TODAY();
 const upcoming = m => !m.d || m.d > TODAY();
 const uniq = a => { const s = new Set(); return a.filter(m => m && !s.has(m.id) && s.add(m.id)); };
@@ -182,6 +184,29 @@ const notNow = () => { const d = isoDay(Date.now()); if (!NN || NN.d != d) { try
 const nnSave = () => { try { localStorage.setItem("shemflix_notnow", JSON.stringify(NN)); } catch (e) {} };
 const hpHit = id => Object.keys(S.hp || {}).find(p => HPIDS[p]?.has(id));
 const recSkip = id => !!(S.w[id] || S.ni?.[id] || notNow().ids.includes(id) || hpHit(id));
+// Personen, denen man folgt (Regie, Besetzung): S.fp = {id:{n:Name, p:Bild, d:Fach, t:seit, k:{Titel: 1 angekündigt gemeldet | 2 erschienen gemeldet}}}
+const FPMAX = 40;
+const fpList = () => Object.entries(S.fp || {}).sort((a, b) => (b[1].t || 0) - (a[1].t || 0));
+const fpDept = d => ({Acting:"Schauspiel", Directing:"Regie", Writing:"Drehbuch", Production:"Produktion"}[d] || "");
+// Filme einer Person bei TMDB: Regie über with_crew, Schauspiel über with_cast (ohne Dokus und Fernsehfilme, in denen jemand nur als er selbst auftaucht)
+const fpQuery = (pid, x) => x.d == "Directing" ? {with_crew:pid} : x.d == "Acting" ? {with_cast:pid, without_genres:"99,10770"} : {with_people:pid};
+// Neue und angekündigte Filme einer Person seit dem Folgen (höchstens die letzten 120 Tage). Liefert Hinweise für „Neu für dich“.
+async function fpNews(pid, x) {
+  const today = TODAY(), out = [];
+  const r = list(await api("discover/movie", {...fpQuery(pid, x), "primary_release_date.gte":isoDay(Math.max(x.t || 0, Date.now() - 120 * 864e5)), sort_by:"primary_release_date.asc"}), "movie");
+  const old = x.k || {}, k = {};
+  for (const m of r) {
+    if (!m.p || !m.d) continue;   // ohne Poster oder Termin noch nicht melden, das kommt später von selbst
+    const st = m.d <= today ? 2 : 1, was = old[m.id] || 0;
+    if (was >= st) { k[m.id] = was; continue; }                          // schon gemeldet
+    if (S.w[m.id] || S.ni?.[m.id]) { k[m.id] = st; continue; }           // gesehen oder ausgeblendet: nicht melden, aber merken
+    if (out.length >= 3) { if (was) k[m.id] = was; continue; }           // höchstens drei Hinweise je Person, der Rest beim nächsten Mal
+    k[m.id] = st; DETmeta(m); remember(m);
+    out.push({id:m.id, k:st == 2 ? "pn" : "pa", x:x.n, v:x.d == "Directing" ? "von" : "mit", d:m.d, t:Date.now()});
+  }
+  x.k = k;
+  return out;
+}
 const hpSet = (p, d) => { const cc = d.combined_credits || {}; HPIDS[p] = new Set([...(cc.cast || []), ...(d.known_for_department == "Acting" ? [] : cc.crew || [])].map(r => norm(r)?.id).filter(Boolean)); };
 async function loadHidden() {
   await Promise.all(Object.keys(S.hp || {}).filter(p => !HPIDS[p]).map(p => api("person/" + p, {append_to_response:"combined_credits"}).then(d => hpSet(p, d)).catch(() => {})));
@@ -196,6 +221,8 @@ async function loadRecs() {
   const more = (S.mo || []).filter(id => S.meta[id] && !liked.includes(id) && !favS.includes(id)).slice(0, 3);
   const jobs = liked.map(id => api(kindOf(id) + "/" + numOf(id) + "/recommendations").then(d => list(d, kindOf(id)).map(m => ({m, bonus:2, why:"Weil dir " + S.meta[id].t + " gefallen hat", seed:{id}}))));
   jobs.push(...favS.map(id => api(kindOf(id) + "/" + numOf(id) + "/recommendations").then(d => list(d, kindOf(id)).map(m => ({m, bonus:3, why:"Weil " + S.meta[id].t + (kindOf(id) == "tv" ? " eine deiner Lieblingsserien ist" : " einer deiner Lieblingsfilme ist"), seed:{id, fav:1}})))));
+  // Personen, denen man folgt: ihre bekanntesten Filme, zwei Personen am Tag im Wechsel
+  jobs.push(...turn(fpList().filter(([p]) => !S.hp?.[p])).map(([pid, x]) => api("discover/movie", {...fpQuery(pid, x), sort_by:"vote_count.desc"}).then(d => list(d, "movie").map(m => ({m, bonus:2.5, why:"Weil du " + x.n + " folgst", person:x.n})))));
   jobs.push(...more.map(id => api(kindOf(id) + "/" + numOf(id) + "/recommendations").then(d => list(d, kindOf(id)).map(m => ({m, bonus:2.5, why:"Weil du mehr wie " + S.meta[id].t + " wolltest", seed:{id, more:1}})))));
   // Je zwei Seiten Filme und Serien, damit auch „nur Filme“ und „nur Serien“ genug Auswahl haben
   const disc = (k, p) => api("discover/" + k, {with_genres:top.slice(0,2).join("|"), sort_by:"vote_average.desc", "vote_count.gte":k == "tv" ? 400 : 800, ...(p > 1 ? {page:p} : {})}).then(d => list(d, k).map(m => ({m, bonus:0})));
@@ -214,7 +241,7 @@ async function loadRecs() {
   if (FEED) jobs.push(Promise.resolve(FEED.filter(it => it.r >= 4).map(it => ({m:{b:"", s:"", ...it.m}, bonus:1.5 + (it.r - 4), why:it.f + " fand ihn super", friend:{f:it.f, r:it.r}}))));
   const all = (await Promise.allSettled(jobs)).flatMap(r => r.value || []);
   const best = new Map();
-  for (const {m, bonus, why, sub, seed, friend} of all) {
+  for (const {m, bonus, why, sub, seed, friend, person} of all) {
     if (recSkip(m.id) || !m.p || !released(m)) continue;
     const gs = m.g.reduce((a, x) => a + (g[x] || 0), 0);
     const tg = m.g.filter(x => (g[x] || 0) > 0 && GN[x]).sort((a, b) => g[b] - g[a])[0];
@@ -223,6 +250,7 @@ async function loadRecs() {
     const o = best.get(m.id) || {m, score:-1e9, seeds:[], friends:[]};
     if (seed && !o.seeds.some(x => x.id == seed.id)) o.seeds.push(seed);
     if (friend && !o.friends.some(x => x.f == friend.f)) o.friends.push(friend);
+    if (person && !o.person) o.person = person;
     o.sub = sub || o.sub;
     if (o.score < score) { o.score = score; o.m = m; o.why = why || (tg ? "Weil du " + GN[tg] + " magst" : "Sehr gut bewertet"); }
     best.set(m.id, o);
@@ -240,7 +268,7 @@ async function recPick(pool) {
     res = res.filter(r => r.sub).concat(res.filter(r => !r.sub));
   }
   res = res.slice(0, 20);
-  for (const r of res) REC[r.m.id] = {why:r.why, seeds:r.seeds, friends:r.friends, sub:r.subn || null};
+  for (const r of res) REC[r.m.id] = {why:r.why, seeds:r.seeds, friends:r.friends, sub:r.subn || null, person:r.person || null};
   return res;
 }
 // „Für dich“ lässt sich auf Filme oder Serien einschränken. Die Wahl bleibt auf diesem Gerät.
@@ -263,6 +291,7 @@ function recParts(id) {
   if (r.ai) you.push("Die KI hat gelesen, was du gesehen und bewertet hast, und den Tipp selbst begründet.");
   // Lieblinge zuerst: Sie sind der stärkste Grund
   for (const s of [...(r.seeds || [])].sort((a, b) => (b.fav || 0) - (a.fav || 0)).slice(0, 2)) { const t = S.meta[s.id]?.t; if (t) you.push(s.more ? `Du wolltest mehr wie „${t}“.` : s.fav ? `Ähnlich wie „${t}“, ${kindOf(s.id) == "tv" ? "eine deiner Lieblingsserien" : "einer deiner Lieblingsfilme"}.` : `Ähnlich wie „${t}“${S.r[s.id] ? `, dem du ${fmtS(S.r[s.id])} Sterne gegeben hast` : ", das du mochtest"}.`); }
+  if (r.person) you.push(`Ein Film von oder mit ${r.person}. Du folgst dieser Person.`);
   for (const x of (m.g || []).filter(x => GN[x] && (g[x] || 0) > 0).sort((a, b) => g[b] - g[a]).slice(0, 2)) {
     const st = genreStat(x), tb = (S.tb?.[x] || 0) > 0;
     you.push(`${GN[x]}: ` + (st ? `${st.n} Titel von dir bewertet, im Schnitt ${fmtV(st.avg)} Sterne${tb ? ", und du wolltest mehr davon" : ""}.` : tb ? "Du wolltest mehr davon." : "Davon hast du schon einiges gesehen."));
@@ -547,7 +576,7 @@ function pStart() {
   return head(seen ? `<span class="pill">${ic("eye",16)} ${seen} gesehen</span>` : "") +
    `<h1 class="sr">Shemflix: Filme und Serien gemeinsam entdecken</h1>` +
    `<a class="search sbtn" href="/suche" data-tab="search">${ic("search",20)}<span>Film, Serie oder Person suchen</span></a>` +
-   (hero ? `<section class="hero" aria-labelledby="hero-t"><div class="bg${COLD && sheetFn ? " skelh" : ""}">${COLD && sheetFn ? "" : hero.b ? `<img src="${IMG}w1280${esc(hero.b)}" srcset="${IMG}w780${esc(hero.b)} 780w, ${IMG}w1280${esc(hero.b)} 1280w" sizes="(min-width:1100px) 1068px, 100vw" alt="" fetchpriority="high" decoding="async">` : art(hero)}</div><div class="in"><p class="tag">${pers ? "Für dich" : "Gerade angesagt"} · ${esc([hero.y, kindName(hero)].filter(Boolean).join(" · "))}${hero.v ? " · " + scoreTxt(hero.v) : ""}</p><h2 id="hero-t"><a class="herol" href="${hrefOf(hero)}" data-open="${hero.id}">${esc(hero.t)}</a></h2><p>${esc((hero.s || "").slice(0, 200).replace(/\s\S*$/, ""))}${(hero.s || "").length > 200 ? " …" : ""}</p><div class="btns"><a class="btn" href="${hrefOf(hero)}" data-open="${hero.id}" data-where>${ic("tv",18)} Wo ansehen?</a><button class="btn g" data-wl="${hero.id}" aria-pressed="${!!S.wl[hero.id]}">${ic("book",18)} ${S.wl[hero.id] ? "Gemerkt" : "Merken"}</button></div></div></section>`
+   (hero ? `<section class="hero" aria-labelledby="hero-t"><div class="bg${COLD && sheetFn ? " skelh" : ""}">${COLD && sheetFn ? "" : hero.b ? `<img src="${IMG}w1280${esc(hero.b)}" srcset="${IMG}w780${esc(hero.b)} 780w, ${IMG}w1280${esc(hero.b)} 1280w" sizes="(min-width:1100px) 1068px, 100vw" alt="" fetchpriority="high" decoding="async">` : art(hero)}</div><div class="in"><p class="tag">${pers ? "Für dich" : "Gerade angesagt"} · ${esc([hero.y, kindName(hero)].filter(Boolean).join(" · "))}${hero.v ? " · " + scoreTxt(hero.v) : ""}</p><h2 id="hero-t"><a class="herol" href="${hrefOf(hero)}" data-open="${hero.id}">${esc(hero.t)}</a></h2><p>${esc(cut(hero.s || "", 200))}</p><div class="btns"><a class="btn" href="${hrefOf(hero)}" data-open="${hero.id}" data-where>${ic("tv",18)} Wo ansehen?</a><button class="btn g" data-wl="${hero.id}" aria-pressed="${!!S.wl[hero.id]}">${ic("book",18)} ${S.wl[hero.id] ? "Gemerkt" : "Merken"}</button></div></div></section>`
      : ROWS.angesagt?.err ? "" : `<div class="hero skelh" aria-hidden="true"></div>`) +
    `<section class="cta" aria-labelledby="cta-t"><div><h2 id="cta-t">Finde in 30 Sekunden deinen nächsten Film</h2><p>Wähle Stimmung, verfügbare Zeit und Genre und erhalte drei passende Vorschläge.</p></div><button class="btn big" data-tonight>${ic("dice",20)} Empfehlungen starten</button></section>` +
    newsHtml() +
@@ -762,13 +791,14 @@ function pLists() {
   // Reihen zeigen höchstens 20 Titel (sonst wird die Seite bei vielen Titeln schwer und hakt), alle stehen unter „Alle anzeigen“.
   const strip = (ids, emp) => ids.length ? `<div class="row">${ids.slice(0, 20).map(i => tile(S.meta[i], S.r[i] ? stars(S.r[i]) : "")).join("")}</div>` : `<p class="empty">${emp}</p>`;
   const sec = (key, n) => `<div class="sec"><div><h2>${MINE[key].t}</h2><p>${n} Titel</p></div>${n > 3 ? `<a class="more" href="/liste/${key}" data-all="${key}">Alle anzeigen<span class="sr"> (${MINE[key].t})</span></a>` : ""}</div>`;
-  const yr = new Date().getFullYear(), wa = watching().filter(([id]) => S.st?.[id] != "a").sort((a, b) => (S.st?.[a[0]] ? 1 : 0) - (S.st?.[b[0]] ? 1 : 0));
+  const yr = new Date().getFullYear(), wa = watching().filter(([id]) => S.st?.[id] != "a").sort((a, b) => (S.st?.[a[0]] ? 1 : 0) - (S.st?.[b[0]] ? 1 : 0)), fp = fpList();
   return head(`<button class="btn" data-newlist>${ic("plus",18)} Liste</button>`) + `<h1 class="sr">Meine Filme und Serien</h1>` +
    `<div class="btns" style="margin-top:4px"><button class="card tonight" data-year style="flex:1"><span>${ic("chart",26)}</span><span><b>Dein Jahr ${yr}</b><span class="note">Stunden, Genres, Highlights</span></span></button><button class="card tonight" data-subs style="flex:1"><span>${ic("tv",26)}</span><span><b>Meine Abos</b><span class="note">${S.subs?.length ? S.subs.length + " ausgewählt" : "Noch keine gewählt"}</span></span></button></div>` +
    `<button class="card tonight" data-myprof><span>${ic("user",26)}</span><span><b>Mein Profil</b><span class="note">Lieblingsfilme und Lieblingsserien, Bewertungen, Genres</span></span></button>` +
    (STANDALONE ? "" : `<button class="card tonight" data-home><span>${ic("phone",26)}</span><span><b>Als App speichern</b><span class="note">Shemflix auf den Home-Bildschirm legen</span></span></button>`) + (wa.length ? `<div class="sec"><h2>Serien, die du schaust</h2></div><div class="row">${wa.map(([id, e]) => tile(S.meta[id], (S.st?.[id] ? "Pausiert · " : "") + (e.e == 0 ? `Weiter mit Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`))).join("")}</div>` : "") +
    sec("gesehen", seen.length) + (seen.length ? strip(seen) : `<div class="card emptyc"><p style="margin:0">Du hast noch nichts als gesehen markiert. Bewerte ein paar Filme, die du kennst, dann werden deine Empfehlungen persönlich.</p><a class="btn" href="/liste/top-filme" data-all="top-filme">Erste Titel bewerten</a></div>`) +
    sec("merkliste", wl.length) + strip(wl, "Hier landet alles, was du noch schauen willst. Tippe bei einem Titel auf „Merken“. Das geht auch ohne Konto.") +
+   (fp.length ? `<div class="sec"><div><h2>Personen, denen du folgst</h2><p>${fp.length == 1 ? "1 Person" : fp.length + " Personen"}</p></div></div><div class="row prow">${fp.map(([pid, x]) => `<button class="pav" data-person="${esc(pid)}">${x.p ? `<img src="${IMG}w185${esc(x.p)}" alt="" width="64" height="64" loading="lazy">` : `<span class="pph" aria-hidden="true">${ic("user",26)}</span>`}<b>${esc(x.n)}</b>${fpDept(x.d) ? `<span>${fpDept(x.d)}</span>` : ""}</button>`).join("")}</div>` : "") +
    `<div class="sec"><h2>Meine Listen</h2></div>` + (ACC && SLINV.length ? `<div class="list" style="margin-bottom:10px">${SLINV.map(slInvCard).join("")}</div>` : "") + `<div class="list">${S.lists.map(l => `<button class="card li" data-list="${l.id}"><div style="display:flex">${l.items.slice(0, 3).map(i => S.meta[i]).filter(Boolean).map((m, k) => `<div style="width:44px;margin-left:${k ? -18 : 0}px">${poster(m)}</div>`).join("") || `<div class="av" style="background:var(--card2);color:var(--mute)">${ic("list",20)}</div>`}</div><div class="m"><b>${esc(l.n)}</b><span>${l.items.length} Titel · ${l.pub ? "öffentlich" : "privat"}</span></div>${ic(l.pub ? "globe" : "lock", 18)}</button>`).join("")}${ACC ? (SL || []).map(slCard).join("") : ""}</div>` +
    `<div style="margin-top:22px"></div>` + `<button class="card tonight" data-import><span>${ic("upload",26)}</span><span><b>Filme importieren</b><span class="note">Aus deinen Notizen oder anderen Film-Apps wie Letterboxd oder IMDb</span></span></button>` +
    `<p class="note expl"><button class="lk" data-export>Meine Daten exportieren</button><span>Als Tabelle (CSV): Bewertungen, Rezensionen, Listen und Merkliste.</span></p>`;
@@ -1521,17 +1551,21 @@ async function checkNews(force) {
   }));
   for (const id of Object.keys(sn)) if (!tv.includes(id)) delete sn[id];
   S.sn = sn;
+  // Personen, denen du folgst: neue und angekündigte Filme (für Serien kennt TMDB diese Abfrage nicht)
+  await Promise.all(fpList().slice(0, 15).map(async ([pid, x]) => {
+    tried++; try { const got1 = await fpNews(pid, x); got++; for (const n of got1) if (!known(n.id, n.k, n.x)) news.push(n); } catch (e) {}
+  }));
   if (tried && !got) return;   // offline: beim nächsten Öffnen nochmal versuchen
   try { localStorage.setItem("shemflix_news", day); } catch (e) {}
   if (news.length) S.nw = [...news, ...(S.nw || [])].slice(0, 20);
   save(); if (news.length) render();
 }
-const newsTxt = x => x.k == "av" ? `Jetzt bei ${x.x}, in deinem Abo` : x.k == "se" ? `${x.x} ist da` : `${x.x} startet am ${fmtDate(x.d)}`;
+const newsTxt = x => x.k == "av" ? `Jetzt bei ${x.x}, in deinem Abo` : x.k == "se" ? `${x.x} ist da` : x.k == "pa" ? `Neuer Film ${x.v || "mit"} ${x.x}, erscheint am ${fmtDate(x.d)}` : x.k == "pn" ? `Neuer Film ${x.v || "mit"} ${x.x}, jetzt erschienen` : `${x.x} startet am ${fmtDate(x.d)}`;
 const newsHtml = () => {
   const nw = (S.nw || []).filter(x => meta(x.id)); if (!nw.length) return "";
   return `<section aria-labelledby="h-news"><div class="sec"><div><h2 id="h-news">Neu für dich</h2></div>${nw.length > 1 ? `<button class="chip" data-newsoff="all">Alle ausblenden</button>` : ""}</div><div class="list">${nw.slice(0, 6).map(x => { const m = meta(x.id), key = esc(x.id + "|" + x.k);
     return `<div class="card li nwc"><button class="li" data-open="${esc(x.id)}" data-news="${key}"${x.k == "av" ? " data-where" : ""}><span style="width:44px;flex:none">${poster(m)}</span><span class="m"><b>${esc(m.t)}</b><span>${esc(newsTxt(x))}</span></span></button><button class="nwx" data-newsoff="${key}" aria-label="Hinweis zu ${esc(m.t)} ausblenden">${ic("x",16)}</button></div>`; }).join("")}</div>
-   ${nw.some(x => x.k == "av") ? `<p class="note" style="margin:8px 2px 0">Angebote gelten für Deutschland laut JustWatch. Sie können sich ändern und regional abweichen.</p>` : ""}</section>`;
+   ${nw.slice(0, 6).some(x => x.k == "av") ? `<p class="note" style="margin:8px 2px 0">Angebote gelten für Deutschland laut JustWatch. Sie können sich ändern und regional abweichen.</p>` : ""}${nw.slice(0, 6).some(x => x.k == "pa" || x.k == "pn") ? `<p class="note" style="margin:8px 2px 0">Termine laut TMDB. Der Start in Deutschland kann abweichen.</p>` : ""}</section>`;
 };
 
 /* ---------- Was schauen wir heute? ---------- */
@@ -1628,7 +1662,7 @@ function dTonight() {
   <button class="btn big" data-roll ${TN.busy ? "disabled" : ""}>${ic("dice",18)} ${TN.busy ? "Sucht passende Titel …" : TN.res ? "Drei neue Vorschläge" : "3 Vorschläge zeigen"}</button>
   <div id="tnres" aria-live="polite">
   ${TN.note ? `<p class="note" style="margin:0">${esc(TN.note)}</p>` : ""}
-  ${TN.res ? (TN.res.length ? `<h3 class="sr">Deine Vorschläge</h3><div class="list">${TN.res.map((m, i) => `<article class="card tnr" aria-label="${esc(m.t)}"><a class="tnp" href="${hrefOf(m)}" data-open="${m.id}" tabindex="-1" aria-hidden="true">${poster(m, "", "80px")}</a><div class="m"><h4><a href="${hrefOf(m)}" data-open="${m.id}">${esc(m.t)}</a></h4><p class="tm">${esc([m.y, kindName(m), m.g.map(g => GN[g]).filter(Boolean).slice(0, 2).join(", ")].filter(Boolean).join(" · "))}${m.v ? " · " + scoreTxt(m.v) : ""}</p>${m.why ? `<p class="whyb">${esc(m.why)}</p>` : ""}${m.on ? `<p class="note" style="color:var(--acc2);margin:0">In deinem Abo: ${esc(m.on)}</p>` : ""}<p class="note" style="margin:2px 0 0">${esc((m.s || "").slice(0, 140).replace(/\s\S*$/, ""))}${(m.s || "").length > 140 ? " …" : ""}</p>
+  ${TN.res ? (TN.res.length ? `<h3 class="sr">Deine Vorschläge</h3><div class="list">${TN.res.map((m, i) => `<article class="card tnr" aria-label="${esc(m.t)}"><a class="tnp" href="${hrefOf(m)}" data-open="${m.id}" tabindex="-1" aria-hidden="true">${poster(m, "", "80px")}</a><div class="m"><h4><a href="${hrefOf(m)}" data-open="${m.id}">${esc(m.t)}</a></h4><p class="tm">${esc([m.y, kindName(m), m.g.map(g => GN[g]).filter(Boolean).slice(0, 2).join(", ")].filter(Boolean).join(" · "))}${m.v ? " · " + scoreTxt(m.v) : ""}</p>${m.why ? `<p class="whyb">${esc(m.why)}</p>` : ""}${m.on ? `<p class="note" style="color:var(--acc2);margin:0">In deinem Abo: ${esc(m.on)}</p>` : ""}<p class="note" style="margin:2px 0 0">${esc(cut(m.s || "", 140))}</p>
      <div class="btns sm"><a class="btn" href="${hrefOf(m)}" data-open="${m.id}" data-where>Wo ansehen?</a><button class="btn g" data-wl="${m.id}" aria-pressed="${!!S.wl[m.id]}">${S.wl[m.id] ? "Gemerkt" : "Merken"}</button><button class="chip" data-tnseen="${i}">Schon gesehen</button><button class="chip" data-ni="${m.id}" data-tni="${i}">Nicht interessiert</button><button class="chip" data-tnnext="${i}"${TN.pool.length ? "" : " disabled"}>Neuer Vorschlag</button></div></div></article>`).join("")}</div>
    ${ACC && CHATL?.length ? `<div><h3>Gruppe abstimmen lassen</h3><div class="chips" style="padding-top:0;flex-wrap:wrap">${CHATL.map(c => `<button class="chip" data-tnshare="${esc(c.id)}">${ic("send",14)} ${esc(chatName(c))}</button>`).join("")}</div></div>` : ""}` : `<p class="empty">Nichts Passendes gefunden. Probier eine andere Auswahl.</p>`) : ""}
   </div></div>`;
@@ -1654,10 +1688,11 @@ function dPerson() {
   if (p._err) return `<div class="db" style="padding-top:22px">${x}<h2>Konnte nicht geladen werden</h2><p class="note">Bitte versuch es gleich nochmal.</p></div>`;
   const cr = uniq([...(p.combined_credits?.cast || []), ...(p.combined_credits?.crew || [])].sort((a, b) => (b.vote_count || 0) - (a.vote_count || 0)).map(r => norm(r)).filter(m => m && m.p)).slice(0, 40);
   cr.forEach(DETmeta);
-  const dept = {Acting:"Schauspiel", Directing:"Regie", Writing:"Drehbuch", Production:"Produktion"}[p.known_for_department] || "";
+  const dept = fpDept(p.known_for_department), fol = !!S.fp?.[p.id];
   return `<div class="db" style="padding-top:22px">${x}<div class="li">${p.profile_path ? `<img class="pimg" src="${IMG}w185${esc(p.profile_path)}" alt="" width="72" height="72">` : ""}<div class="m"><h2>${esc(p.name)}</h2><span>${esc([dept, p.birthday ? "geboren " + fmtDate(p.birthday) : ""].filter(Boolean).join(" · "))}</span></div></div>
-   ${p.biography ? `<p style="margin:0">${esc(p.biography.slice(0, 420).replace(/\s\S*$/, ""))}${p.biography.length > 420 ? " …" : ""}</p>` : ""}
-   <p style="margin:0"><button class="chip${S.hp?.[p.id] ? " a" : ""}" data-hideperson="${p.id}" aria-pressed="${!!S.hp?.[p.id]}">${S.hp?.[p.id] ? "✓ In Empfehlungen ausgeblendet" : "In Empfehlungen ausblenden"}</button></p>
+   ${p.biography ? `<p style="margin:0">${esc(cut(p.biography, 420))}</p>` : ""}
+   <div class="chips" style="padding:0;flex-wrap:wrap"><button class="chip${fol ? " a" : ""}" data-follow="${p.id}" aria-pressed="${fol}">${fol ? "✓ Du folgst" : "+ Folgen"}</button>${fol ? "" : `<button class="chip${S.hp?.[p.id] ? " a" : ""}" data-hideperson="${p.id}" aria-pressed="${!!S.hp?.[p.id]}">${S.hp?.[p.id] ? "✓ In Empfehlungen ausgeblendet" : "In Empfehlungen ausblenden"}</button>`}</div>
+   ${fol ? `<p class="note" style="margin:0">Neue Filme ${p.known_for_department == "Directing" ? "von" : "mit"} ${esc(p.name)} erscheinen auf Start unter „Neu für dich“. Alle, denen du folgst, stehen unter „Meine“.</p>` : ""}
    <h3>Bekannt aus</h3>${cr.length ? `<div class="grid">${cr.map(m => tile(m)).join("")}</div>` : `<p class="note">Keine Titel gefunden.</p>`}</div>`;
 }
 
@@ -1796,7 +1831,7 @@ function dRoom() {
   if (r.phase == "vote") {
     const wait = r.members.filter(m => (r.voted[m] || 0) < c.length), info = m => { const d = DET[m.id]; if (!RINFO[m.id]) return ""; if (!d) return `<p class="note" style="margin:8px 0 0">Lädt …</p>`; if (d._err) return `<p class="note" style="margin:8px 0 0">Infos konnten nicht geladen werden.</p>`;
       const fl = d["watch/providers"]?.results?.DE?.flatrate?.slice(0, 3).map(p => p.provider_name) || [], len = m.k == "tv" ? (d.number_of_seasons ? d.number_of_seasons + (d.number_of_seasons == 1 ? " Staffel" : " Staffeln") : "") : d.runtime ? hm(d.runtime) : "";
-      return `<div class="rinfo">${len ? `<p><b>${len}</b></p>` : ""}<p>${esc((d.overview || "Keine Inhaltsangabe vorhanden.").slice(0, 320).replace(/\s\S*$/, ""))}${(d.overview || "").length > 320 ? " …" : ""}</p>${fl.length ? `<p class="note">Im Abo in Deutschland bei ${esc(fl.join(", "))} (laut JustWatch, kann abweichen)</p>` : ""}</div>`; };
+      return `<div class="rinfo">${len ? `<p><b>${len}</b></p>` : ""}<p>${esc(cut(d.overview || "Keine Inhaltsangabe vorhanden.", 320))}</p>${fl.length ? `<p class="note">Im Abo in Deutschland bei ${esc(fl.join(", "))} (laut JustWatch, kann abweichen)</p>` : ""}</div>`; };
     return top + `
     <p style="margin:0">Stimm für jeden Titel ab. <b>Niemand sieht deine Stimmen</b>, und die Auswertung erscheint erst, wenn du alles bewertet hast. Ein Nein ist ein Veto: Der Titel fällt raus.</p>
     <div class="rprog"><p aria-live="polite"><b>${nv} von ${c.length}</b> bewertet${nv == c.length ? ". Fertig, danke!" : ""}</p><div class="rbar" aria-hidden="true"><i style="width:${c.length ? nv / c.length * 100 : 0}%"></i></div></div>
@@ -2508,6 +2543,20 @@ document.addEventListener("click", e => {
   if ("recprefs" in d) { open(dRecPrefs); return ensureMeta([...Object.keys(S.ni || {}).sort((a, b) => S.ni[b] - S.ni[a]).slice(0, 30), ...notNow().ids]).then(refreshSheet); }
   if (d.recun) return recUn(d.recun);
   if ("recreset" in d) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich alles zurücksetzen?"; return; } return recReset(); }
+  if (d.follow) {
+    const p = d.follow, P = PERSON && PERSON.id == p ? PERSON : null, old = S.fp?.[p]; S.fp = S.fp || {};
+    if (old) { delete S.fp[p]; toast("Du folgst " + old.n + " nicht mehr", () => { S.fp[p] = old; H.recsDirty = true; upd(); }); }
+    else {
+      if (!P) return;
+      if (Object.keys(S.fp).length >= FPMAX) return toast("Mehr als " + FPMAX + " Personen kannst du nicht folgen");
+      const hid = S.hp?.[p]; if (hid) delete S.hp[p];
+      const x = S.fp[p] = {n:P.name, p:P.profile_path || "", d:P.known_for_department || "", t:Date.now()};
+      toast("Du folgst jetzt " + P.name, () => { delete S.fp[p]; if (hid) S.hp[p] = hid; H.recsDirty = true; upd(); });
+      // gleich nachsehen, ob schon ein neuer Film angekündigt ist
+      fpNews(p, x).then(n => { if (S.fp?.[p] != x) return; const add = n.filter(a => !(S.nw || []).some(o => o.id == a.id && o.k == a.k && o.x == a.x)); if (add.length) S.nw = [...add, ...(S.nw || [])].slice(0, 20); save(); if (add.length && !sheetFn) render(); }).catch(() => {});
+    }
+    H.recsDirty = true; return upd();
+  }
   if (d.hideperson) {
     const p = d.hideperson, n = PERSON?.name || ""; S.hp = S.hp || {};
     if (S.hp[p]) { delete S.hp[p]; toast(n + " wird wieder berücksichtigt"); }
