@@ -67,8 +67,8 @@
       ]
     },
     {
-      "name": "Meine Filme und Serien",
-      "short_name": "Meine",
+      "name": "Bibliothek",
+      "short_name": "Bibliothek",
       "description": "Gesehen, Merkliste und eigene Listen",
       "url": "/meine",
       "icons": [

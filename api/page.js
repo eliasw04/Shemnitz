@@ -12,7 +12,7 @@ const ROUTES = {
   suche: ["Suche - Shemflix", "Suche nach Filmen, Serien, Personen und Genres. Mit Streaming-Anbietern und Bewertungen.", true],
   filme: ["Filme entdecken - Shemflix", "Beliebte, top bewertete und kommende Filme mit Inhaltsangabe, Bewertungen und Streaming-Anbietern.", true],
   serien: ["Serien entdecken - Shemflix", "Beliebte, top bewertete und laufende Serien mit Staffeln, Bewertungen und Streaming-Anbietern.", true],
-  meine: ["Meine Filme und Serien - Shemflix", "Deine Merkliste, gesehene Titel und eigenen Listen.", false],
+  meine: ["Bibliothek - Shemflix", "Deine Merkliste, gesehene Titel und eigenen Listen.", false],
   freunde: ["Freunde - Shemflix", "Mit Freunden Filme vorschlagen, abstimmen und gemeinsam schauen.", false],
   abstimmen: ["Gemeinsam abstimmen - Shemflix", "Runde erstellen, Link teilen, verdeckt abstimmen: So findet ihr ohne Diskussion den Film für heute Abend.", true],
 };
