@@ -56,16 +56,14 @@ export default async function handler(req, res) {
     if (n > PER_DAY) throw new Fail("Für heute sind genug Importe gemacht. Morgen geht's weiter!", 429);
 
     const client = new Anthropic({ apiKey });
-    const stream = client.beta.messages.stream({
-      model: "claude-opus-5-5",
-      max_tokens: 64000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA } },
-      system: SYSTEM,
-      messages: [{ role: "user", content: `Hier sind meine Notizen:\n\n<notizen>\n${text}\n</notizen>` }],
-    });
-    const msg = await stream.finalMessage();
+    // Das kleine Modell (Claude Haiku 5.5) liest die Notizen und kostet einen Bruchteil (Elias' Entscheidung vom 21.12.2026). Es arbeitet mit
+    // hoher Gründlichkeit, weil die Regeln oben genau eingehalten werden müssen. Nimmt es eine Anfrage nicht an (Antwort 400 oder 404)
+    // oder lehnt es sie ab, übernimmt für diese eine Anfrage das bisherige große Modell.
+    const base = { max_tokens: 64000, system: SYSTEM, messages: [{ role: "user", content: `Hier sind meine Notizen:\n\n<notizen>\n${text}\n</notizen>` }] }, format = { type: "json_schema", schema: SCHEMA };
+    let msg = null;
+    try { msg = await client.beta.messages.stream({ ...base, model: "claude-haiku-5-5", output_config: { effort: "high", format } }).finalMessage(); }
+    catch (e) { if (![400, 404].includes(e?.status)) throw e; console.warn("import: kleines Modell nimmt die Anfrage nicht an, das große übernimmt:", e.status, e.message); }
+    if (!msg || msg.stop_reason == "refusal") msg = await client.beta.messages.stream({ ...base, model: "claude-opus-5-5", betas: ["server-side-fallback-2026-07-01"], fallbacks: "default", output_config: { effort: "low", format } }).finalMessage();
     if (msg.stop_reason == "refusal") throw new Fail("Die Notizen konnten gerade nicht gelesen werden.", 502);
     if (msg.stop_reason == "max_tokens") throw new Fail("Das war zu viel auf einmal. Bitte in kleineren Teilen einfügen.");
     const data = JSON.parse(msg.content.filter(c => c.type == "text").map(c => c.text).join(""));

@@ -45,15 +45,13 @@ export default async function handler(req, res) {
     if (a > PER_IP_DAY || b > ALL_DAY) throw new Fail("Limit erreicht", 429);
 
     const client = new Anthropic({ apiKey });
-    const msg = await client.beta.messages.create({
-      model: "claude-opus-5-5",
-      max_tokens: 4000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA } },
-      system: SYSTEM,
-      messages: [{ role: "user", content: `Suchtext: "${q}"` }],
-    });
+    // Das kleine Modell (Claude Haiku 5.5) reicht für diese Aufgabe und kostet einen Bruchteil (Elias' Entscheidung vom 21.12.2026).
+    // Nimmt es eine Anfrage nicht an (Antwort 400 oder 404) oder lehnt es sie ab, übernimmt für diese eine Anfrage das bisherige große Modell.
+    const base = { max_tokens: 4000, system: SYSTEM, messages: [{ role: "user", content: `Suchtext: "${q}"` }] }, format = { type: "json_schema", schema: SCHEMA };
+    let msg = null;
+    try { msg = await client.beta.messages.create({ ...base, model: "claude-haiku-5-5", output_config: { effort: "low", format } }); }
+    catch (e) { if (![400, 404].includes(e?.status)) throw e; console.warn("fix: kleines Modell nimmt die Anfrage nicht an, das große übernimmt:", e.status, e.message); }
+    if (!msg || msg.stop_reason == "refusal") msg = await client.beta.messages.create({ ...base, model: "claude-opus-5-5", betas: ["server-side-fallback-2026-07-01"], fallbacks: "default", output_config: { effort: "low", format } });
     if (msg.stop_reason == "refusal") return res.status(200).json({ picks: [] });
     const data = JSON.parse(msg.content.filter(c => c.type == "text").map(c => c.text).join(""));
     const out = { picks: (data.picks || []).slice(0, 3).map(p => ({ title: String(p.title).slice(0, 120), original_title: String(p.original_title).slice(0, 120), year: Number.isInteger(p.year) ? p.year : null, type: p.type == "tv" ? "tv" : "movie" })) };
