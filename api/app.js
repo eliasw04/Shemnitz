@@ -1,6 +1,7 @@
 // Konten, Freunde und Chats. Speicher: Upstash Redis (über Vercel verbunden).
 import crypto from "node:crypto";
 import { redis, one, getJSON, Fail, who, hasRedis, storageNames } from "./_lib.js";
+import { kiStats, cleanLimits } from "./_ki.js";
 import { vapid, notify } from "./_push.js";
 
 const hash = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString("hex");
@@ -641,6 +642,21 @@ const A = {
     if (b.remove && NAME.test(r.owner) && TG.test(r.tg)) cmds.push(r.cid ? ["HDEL", "so:" + r.owner, `c ${r.tg} ${r.cid}`] : ["SADD", "modhide", r.owner + " " + r.tg]);
     await redis(...cmds);
     return { ok: true };
+  },
+  /* ---------- KI-Kosten (nur Admin) ---------- */
+  // Tokens und geschätzte Kosten der letzten 30 Tage, dazu die Tageslimits
+  async kiStats(req) {
+    const u = await who(req);
+    if (!isAdmin(u)) throw new Fail("Nicht erlaubt", 403);
+    return kiStats(30);
+  },
+  // Tageslimits ändern (je Person und für alle zusammen)
+  async kiLimits(req, b) {
+    const u = await who(req);
+    if (!isAdmin(u)) throw new Fail("Nicht erlaubt", 403);
+    const L = cleanLimits(b.limits);
+    await one("SET", "kicfg", JSON.stringify(L));
+    return { limits: L };
   },
   /* ---------- Gemeinsame Listen ---------- */
   async slists(req) {

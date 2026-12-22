@@ -1,8 +1,9 @@
 // Liest frei geschriebene Film-Notizen (z. B. aus der Notizen-App) mit Claude aus.
 import Anthropic from "@anthropic-ai/sdk";
-import { redis, Fail, who, hasRedis } from "./_lib.js";
+import crypto from "crypto";
+import { one, Fail, who, hasRedis } from "./_lib.js";
+import { MODELS, MAX_OUT, kiKey, kiAllow, kiLog } from "./_ki.js";
 
-const PER_DAY = 6;
 const SCHEMA = {
   type: "object",
   properties: {
@@ -43,7 +44,7 @@ export default async function handler(req, res) {
   try {
     if (req.method != "POST") throw new Fail("Nur POST", 405);
     if (!hasRedis()) throw new Fail("Konten sind noch nicht eingerichtet.", 503);
-    const apiKey = (process.env.ANTHROPIC_API_KEY || Object.entries(process.env).flatMap(([n, v]) => [n, v]).find(x => /^sk-ant-api/.test(String(x).trim())) || "").trim();
+    const apiKey = kiKey();
     if (!apiKey) throw new Fail("KI ist noch nicht eingerichtet.", 503);
     const u = await who(req);
     const b = typeof req.body == "string" ? JSON.parse(req.body || "{}") : (req.body || {});
@@ -51,19 +52,21 @@ export default async function handler(req, res) {
     if (text.length < 3) throw new Fail("Bitte füge zuerst deine Notizen ein.");
     if (text.length > 30000) throw new Fail("Das ist sehr viel Text. Bitte in Teilen einfügen (bis etwa 30.000 Zeichen).");
 
-    const day = new Date().toISOString().slice(0, 10);
-    const [n] = await redis(["INCR", `implimit:${u}:${day}`], ["EXPIRE", `implimit:${u}:${day}`, 90000, "NX"]);
-    if (n > PER_DAY) throw new Fail("Für heute sind genug Importe gemacht. Morgen geht's weiter!", 429);
+    // Derselbe Text noch einmal (zum Beispiel nach einem Abbruch): Das Ergebnis liegt 24 Stunden bereit und kostet nichts.
+    const ck = `impc:${u}:${crypto.createHash("sha1").update(text).digest("hex")}`, hit = await one("GET", ck);
+    if (hit) return res.status(200).json(JSON.parse(hit));
+    await kiAllow("imp", u, "Für heute sind genug Importe gemacht. Morgen geht's weiter!");
 
     const client = new Anthropic({ apiKey });
     // Das kleine Modell (Claude Haiku 5.5) liest die Notizen und kostet einen Bruchteil (Elias' Entscheidung vom 21.12.2026). Es arbeitet mit
     // hoher Gründlichkeit, weil die Regeln oben genau eingehalten werden müssen. Nimmt es eine Anfrage nicht an (Antwort 400 oder 404)
     // oder lehnt es sie ab, übernimmt für diese eine Anfrage das bisherige große Modell.
-    const base = { max_tokens: 64000, system: SYSTEM, messages: [{ role: "user", content: `Hier sind meine Notizen:\n\n<notizen>\n${text}\n</notizen>` }] }, format = { type: "json_schema", schema: SCHEMA };
+    // Die feste Anweisung steht vorn und ist als wiederverwendbar markiert (Prompt Caching), die Notizen folgen danach.
+    const base = { max_tokens: MAX_OUT.imp(text.length), system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }], messages: [{ role: "user", content: `Hier sind meine Notizen:\n\n<notizen>\n${text}\n</notizen>` }] }, format = { type: "json_schema", schema: SCHEMA };
     let msg = null;
-    try { msg = await client.beta.messages.stream({ ...base, model: "claude-haiku-5-5", output_config: { effort: "high", format } }).finalMessage(); }
+    try { msg = await client.beta.messages.stream({ ...base, model: MODELS.imp, output_config: { effort: "high", format } }).finalMessage(); await kiLog("imp", msg); }
     catch (e) { if (![400, 404].includes(e?.status)) throw e; console.warn("import: kleines Modell nimmt die Anfrage nicht an, das große übernimmt:", e.status, e.message); }
-    if (!msg || msg.stop_reason == "refusal") msg = await client.beta.messages.stream({ ...base, model: "claude-opus-5-5", betas: ["server-side-fallback-2026-07-01"], fallbacks: "default", output_config: { effort: "low", format } }).finalMessage();
+    if (!msg || msg.stop_reason == "refusal") { msg = await client.beta.messages.stream({ ...base, model: MODELS.backup, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default", output_config: { effort: "low", format } }).finalMessage(); await kiLog("imp", msg); }
     if (msg.stop_reason == "refusal") throw new Fail("Die Notizen konnten gerade nicht gelesen werden.", 502);
     if (msg.stop_reason == "max_tokens") throw new Fail("Das war zu viel auf einmal. Bitte in kleineren Teilen einfügen.");
     const data = JSON.parse(msg.content.filter(c => c.type == "text").map(c => c.text).join(""));
@@ -83,6 +86,7 @@ export default async function handler(req, res) {
       rating: toStars(x.rating, x.scale),
       list: x.list ? String(x.list).slice(0, 60) : null, status: x.status == "watchlist" ? "watchlist" : "watched",
     })).filter(x => x.title);
+    if (items.length) await one("SET", ck, JSON.stringify({ items }), "EX", 86400).catch(() => {});
     res.status(200).json({ items });
   } catch (e) {
     const known = e instanceof Fail;

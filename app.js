@@ -1392,7 +1392,7 @@ const dAccount = () => `<div class="db" style="padding-top:22px"><button class="
   <button class="btn g" data-subs>Meine Abos</button>
   ${STANDALONE ? "" : `<button class="btn g" data-home>Als App auf den Home-Bildschirm</button>`}
   ${BLOCKS.length ? `<button class="btn g" data-blocks>Blockierte Personen (${BLOCKS.length})</button>` : ""}
-  ${ADMIN ? `<button class="btn g" data-reports>Meldungen ansehen</button>` : ""}
+  ${ADMIN ? `<button class="btn g" data-reports>Meldungen ansehen</button><button class="btn g" data-ki>KI-Kosten ansehen</button>` : ""}
   <button class="btn g" data-logout>Abmelden</button>
   <button class="dangerl" data-delacc>Konto löschen</button></div>`;
 const xBtn = () => `<button class="x" data-close aria-label="Schließen" style="background:var(--card2);color:var(--ink)">${ic("x",20)}</button>`;
@@ -1450,6 +1450,38 @@ function dReport() {
 const dReports = () => `<div class="db" style="padding-top:22px">${xBtn()}<h2 style="font-size:24px">Meldungen</h2>
   ${REPL == null ? `<p class="empty">Lädt …</p>` : REPL.length ? `<div class="list">${REPL.map(r => `<div class="card" style="display:grid;gap:8px"><div><b>${esc(r.by)}</b> meldet ${r.kind == "kommentar" ? "einen Kommentar" : r.kind == "liste" ? "eine Liste" : "eine Kritik"} von <b>${esc(r.about)}</b><div class="note">${esc(WHYS.find(w => w[0] == r.why)?.[1] || r.why)} · ${agoT(r.t)}${r.tg[0] != "L" && meta(r.tg) ? " · " + esc(meta(r.tg).t) : ""}</div></div><p class="rvq" style="margin:0">„${esc(r.text)}“</p><div class="btns"><button class="btn g" data-repdone="${esc(r.id)}">Nichts tun</button><button class="btn g" data-repdone="${esc(r.id)}" data-rm="1">${r.kind == "kommentar" ? "Kommentar löschen" : "Für alle ausblenden"}</button></div></div>`).join("")}</div>` : `<p class="empty">Keine offenen Meldungen.</p>`}
   <button class="btn g" data-acc>Zurück zum Konto</button></div>`;
+/* ---------- KI-Kosten (nur Admin) ---------- */
+// Der Server zählt bei jedem KI-Abruf die Tokens mit (90 Tage). Hier stehen daraus geschätzte Kosten und die Tageslimits.
+let KI = null, KIL = {}, KIBUSY = false;
+const KIN = {tips:"Tipps für dich", imp:"Notizen-Import", fix:"Tippfehler-Suche"};
+const KIM = {"claude-opus-5-5":"Claude Opus 5.5", "claude-opus-5":"Claude Opus 5", "claude-opus-4-8":"Claude Opus 4.8", "claude-haiku-5-5":"Claude Haiku 5.5"};
+const fmtN = n => Math.round(n || 0).toLocaleString("de-DE");
+const fmtUsd = v => !v ? "0,00 $" : v < .005 ? "unter 1 Cent" : v.toLocaleString("de-DE", {minimumFractionDigits:2, maximumFractionDigits:2}) + " $";
+const fmtCt = v => { const c = v * 100; return (c >= 10 ? Math.round(c).toLocaleString("de-DE") : c.toLocaleString("de-DE", {maximumSignificantDigits:2})) + " Cent"; };
+const loadKi = () => srv("kiStats").then(r => { KI = r; }).catch(e => { KI = {err:e.message}; }).finally(() => { if (sheetFn == dKi) refreshSheet(); });
+function dKi() {
+  const top = `<div class="db" style="padding-top:22px">${xBtn()}<h2 style="font-size:24px">KI-Kosten</h2>`, back = `<button class="btn g" data-acc>Zurück zum Konto</button></div>`;
+  if (!KI) return top + `<p class="empty">Lädt …</p>` + back;
+  if (KI.err) return top + `<div class="card errb" role="alert"><span>${esc(KI.err)}</span><button class="btn g" data-ki>${ic("refresh",18)} Erneut versuchen</button></div>` + back;
+  const sum = rows => rows.reduce((a, r) => { a.n += r.n; a.usd += r.usd; return a; }, {n:0, usd:0});
+  const span = n => { const from = new Date(Date.now() - (n - 1) * 864e5).toISOString().slice(0, 10); return sum(KI.days.filter(x => x.d >= from).flatMap(x => x.rows)); };
+  const t1 = span(1), t7 = span(7), t30 = span(30), calls = n => n == 1 ? "1 Abruf" : fmtN(n) + " Abrufe";
+  // je Funktion und Modell über 30 Tage
+  const by = {}; for (const x of KI.days) for (const r of x.rows) { const k = r.kind + "|" + r.model, o = by[k] || (by[k] = {kind:r.kind, model:r.model, n:0, in:0, out:0, cr:0, cw:0, usd:0, known:r.known}); for (const f of ["n", "in", "out", "cr", "cw", "usd"]) o[f] += r[f]; }
+  const fn = Object.values(by).sort((a, b) => b.usd - a.usd), unknown = fn.some(r => !r.known);
+  const dayT = d => new Date(d + "T12:00:00Z").toLocaleDateString("de-DE", {weekday:"short", day:"2-digit", month:"2-digit", timeZone:"UTC"});
+  const L = KI.limits, inp = (k, who) => `<input class="field" type="number" inputmode="numeric" min="0" step="1" data-kil="${k}" value="${esc(String(KIL[k] ?? L[k]))}" aria-label="${esc(KIN[k.replace("All", "")] + ": " + who)}">`;
+  return top + `<p class="note" style="margin:0">Geschätzt aus den gezählten Tokens und den Listenpreisen von Anthropic (Stand ${esc(KI.stand)}), in US-Dollar. Was wirklich abgebucht wird, steht in der Claude Console.</p>
+  <div class="card dst"><dl class="dnum kin">${[["Heute", t1], ["7 Tage", t7], ["30 Tage", t30]].map(([t, x]) => `<div><dt>${t} · ${calls(x.n)}</dt><dd>${x.usd > 0 && x.usd < .005 ? "&lt; 0,01 $" : fmtUsd(x.usd)}</dd></div>`).join("")}</dl></div>
+  ${fn.length ? `<div><h3>Nach Funktion, letzte 30 Tage</h3><div class="kiw"><table class="kit"><thead><tr><th scope="col">Funktion</th><th scope="col">Abrufe</th><th scope="col">Kosten</th></tr></thead><tbody>${fn.map(r => `<tr><th scope="row">${esc(KIN[r.kind] || r.kind)}<span>${esc(KIM[r.model] || r.model)}${r.known ? "" : " (Preis unbekannt)"} · ${fmtCt(r.usd / (r.n || 1))} je Abruf</span><span>Tokens: ${fmtN(r.in + r.cr + r.cw)} Eingabe, ${fmtN(r.out)} Ausgabe${r.cr || r.cw ? `, davon ${fmtN(r.cr)} aus dem Cache` : ""}</span></th><td>${fmtN(r.n)}</td><td>${fmtUsd(r.usd)}</td></tr>`).join("")}</tbody></table></div>${unknown ? `<p class="note">Für ein Modell fehlt der Preis in der Liste. Es ist mit dem teuersten Preis gerechnet.</p>` : ""}</div>
+  <div><h3>Nach Tag</h3><div class="kiw"><table class="kit"><thead><tr><th scope="col">Tag</th><th scope="col">Abrufe</th><th scope="col">Kosten</th></tr></thead><tbody>${KI.days.slice(0, 14).map(x => { const t = sum(x.rows); return `<tr><th scope="row">${esc(dayT(x.d))}</th><td>${fmtN(t.n)}</td><td>${fmtUsd(t.usd)}</td></tr>`; }).join("")}</tbody></table></div><p class="note">Die Tage zählen nach Weltzeit: Ein neuer Tag beginnt um 1 Uhr deutscher Zeit, im Sommer um 2 Uhr.</p></div>`
+  : `<p class="empty">Seit dem Start der Zählung gab es noch keinen KI-Abruf.</p>`}
+  <div><h3>Tageslimits</h3><p class="note" style="margin:0 0 10px">Wie oft die KI an einem Tag laufen darf. Die Zahl für alle zusammen schützt, falls jemand viele Konten anlegt. 0 schaltet eine Funktion ab.</p>
+  <div class="kil" role="group" aria-label="Tageslimits"><span></span><b>je Person</b><b>alle zusammen</b>
+  ${["tips", "imp", "fix"].map(k => `<span>${KIN[k]}<small>heute ${fmtN(KI.used?.[k])} von ${fmtN(L[k + "All"])}</small></span>${inp(k, k == "fix" ? "je Gerät und Tag" : "je Person und Tag")}${inp(k + "All", "alle zusammen je Tag")}`).join("")}</div>
+  <p class="note">Bei der Tippfehler-Suche zählt das Gerät, weil sie auch ohne Konto geht.</p>
+  <button class="btn" data-kisave${KIBUSY ? ' aria-disabled="true"' : ""}>${KIBUSY ? "Speichert …" : "Limits speichern"}</button></div>` + back;
+}
 /* ---------- Gemeinsame Listen ---------- */
 let SLO = {id:null, mem:false}, NLNAME = "";
 const slKnow = l => l.items.forEach(x => { if (!meta(x.m.id)) DETmeta(x.m); });
@@ -2711,6 +2743,15 @@ document.addEventListener("click", e => {
     }).catch(e => { b.disabled = false; toast(e.message); });
     return;
   }
+  if ("ki" in d) { KI = null; KIL = {}; if (sheetFn == dKi) refreshSheet(); else open(dKi); loadKi(); return; }
+  if ("kisave" in d) {
+    if (KIBUSY || !KI?.limits) return;
+    const L = {}; for (const k of Object.keys(KI.limits)) L[k] = Number(String(KIL[k] ?? KI.limits[k]).trim() || NaN);
+    if (Object.values(L).some(v => !Number.isInteger(v) || v < 0)) return toast("Bitte in jedes Feld eine ganze Zahl ab 0 eintragen.");
+    KIBUSY = true; refreshSheet();
+    srv("kiLimits", {limits:L}).then(r => { KI.limits = r.limits; KIL = {}; toast("Limits gespeichert"); }).catch(e => toast(e.message)).finally(() => { KIBUSY = false; if (sheetFn == dKi) refreshSheet(); });
+    return;
+  }
   if ("reports" in d) { REPL = null; open(dReports); srv("reports").then(r => { REPL = r.items; refreshSheet(); }).catch(e => toast(e.message)); return; }
   if (d.repdone) { b.disabled = true; srv("reportDone", {id:d.repdone, remove:"rm" in d}).then(() => { REPL = (REPL || []).filter(r => r.id != d.repdone); refreshSheet(); toast("Erledigt"); }).catch(e => toast(e.message)); return; }
   if (d.block) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich blockieren?"; return; } const n = d.block; srv("block", {name:n}).then(r => { BLOCKS = r.blocks; close(); toast(n + " ist blockiert. Freigeben kannst du in deinem Konto."); loadSocial(); }).catch(e => toast(e.message)); return; }
@@ -2757,6 +2798,7 @@ document.addEventListener("click", e => {
 // Am Handy: Tippt man ins Nachrichtenfeld, kommt die Tastatur; die Emoji-Auswahl macht dann Platz.
 document.addEventListener("focusin", e => { if (e.target.id == "cm" && !finePointer() && $("chemo") && !$("chemo").hidden) emoShow(false); });
 document.addEventListener("input", e => {
+  if (e.target.dataset?.kil) { KIL[e.target.dataset.kil] = e.target.value; return; }   // Limits in der KI-Ansicht: Eingabe merken, falls neu gezeichnet wird
   if (e.target.id == "rvx" || e.target.id == "rvl") {
     const id = e.target.dataset.id; setRv(id, {[e.target.id == "rvx" ? "x" : "l"]:e.target.value.trim()});
     if ($("rvc") && e.target.id == "rvx") $("rvc").textContent = e.target.value.length + " / " + RVMAX;

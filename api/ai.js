@@ -1,9 +1,11 @@
 // Persönliche KI-Vorschläge mit Claude. Braucht ANTHROPIC_API_KEY in Vercel.
 import Anthropic from "@anthropic-ai/sdk";
 import { one, getJSON, redis, Fail, who, hasRedis, tmdb } from "./_lib.js";
+import { MODELS, MAX_OUT, kiKey, kiAllow, kiLog } from "./_ki.js";
 
-const PER_DAY = 5;          // KI-Anfragen pro Nutzer und Tag
-const CACHE_H = 12;         // Vorschläge so lange wiederverwenden, solange sich nichts ändert
+// Fertige Tipps bleiben sieben Tage gespeichert und sichtbar. Neue holt die App nur, wenn jemand „Neue Tipps“ antippt
+// (oder beim ersten Mal). Das Tageslimit je Person steht in _ki.js und lässt sich in der Admin-Ansicht ändern.
+const CACHE_D = 7;
 
 const SCHEMA = {
   type: "object",
@@ -84,7 +86,7 @@ export default async function handler(req, res) {
     if (req.method != "POST") throw new Fail("Nur POST", 405);
     if (!hasRedis()) throw new Fail("Konten sind noch nicht eingerichtet.", 503);
     // Schlüssel finden, auch wenn Name und Wert bei Vercel vertauscht eingetragen wurden
-    const apiKey = (process.env.ANTHROPIC_API_KEY || Object.entries(process.env).flatMap(([n, v]) => [n, v]).find(x => /^sk-ant-api/.test(String(x).trim())) || "").trim();
+    const apiKey = kiKey();
     if (!apiKey) throw new Fail("KI ist noch nicht eingerichtet (Schlüssel fehlt).", 503);
     const u = await who(req);
     const b = typeof req.body == "string" ? JSON.parse(req.body || "{}") : (req.body || {});
@@ -105,21 +107,22 @@ export default async function handler(req, res) {
     if (b.cachedOnly) return res.status(200).json(cached?.out || { items: null });
     if (cached && cached.sig == sig && !b.fresh) return res.status(200).json(cached.out);
 
-    const day = new Date().toISOString().slice(0, 10);
-    const [n] = await redis(["INCR", `ailimit:${u}:${day}`], ["EXPIRE", `ailimit:${u}:${day}`, 90000, "NX"]);
-    if (n > PER_DAY) throw new Fail("Für heute sind genug KI-Vorschläge geholt. Morgen gibt's neue!", 429);
+    await kiAllow("tips", u, "Für heute sind genug KI-Vorschläge geholt. Morgen gibt's neue!");
 
     const client = new Anthropic({ apiKey });
     const msg = await client.beta.messages.create({
-      model: "claude-opus-5-5",
-      max_tokens: 16000,
+      model: MODELS.tips,
+      max_tokens: MAX_OUT.tips,
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
       output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA } },
-      system: SYSTEM,
+      // Die feste Anweisung steht vorn und ist als wiederverwendbar markiert (Prompt Caching), das wechselnde Profil folgt danach.
+      system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
       messages: [{ role: "user", content: `Das ist mein Film- und Seriengeschmack:\n\n${prompt}\n\nWas soll ich als Nächstes schauen?` }],
     });
+    await kiLog("tips", msg);
     if (msg.stop_reason == "refusal") throw new Fail("Die KI konnte gerade keine Vorschläge machen. Bitte später nochmal.", 502);
+    if (msg.stop_reason == "max_tokens") { console.warn("tips: Antwort an der Obergrenze abgeschnitten", msg.usage?.output_tokens); throw new Fail("Die KI ist diesmal nicht fertig geworden. Bitte nochmal versuchen.", 502); }
     const text = msg.content.filter(c => c.type == "text").map(c => c.text).join("");
     const data = JSON.parse(text);
 
@@ -131,7 +134,7 @@ export default async function handler(req, res) {
     const seen = new Set(), uniq = items.filter(x => !seen.has(x.m.id) && seen.add(x.m.id));
 
     const out = { intro: String(data.intro || "").slice(0, 300), items: uniq, t: Date.now() };
-    await one("SET", "ai:" + u, JSON.stringify({ sig, out }), "EX", CACHE_H * 3600);
+    await one("SET", "ai:" + u, JSON.stringify({ sig, out }), "EX", CACHE_D * 86400);
     res.status(200).json(out);
   } catch (e) {
     const known = e instanceof Fail;

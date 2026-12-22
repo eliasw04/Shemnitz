@@ -521,6 +521,18 @@ select.field{min-height:44px;appearance:auto;font:inherit;font-size:16px;color:v
 .dst{display:grid;gap:16px;padding:16px}.dst>div{min-width:0}.dst h3{margin:0 0 8px}.dst .note{margin:8px 0 0}
 .dnum{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:14px 12px;margin:0}
 .dnum>div{display:flex;flex-direction:column;gap:4px;min-width:0}.dnum dd{order:-1;margin:0;font:900 30px/1 Archivo,sans-serif;color:var(--acc2);white-space:nowrap}.dnum dt{color:var(--mute);font-size:13px;line-height:1.3}
+/* KI-Kosten (Admin) */
+.dnum.kin{grid-template-columns:repeat(auto-fit,minmax(92px,1fr))}.dnum.kin dd{font-size:22px}
+.kiw{overflow-x:auto}
+.kit{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.kit th,.kit td{padding:9px 0 9px 12px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top;white-space:nowrap}
+.kit th:first-child{text-align:left;padding-left:0;white-space:normal;font-weight:600}.kit thead th{font-size:12px;font-weight:600;color:var(--mute)}
+.kit tbody th span{display:block;font-weight:400;font-size:12px;color:var(--mute);line-height:1.35;margin-top:2px}
+.kil{display:grid;grid-template-columns:minmax(0,1fr) 84px 84px;gap:8px 10px;align-items:center}
+.kil b{font-size:12px;font-weight:600;color:var(--mute);text-align:center}.kil span{font-weight:600;min-width:0}
+.kil small{display:block;font-weight:400;font-size:12px;color:var(--mute)}
+.kil .field{min-height:44px;padding:8px;text-align:center;font-size:16px;font-variant-numeric:tabular-nums}
+@media(max-width:359px){.kil{grid-template-columns:minmax(0,1fr) 68px 68px;gap:8px 6px}}
 .dst .row{margin:0 -16px;padding-inline:16px;scroll-padding-inline:16px}.dst .hb{max-width:560px}
 /* „Für dich“: Alle, Filme, Serien */
 .reck{padding:0 0 12px}.phead+.reck{padding-top:2px}
