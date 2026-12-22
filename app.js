@@ -905,7 +905,9 @@ const chatTime = t => { if (!t) return ""; const d = new Date(t), day = x => new
   return `<time datetime="${d.toISOString()}">${n <= 0 ? d.toLocaleTimeString("de-DE", {hour:"2-digit", minute:"2-digit"}) : n == 1 ? "Gestern" : n < 7 ? d.toLocaleDateString("de-DE", {weekday:"short"}) : d.toLocaleDateString("de-DE", {day:"2-digit", month:"2-digit", ...(n > 300 ? {year:"2-digit"} : {})})}</time>`; };
 const rowTop = (name, t) => `<span class="top"><b>${esc(name)}</b>${chatTime(t)}</span>`;
 const grpRow = c => `<div class="li frow"><button class="li" data-chat="${esc(c.id)}">${chatAv(c)}<span class="m">${rowTop(chatName(c), lastT(c))}<span>${esc(lastTxt(c.last))}</span></span></button>${pinBtn("g:" + c.id, chatName(c))}</div>`;
-const frRow = f => { const l = FEED?.find(it => it.f == f), dm = dmOf(f); return `<div class="li frow"><button class="li" data-dm="${esc(f)}">${av(f)}<span class="m">${rowTop(f, lastT(dm))}<span>${dm?.last ? esc(lastTxt(dm.last)) : l ? "Zuletzt geliebt: " + esc(l.m.t) + " · " + l.r + "★" : "Tippen zum Schreiben"}</span></span></button>${pinBtn("f:" + f, f)}</div>`; };
+const frRow = f => { const l = FEED?.find(it => it.f == f), dm = dmOf(f); return `<div class="li frow"><button class="li" data-dm="${esc(f)}">${av(f)}<span class="m">${rowTop(f, lastT(dm))}<span>${dm?.last ? esc(dmTxt(dm.last)) : l ? "Zuletzt geliebt: " + esc(l.m.t) + " · " + l.r + "★" : "Tippen zum Schreiben"}</span></span></button>${pinBtn("f:" + f, f)}</div>`; };
+// Einzelchat: Der Name steht schon in der Zeile, deshalb nur bei eigenen Nachrichten „Du:“ davor
+const dmTxt = l => l.sys || l.film ? lastTxt(l) : (l.f == ACC?.name ? "Du: " : "") + l.x;
 /* Viele Freunde: Die Seite zeigt zuerst nur die Angepinnten und die letzten Chats, der Rest klappt auf. Ab acht Einträgen gibt es oben ein Suchfeld. */
 let FRQ = "", FRALL = false, GRALL = false;
 const FR_SHOW = 6, GR_SHOW = 4, FR_SEARCH = 8;
@@ -915,8 +917,9 @@ const moreRow = (attr, open, n, what) => `<button class="fmore" data-${attr} ari
 function frBody() {
   const gs = groupOrder(), fs = friendOrder(), q = FRQ.trim().toLowerCase();
   if (q) {
-    const g = gs.filter(c => chatName(c).toLowerCase().includes(q)), f = fs.filter(n => n.toLowerCase().includes(q));
-    return `<div class="sec"><h2>Treffer</h2><p aria-live="polite">${g.length + f.length}</p></div>` + (g.length + f.length ? `<div class="flist">${g.map(grpRow).join("")}${f.map(frRow).join("")}</div>` : `<p class="empty">Kein Freund und keine Gruppe mit „${esc(FRQ.trim())}“.</p>`);
+    // Namen, die mit dem Suchwort beginnen, stehen vor denen, die es nur enthalten
+    const hit = [...gs.map(c => [chatName(c), () => grpRow(c)]), ...fs.map(f => [f, () => frRow(f)])].filter(x => x[0].toLowerCase().includes(q)).sort((a, b) => !a[0].toLowerCase().startsWith(q) - !b[0].toLowerCase().startsWith(q));
+    return `<div class="sec"><h2>Treffer</h2><p aria-live="polite">${hit.length}</p></div>` + (hit.length ? `<div class="flist">${hit.map(x => x[1]()).join("")}</div>` : `<p class="empty">Kein Freund und keine Gruppe mit „${esc(FRQ.trim())}“.</p>`);
   }
   const gh = GRALL || gs.length <= GR_SHOW + 1 ? gs : headOf(gs, c => "g:" + c.id, GR_SHOW), fh = FRALL || fs.length <= FR_SHOW + 2 ? fs : headOf(fs, f => "f:" + f, FR_SHOW);
   return `<div class="sec"><h2>Gruppen</h2><button class="chip" data-newchat>${ic("plus",14)} Neue Gruppe</button></div>` +
@@ -931,7 +934,7 @@ function pFriends() {
   return head() + `<h1 class="sr">Freunde</h1>` + (askPush ? `<div style="margin-bottom:6px">${pushRow()}</div>` : "") +
    (inc.length ? `<div class="sec"><h2>Freundschaftsanfragen</h2><p>${inc.length}</p></div><div class="list">${inc.map(f => `<div class="card reqc"><div class="li">${av(f)}<div class="m"><b>${esc(f)}</b><span>möchte mit dir befreundet sein</span></div></div><div class="reqb"><button class="btn" data-accept="${esc(f)}">${ic("check",18)} Annehmen</button><button class="btn g" data-decline="${esc(f)}">Ablehnen</button></div></div>`).join("")}</div>` : "") +
    (GINV.length ? `<div class="sec"><h2>Gruppeneinladungen</h2><p>${GINV.length}</p></div><div class="list">${GINV.map(g => { const more = g.members.filter(m => m != g.by); return `<div class="card reqc"><div class="li">${chatAv(g)}<div class="m"><b>${esc(g.n)}</b><span>${esc(g.by)} lädt dich ein${more.length ? " · dabei: " + esc(more.slice(0, 3).join(", ")) + (more.length > 3 ? " und weitere" : "") : ""}</span></div></div><div class="reqb"><button class="btn" data-ginv="${esc(g.id)}" data-yes="1">${ic("check",18)} Beitreten</button><button class="btn g" data-ginv="${esc(g.id)}">Ablehnen</button></div></div>`; }).join("")}</div>` : "") +
-   ((FRIENDS?.length || 0) + (CHATL || []).filter(c => !c.dm).length >= FR_SEARCH ? `<label class="search frq" for="frq">${ic("search",20)}<span class="sr">Freund oder Gruppe suchen</span><input id="frq" type="search" placeholder="Freund oder Gruppe suchen" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search" value="${esc(FRQ)}"></label>` : "") +
+   ((FRIENDS?.length || 0) + (CHATL || []).filter(c => !c.dm).length >= FR_SEARCH ? `<label class="search frq" for="frq">${ic("search",20)}<span class="sr">Freund oder Gruppe suchen</span><input id="frq" type="search" placeholder="Freund oder Gruppe suchen" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search" value="${esc(FRQ)}"><button type="button" class="frqx" id="frqx" data-frqx aria-label="Suche leeren"${FRQ ? "" : " hidden"}>${ic("x",18)}</button></label>` : "") +
    `<div id="frbody">${frBody()}</div>
    <div class="card addf end" id="addf">
     <div><h3 id="af-h">Freund hinzufügen</h3>${FRIENDS && !FRIENDS.length ? `<p class="note">Gib den Benutzernamen deines Freundes ein. Sobald er die Anfrage annimmt, seid ihr befreundet.</p>` : ""}</div>
@@ -2676,6 +2679,7 @@ document.addEventListener("click", e => {
   if (d.accept) { srv("acceptFriend", {name:d.accept}).then(() => { toast("Ihr seid jetzt befreundet"); loadSocial(); }).catch(e => toast(e.message)); return; }
   if (d.decline) { srv("declineFriend", {name:d.decline}).then(loadSocial); return; }
   if (d.cancelreq) { srv("cancelRequest", {name:d.cancelreq}).then(() => { toast("Anfrage zurückgezogen"); loadSocial(); }); return; }
+  if ("frqx" in d) { e.preventDefault(); FRQ = ""; render(); $("frq")?.focus(); return; }
   if ("frall" in d) { FRALL = !FRALL; return render(); }
   if ("grall" in d) { GRALL = !GRALL; return render(); }
   if ("toaddf" in d) { $("addf")?.scrollIntoView({block:"center", behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); $("afn")?.focus({preventScroll:true}); return; }
@@ -2878,7 +2882,7 @@ document.addEventListener("click", e => {
 // Am Handy: Tippt man ins Nachrichtenfeld, kommt die Tastatur; die Emoji-Auswahl macht dann Platz.
 document.addEventListener("focusin", e => { if (e.target.id == "cm" && !finePointer() && $("chemo") && !$("chemo").hidden) emoShow(false); });
 document.addEventListener("input", e => {
-  if (e.target.id == "frq") { FRQ = e.target.value; const el = $("frbody"); if (el) paint(el, frBody()); return; }
+  if (e.target.id == "frq") { FRQ = e.target.value; const el = $("frbody"); if (el) paint(el, frBody()); if ($("frqx")) $("frqx").hidden = !FRQ; return; }
   if (e.target.dataset?.kil) { KIL[e.target.dataset.kil] = e.target.value; return; }   // Limits in der KI-Ansicht: Eingabe merken, falls neu gezeichnet wird
   if (e.target.id == "rvx" || e.target.id == "rvl") {
     const id = e.target.dataset.id; setRv(id, {[e.target.id == "rvx" ? "x" : "l"]:e.target.value.trim()});

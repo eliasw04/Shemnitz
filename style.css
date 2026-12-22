@@ -520,6 +520,7 @@ select.field{min-height:44px;appearance:auto;font:inherit;font-size:16px;color:v
 .frow .m time{flex:none;color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums}
 .fmore{position:relative;display:block;width:100%;min-height:48px;padding:0 14px;text-align:center;font-weight:600;color:var(--acc)}.fmore::before{left:0}
 .frq{margin-top:4px}.frq .ic{flex:none;color:var(--mute)}.frq input{flex:1;min-width:0;background:none;border:0;outline:0;font:inherit;color:inherit;min-height:46px}
+.frq{padding-right:2px}.frq input::-webkit-search-cancel-button{display:none}.frqx{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;color:var(--mute)}
 .frq:focus-within{border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 25%,transparent)}
 .sec h2 .cnt{font:500 14px "Instrument Sans",system-ui,sans-serif;color:var(--mute);margin-left:4px}
 .pinb{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;color:var(--mute)}.pinb.on{color:var(--acc)}.pinb.on .ic{fill:currentColor}
