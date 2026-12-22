@@ -511,6 +511,17 @@ select.field{min-height:44px;appearance:auto;font:inherit;font-size:16px;color:v
 .nwc{padding:8px 4px 8px 12px;gap:4px}.nwc>.li{flex:1;min-width:0;min-height:44px}.nwc .m span{display:block}
 /* Freunde und Gruppen: Zeile mit Stecknadel zum Anpinnen */
 .frow{padding:12px 4px 12px 14px;gap:4px}.frow>.li{flex:1;min-width:0;min-height:44px}.frow .m span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden;overflow-wrap:anywhere}
+/* Viele Freunde: eine ruhige Liste je Abschnitt statt einzelner Karten, Suchfeld, „Alle anzeigen“ */
+.flist{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.flist .frow{padding:8px 4px 8px 14px;position:relative}
+.flist .frow+.frow::before,.flist .fmore::before{content:"";position:absolute;left:66px;right:0;top:0;border-top:1px solid var(--line)}
+.frow .m .top{display:flex;gap:8px;align-items:baseline;color:inherit;font-size:inherit}
+.frow .m .top b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.frow .m time{flex:none;color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums}
+.fmore{position:relative;display:block;width:100%;min-height:48px;padding:0 14px;text-align:center;font-weight:600;color:var(--acc)}.fmore::before{left:0}
+.frq{margin-top:4px}.frq .ic{flex:none;color:var(--mute)}.frq input{flex:1;min-width:0;background:none;border:0;outline:0;font:inherit;color:inherit;min-height:46px}
+.frq:focus-within{border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 25%,transparent)}
+.sec h2 .cnt{font:500 14px "Instrument Sans",system-ui,sans-serif;color:var(--mute);margin-left:4px}
 .pinb{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;color:var(--mute)}.pinb.on{color:var(--acc)}.pinb.on .ic{fill:currentColor}
 .seenl{margin-top:6px;display:flex;gap:4px;align-items:center}.seenl .ic{flex:none}
 .nwx{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;color:var(--mute)}

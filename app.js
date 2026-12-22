@@ -900,8 +900,30 @@ const lastT = c => c?.last?.t || 0;
 const friendOrder = () => [...(FRIENDS || [])].sort((a, b) => byPin("f:" + a, "f:" + b) || lastT(dmOf(b)) - lastT(dmOf(a)) || a.localeCompare(b, "de"));
 const groupOrder = () => (CHATL || []).filter(c => !c.dm).sort((a, b) => byPin("g:" + a.id, "g:" + b.id) || (lastT(b) || b.t || 0) - (lastT(a) || a.t || 0));
 const pinBtn = (k, name) => { const on = !!pinT(k); return `<button class="pinb${on ? " on" : ""}" data-pin="${esc(k)}" data-n="${esc(name)}" aria-pressed="${on}" aria-label="${esc(name)} oben anpinnen" title="${on ? "Angepinnt" : "Oben anpinnen"}">${ic("pin",18)}</button>`; };
-const grpRow = c => `<div class="card li frow"><button class="li" data-chat="${esc(c.id)}">${chatAv(c)}<span class="m"><b>${esc(chatName(c))}</b><span>${esc(lastTxt(c.last))}</span></span></button>${pinBtn("g:" + c.id, chatName(c))}</div>`;
-const frRow = f => { const l = FEED?.find(it => it.f == f), dm = dmOf(f); return `<div class="card li frow"><button class="li" data-dm="${esc(f)}">${av(f)}<span class="m"><b>${esc(f)}</b><span>${dm?.last ? esc(lastTxt(dm.last)) : l ? "Zuletzt geliebt: " + esc(l.m.t) + " · " + l.r + "★" : "Tippen zum Schreiben"}</span></span></button>${pinBtn("f:" + f, f)}</div>`; };
+// Wann zuletzt geschrieben wurde: heute die Uhrzeit, sonst „Gestern“, der Wochentag oder das Datum
+const chatTime = t => { if (!t) return ""; const d = new Date(t), day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(), n = Math.round((day(new Date()) - day(d)) / 864e5);
+  return `<time datetime="${d.toISOString()}">${n <= 0 ? d.toLocaleTimeString("de-DE", {hour:"2-digit", minute:"2-digit"}) : n == 1 ? "Gestern" : n < 7 ? d.toLocaleDateString("de-DE", {weekday:"short"}) : d.toLocaleDateString("de-DE", {day:"2-digit", month:"2-digit", ...(n > 300 ? {year:"2-digit"} : {})})}</time>`; };
+const rowTop = (name, t) => `<span class="top"><b>${esc(name)}</b>${chatTime(t)}</span>`;
+const grpRow = c => `<div class="li frow"><button class="li" data-chat="${esc(c.id)}">${chatAv(c)}<span class="m">${rowTop(chatName(c), lastT(c))}<span>${esc(lastTxt(c.last))}</span></span></button>${pinBtn("g:" + c.id, chatName(c))}</div>`;
+const frRow = f => { const l = FEED?.find(it => it.f == f), dm = dmOf(f); return `<div class="li frow"><button class="li" data-dm="${esc(f)}">${av(f)}<span class="m">${rowTop(f, lastT(dm))}<span>${dm?.last ? esc(lastTxt(dm.last)) : l ? "Zuletzt geliebt: " + esc(l.m.t) + " · " + l.r + "★" : "Tippen zum Schreiben"}</span></span></button>${pinBtn("f:" + f, f)}</div>`; };
+/* Viele Freunde: Die Seite zeigt zuerst nur die Angepinnten und die letzten Chats, der Rest klappt auf. Ab acht Einträgen gibt es oben ein Suchfeld. */
+let FRQ = "", FRALL = false, GRALL = false;
+const FR_SHOW = 6, GR_SHOW = 4, FR_SEARCH = 8;
+// Angepinnte immer, dazu die zuletzt Aktiven, bis „max“ Zeilen voll sind
+const headOf = (all, key, max) => { const pins = all.filter(x => pinT(key(x))).length; return all.slice(0, Math.max(pins, max)); };
+const moreRow = (attr, open, n, what) => `<button class="fmore" data-${attr} aria-expanded="${open}">${open ? "Weniger anzeigen" : `Alle ${n} ${what} anzeigen`}</button>`;
+function frBody() {
+  const gs = groupOrder(), fs = friendOrder(), q = FRQ.trim().toLowerCase();
+  if (q) {
+    const g = gs.filter(c => chatName(c).toLowerCase().includes(q)), f = fs.filter(n => n.toLowerCase().includes(q));
+    return `<div class="sec"><h2>Treffer</h2><p aria-live="polite">${g.length + f.length}</p></div>` + (g.length + f.length ? `<div class="flist">${g.map(grpRow).join("")}${f.map(frRow).join("")}</div>` : `<p class="empty">Kein Freund und keine Gruppe mit „${esc(FRQ.trim())}“.</p>`);
+  }
+  const gh = GRALL || gs.length <= GR_SHOW + 1 ? gs : headOf(gs, c => "g:" + c.id, GR_SHOW), fh = FRALL || fs.length <= FR_SHOW + 2 ? fs : headOf(fs, f => "f:" + f, FR_SHOW);
+  return `<div class="sec"><h2>Gruppen</h2><button class="chip" data-newchat>${ic("plus",14)} Neue Gruppe</button></div>` +
+   (CHATL == null ? `<p class="empty">Lädt …</p>` : gs.length ? `<div class="flist">${gh.map(grpRow).join("")}${gh.length < gs.length || GRALL && gs.length > GR_SHOW + 1 ? moreRow("grall", GRALL, gs.length, "Gruppen") : ""}</div>` : `<p class="empty">Noch keine Gruppen. Erstelle eine für euren nächsten Filmabend.</p>`) +
+   `<div class="sec"><h2>Freunde <span class="cnt">${fs.length}</span></h2><button class="chip" data-toaddf>${ic("plus",14)} Freund</button></div>` +
+   (FRIENDS && !fs.length ? `<p class="empty">Noch keine Freunde. Füge unten jemanden hinzu.</p>` : `<div class="flist">${fh.map(frRow).join("")}${fh.length < fs.length || FRALL && fs.length > FR_SHOW + 2 ? moreRow("frall", FRALL, fs.length, "Freunde") : ""}</div>`);
+}
 function pFriends() {
   if (!ACC) return head() + `<h1 class="sr">Freunde</h1><div class="sec"><h2>Freunde</h2></div>` + joinCard() + credit;
   const inc = REQ.incoming || [], sent = REQ.sent || [];
@@ -909,11 +931,9 @@ function pFriends() {
   return head() + `<h1 class="sr">Freunde</h1>` + (askPush ? `<div style="margin-bottom:6px">${pushRow()}</div>` : "") +
    (inc.length ? `<div class="sec"><h2>Freundschaftsanfragen</h2><p>${inc.length}</p></div><div class="list">${inc.map(f => `<div class="card reqc"><div class="li">${av(f)}<div class="m"><b>${esc(f)}</b><span>möchte mit dir befreundet sein</span></div></div><div class="reqb"><button class="btn" data-accept="${esc(f)}">${ic("check",18)} Annehmen</button><button class="btn g" data-decline="${esc(f)}">Ablehnen</button></div></div>`).join("")}</div>` : "") +
    (GINV.length ? `<div class="sec"><h2>Gruppeneinladungen</h2><p>${GINV.length}</p></div><div class="list">${GINV.map(g => { const more = g.members.filter(m => m != g.by); return `<div class="card reqc"><div class="li">${chatAv(g)}<div class="m"><b>${esc(g.n)}</b><span>${esc(g.by)} lädt dich ein${more.length ? " · dabei: " + esc(more.slice(0, 3).join(", ")) + (more.length > 3 ? " und weitere" : "") : ""}</span></div></div><div class="reqb"><button class="btn" data-ginv="${esc(g.id)}" data-yes="1">${ic("check",18)} Beitreten</button><button class="btn g" data-ginv="${esc(g.id)}">Ablehnen</button></div></div>`; }).join("")}</div>` : "") +
-   `<div class="sec"><h2>Gruppen</h2><button class="chip" data-newchat>${ic("plus",14)} Neue Gruppe</button></div>` +
-   (CHATL == null ? `<p class="empty">Lädt …</p>` : CHATL.some(c => !c.dm) ? `<div class="list">${groupOrder().map(grpRow).join("")}</div>` : `<p class="empty">Noch keine Gruppen. Erstelle eine für euren nächsten Filmabend.</p>`) +
-   `<div class="sec"><h2>Freunde</h2><p>${FRIENDS?.length || 0}</p></div>
-    ${FRIENDS && !FRIENDS.length ? `<p class="empty">Noch keine Freunde. Füge unten jemanden hinzu.</p>` : `<div class="list">${friendOrder().map(frRow).join("")}</div>`}
-   <div class="card addf end">
+   ((FRIENDS?.length || 0) + (CHATL || []).filter(c => !c.dm).length >= FR_SEARCH ? `<label class="search frq" for="frq">${ic("search",20)}<span class="sr">Freund oder Gruppe suchen</span><input id="frq" type="search" placeholder="Freund oder Gruppe suchen" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search" value="${esc(FRQ)}"></label>` : "") +
+   `<div id="frbody">${frBody()}</div>
+   <div class="card addf end" id="addf">
     <div><h3 id="af-h">Freund hinzufügen</h3>${FRIENDS && !FRIENDS.length ? `<p class="note">Gib den Benutzernamen deines Freundes ein. Sobald er die Anfrage annimmt, seid ihr befreundet.</p>` : ""}</div>
     <form id="af" aria-labelledby="af-h"><label class="search" for="afn">${ic("user",20)}<span class="sr">Benutzername deines Freundes</span><input id="afn" placeholder="Benutzername" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="send" maxlength="20"></label><button class="btn">${ic("send",18)} Anfrage senden</button></form>
     ${sent.length ? `<div class="addf-w"><p class="note">Wartet auf Antwort</p><div class="chips">${sent.map(f => `<button class="chip" data-cancelreq="${esc(f)}" aria-label="Anfrage an ${esc(f)} zurückziehen">${esc(f)} ${ic("x",12)}</button>`).join("")}</div></div>` : ""}
@@ -2656,6 +2676,9 @@ document.addEventListener("click", e => {
   if (d.accept) { srv("acceptFriend", {name:d.accept}).then(() => { toast("Ihr seid jetzt befreundet"); loadSocial(); }).catch(e => toast(e.message)); return; }
   if (d.decline) { srv("declineFriend", {name:d.decline}).then(loadSocial); return; }
   if (d.cancelreq) { srv("cancelRequest", {name:d.cancelreq}).then(() => { toast("Anfrage zurückgezogen"); loadSocial(); }); return; }
+  if ("frall" in d) { FRALL = !FRALL; return render(); }
+  if ("grall" in d) { GRALL = !GRALL; return render(); }
+  if ("toaddf" in d) { $("addf")?.scrollIntoView({block:"center", behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); $("afn")?.focus({preventScroll:true}); return; }
   if (d.pin) { const on = !pinT(d.pin); S.pin = {...(S.pin || {})}; if (on) S.pin[d.pin] = Date.now(); else delete S.pin[d.pin]; save(); render(); toast(on ? `${d.n} ist oben angepinnt` : `${d.n} ist nicht mehr angepinnt`); return; }
   if (d.dm) { srv("dm", {name:d.dm}).then(r => { if (!CHATL?.some(c => c.id == r.chat.id)) CHATL = [r.chat, ...(CHATL || [])]; openChat(r.chat.id); }).catch(e => toast(e.message)); return; }
   if ("avdel" in d) { srv("setAvatar", {img:""}).then(() => { AVV = String(Date.now()); try { localStorage.setItem("shemflix_avv", AVV); } catch (e) {} AVOFF.add(ACC.name); toast("Profilbild entfernt"); refreshSheet(); render(); }).catch(e => toast(e.message)); return; }
@@ -2855,6 +2878,7 @@ document.addEventListener("click", e => {
 // Am Handy: Tippt man ins Nachrichtenfeld, kommt die Tastatur; die Emoji-Auswahl macht dann Platz.
 document.addEventListener("focusin", e => { if (e.target.id == "cm" && !finePointer() && $("chemo") && !$("chemo").hidden) emoShow(false); });
 document.addEventListener("input", e => {
+  if (e.target.id == "frq") { FRQ = e.target.value; const el = $("frbody"); if (el) paint(el, frBody()); return; }
   if (e.target.dataset?.kil) { KIL[e.target.dataset.kil] = e.target.value; return; }   // Limits in der KI-Ansicht: Eingabe merken, falls neu gezeichnet wird
   if (e.target.id == "rvx" || e.target.id == "rvl") {
     const id = e.target.dataset.id; setRv(id, {[e.target.id == "rvx" ? "x" : "l"]:e.target.value.trim()});
