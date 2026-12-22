@@ -547,6 +547,7 @@ const meta = id => S.meta[id] || SEEN[id];
 /* ---------- Bausteine ---------- */
 const I = {
  home:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+ pin:'<path d="M9 3h6l-1 6.5 3.5 4h-11l3.5-4z"/><path d="M12 13.5V21"/>',
  award:'<circle cx="12" cy="9" r="6"/><path d="M8.6 14.2L7 22l5-2.8 5 2.8-1.6-7.8"/>',
  layers:'<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17.5l9 5 9-5"/>',
  user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.2 3.6-7 8-7s8 2.8 8 7"/>',
@@ -866,7 +867,7 @@ function pMine() {
      (n < ids.length ? `<p style="text-align:center;margin-top:18px"><button class="btn g" data-minemore>Mehr anzeigen</button></p>` : ""));
 }
 function pLists() {
-  const seenAll = MINE.gesehen.ids(), mchips = starChips(seenAll), seen = mineIds("gesehen"), wl = MINE.merkliste.ids();
+  const allSeen = MINE.gesehen.ids(), mchips = starChips(allSeen), seen = mineIds("gesehen"), wl = MINE.merkliste.ids();
   // Reihen zeigen höchstens 20 Titel (sonst wird die Seite bei vielen Titeln schwer und hakt), alle stehen unter „Alle anzeigen“.
   const strip = (ids, emp) => ids.length ? `<div class="row">${ids.slice(0, 20).map(i => tile(S.meta[i], S.r[i] ? stars(S.r[i]) : "")).join("")}</div>` : `<p class="empty">${emp}</p>`;
   const sec = (key, n, note) => `<div class="sec"><div><h2>${MINE[key].t}</h2><p${note ? ' aria-live="polite"' : ""}>${note || n + " Titel"}</p></div>${n > 3 ? `<a class="more" href="/liste/${key}" data-all="${key}">Alle anzeigen<span class="sr"> (${MINE[key].t})</span></a>` : ""}</div>`;
@@ -875,7 +876,7 @@ function pLists() {
    `<div class="btns" style="margin-top:4px"><button class="card tonight" data-year style="flex:1"><span>${ic("chart",26)}</span><span><b>Dein Jahr ${yr}</b><span class="note">Stunden, Genres, Highlights</span></span></button><button class="card tonight" data-subs style="flex:1"><span>${ic("tv",26)}</span><span><b>Meine Abos</b><span class="note">${S.subs?.length ? S.subs.length + " ausgewählt" : "Noch keine gewählt"}</span></span></button></div>` +
    `<button class="card tonight" data-myprof><span>${ic("user",26)}</span><span><b>Mein Profil</b><span class="note">Lieblingsfilme und Lieblingsserien, Bewertungen, Genres</span></span></button>` +
    (STANDALONE ? "" : `<button class="card tonight" data-home><span>${ic("phone",26)}</span><span><b>Als App speichern</b><span class="note">Shemflix auf den Home-Bildschirm legen</span></span></button>`) + (wa.length ? `<div class="sec"><h2>Serien, die du schaust</h2></div><div class="row">${wa.map(([id, e]) => tile(S.meta[id], (S.st?.[id] ? "Pausiert · " : "") + (e.e == 0 ? `Weiter mit Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`))).join("")}</div>` : "") +
-   sec("gesehen", seen.length, seenAll.length ? starNote(seen.length, seenAll.length) : "") + mchips + (seen.length ? strip(seen) : seenAll.length ? `<p class="empty">Du hast keinen Titel ${STARTXT[MSTAR]}.</p>` : `<div class="card emptyc"><p style="margin:0">Du hast noch nichts als gesehen markiert. Bewerte ein paar Filme, die du kennst, dann werden deine Empfehlungen persönlich.</p><a class="btn" href="/liste/top-filme" data-all="top-filme">Erste Titel bewerten</a></div>`) +
+   sec("gesehen", seen.length, allSeen.length ? starNote(seen.length, allSeen.length) : "") + mchips + (seen.length ? strip(seen) : allSeen.length ? `<p class="empty">Du hast keinen Titel ${STARTXT[MSTAR]}.</p>` : `<div class="card emptyc"><p style="margin:0">Du hast noch nichts als gesehen markiert. Bewerte ein paar Filme, die du kennst, dann werden deine Empfehlungen persönlich.</p><a class="btn" href="/liste/top-filme" data-all="top-filme">Erste Titel bewerten</a></div>`) +
    sec("merkliste", wl.length) + strip(wl, "Hier landet alles, was du noch schauen willst. Tippe bei einem Titel auf „Merken“. Das geht auch ohne Konto.") +
    (fp.length ? `<div class="sec"><div><h2>Personen, denen du folgst</h2><p>${fp.length == 1 ? "1 Person" : fp.length + " Personen"}</p></div></div><div class="row prow">${fp.map(([pid, x]) => `<button class="pav" data-person="${esc(pid)}">${x.p ? `<img src="${IMG}w185${esc(x.p)}" alt="" width="64" height="64" loading="lazy">` : `<span class="pph" aria-hidden="true">${ic("user",26)}</span>`}<b>${esc(x.n)}</b>${fpDept(x.d) ? `<span>${fpDept(x.d)}</span>` : ""}</button>`).join("")}</div>` : "") +
    `<div class="sec"><h2>Meine Listen</h2></div>` + (ACC && SLINV.length ? `<div class="list" style="margin-bottom:10px">${SLINV.map(slInvCard).join("")}</div>` : "") + `<div class="list">${S.lists.map(l => `<button class="card li" data-list="${l.id}"><div style="display:flex">${l.items.slice(0, 3).map(i => S.meta[i]).filter(Boolean).map((m, k) => `<div style="width:44px;margin-left:${k ? -18 : 0}px">${poster(m)}</div>`).join("") || `<div class="av" style="background:var(--card2);color:var(--mute)">${ic("list",20)}</div>`}</div><div class="m"><b>${esc(l.n)}</b><span>${l.items.length} Titel · ${l.pub ? (privOn() ? "nur für dich (Profil privat)" : "öffentlich") : "privat"}</span></div>${ic(l.pub && !privOn() ? "globe" : "lock", 18)}</button>`).join("")}${ACC ? (SL || []).map(slCard).join("") : ""}</div>` +
@@ -889,6 +890,18 @@ const joinCard = () => `<div class="card joinc"><h3>Findet gemeinsam euren näch
 const SYSME = {join:"bist der Gruppe beigetreten", leave:"hast die Gruppe verlassen", kick:"wurdest aus der Gruppe entfernt"};
 const sysTxt = x => x.f == ACC?.name && SYSME[x.sys] ? "Du " + SYSME[x.sys] : x.f + " " + (x.x || "");
 const lastTxt = l => !l ? "Noch keine Nachrichten" : l.sys ? sysTxt(l) : (l.f == ACC?.name ? "Du" : l.f) + (l.film ? " schlägt " + ((meta(l.film) || l.m)?.t || "einen Titel") + " vor" : ": " + l.x);
+/* ---------- Freunde und Gruppen: anpinnen, Reihenfolge nach dem letzten Chat ---------- */
+// Angepinnte stehen oben und bleiben dort, in der Reihenfolge, in der sie angepinnt wurden. Darunter steht, mit wem zuletzt geschrieben wurde.
+// Die Pins liegen im eigenen Stand (S.pin: „f:<name>“ oder „g:<chat>“ → wann), gelten also auf allen Geräten.
+const pinT = k => S.pin?.[k] || 0;
+const byPin = (ka, kb) => { const a = pinT(ka), b = pinT(kb); return a && b ? a - b : (b ? 1 : 0) - (a ? 1 : 0); };
+const dmOf = f => CHATL?.find(c => c.dm && c.members.includes(f));
+const lastT = c => c?.last?.t || 0;
+const friendOrder = () => [...(FRIENDS || [])].sort((a, b) => byPin("f:" + a, "f:" + b) || lastT(dmOf(b)) - lastT(dmOf(a)) || a.localeCompare(b, "de"));
+const groupOrder = () => (CHATL || []).filter(c => !c.dm).sort((a, b) => byPin("g:" + a.id, "g:" + b.id) || (lastT(b) || b.t || 0) - (lastT(a) || a.t || 0));
+const pinBtn = (k, name) => { const on = !!pinT(k); return `<button class="pinb${on ? " on" : ""}" data-pin="${esc(k)}" data-n="${esc(name)}" aria-pressed="${on}" aria-label="${esc(name)} oben anpinnen" title="${on ? "Angepinnt" : "Oben anpinnen"}">${ic("pin",18)}</button>`; };
+const grpRow = c => `<div class="card li frow"><button class="li" data-chat="${esc(c.id)}">${chatAv(c)}<span class="m"><b>${esc(chatName(c))}</b><span>${esc(lastTxt(c.last))}</span></span></button>${pinBtn("g:" + c.id, chatName(c))}</div>`;
+const frRow = f => { const l = FEED?.find(it => it.f == f), dm = dmOf(f); return `<div class="card li frow"><button class="li" data-dm="${esc(f)}">${av(f)}<span class="m"><b>${esc(f)}</b><span>${dm?.last ? esc(lastTxt(dm.last)) : l ? "Zuletzt geliebt: " + esc(l.m.t) + " · " + l.r + "★" : "Tippen zum Schreiben"}</span></span></button>${pinBtn("f:" + f, f)}</div>`; };
 function pFriends() {
   if (!ACC) return head() + `<h1 class="sr">Freunde</h1><div class="sec"><h2>Freunde</h2></div>` + joinCard() + credit;
   const inc = REQ.incoming || [], sent = REQ.sent || [];
@@ -897,9 +910,9 @@ function pFriends() {
    (inc.length ? `<div class="sec"><h2>Freundschaftsanfragen</h2><p>${inc.length}</p></div><div class="list">${inc.map(f => `<div class="card reqc"><div class="li">${av(f)}<div class="m"><b>${esc(f)}</b><span>möchte mit dir befreundet sein</span></div></div><div class="reqb"><button class="btn" data-accept="${esc(f)}">${ic("check",18)} Annehmen</button><button class="btn g" data-decline="${esc(f)}">Ablehnen</button></div></div>`).join("")}</div>` : "") +
    (GINV.length ? `<div class="sec"><h2>Gruppeneinladungen</h2><p>${GINV.length}</p></div><div class="list">${GINV.map(g => { const more = g.members.filter(m => m != g.by); return `<div class="card reqc"><div class="li">${chatAv(g)}<div class="m"><b>${esc(g.n)}</b><span>${esc(g.by)} lädt dich ein${more.length ? " · dabei: " + esc(more.slice(0, 3).join(", ")) + (more.length > 3 ? " und weitere" : "") : ""}</span></div></div><div class="reqb"><button class="btn" data-ginv="${esc(g.id)}" data-yes="1">${ic("check",18)} Beitreten</button><button class="btn g" data-ginv="${esc(g.id)}">Ablehnen</button></div></div>`; }).join("")}</div>` : "") +
    `<div class="sec"><h2>Gruppen</h2><button class="chip" data-newchat>${ic("plus",14)} Neue Gruppe</button></div>` +
-   (CHATL == null ? `<p class="empty">Lädt …</p>` : CHATL.filter(c => !c.dm).length ? `<div class="list">${CHATL.filter(c => !c.dm).map(c => `<button class="card li" data-chat="${esc(c.id)}">${chatAv(c)}<div class="m"><b>${esc(chatName(c))}</b><span>${esc(lastTxt(c.last))}</span></div></button>`).join("")}</div>` : `<p class="empty">Noch keine Gruppen. Erstelle eine für euren nächsten Filmabend.</p>`) +
+   (CHATL == null ? `<p class="empty">Lädt …</p>` : CHATL.some(c => !c.dm) ? `<div class="list">${groupOrder().map(grpRow).join("")}</div>` : `<p class="empty">Noch keine Gruppen. Erstelle eine für euren nächsten Filmabend.</p>`) +
    `<div class="sec"><h2>Freunde</h2><p>${FRIENDS?.length || 0}</p></div>
-    ${FRIENDS && !FRIENDS.length ? `<p class="empty">Noch keine Freunde. Füge unten jemanden hinzu.</p>` : `<div class="list">${(FRIENDS || []).map(f => { const l = FEED?.find(it => it.f == f), dm = CHATL?.find(c => c.dm && c.members.includes(f)); return `<button class="card li" data-dm="${esc(f)}">${av(f)}<div class="m"><b>${esc(f)}</b><span>${dm?.last ? esc(lastTxt(dm.last)) : l ? "Zuletzt geliebt: " + esc(l.m.t) + " · " + l.r + "★" : "Tippen zum Schreiben"}</span></div>${ic("send",18)}</button>`; }).join("")}</div>`}
+    ${FRIENDS && !FRIENDS.length ? `<p class="empty">Noch keine Freunde. Füge unten jemanden hinzu.</p>` : `<div class="list">${friendOrder().map(frRow).join("")}</div>`}
    <div class="card addf end">
     <div><h3 id="af-h">Freund hinzufügen</h3>${FRIENDS && !FRIENDS.length ? `<p class="note">Gib den Benutzernamen deines Freundes ein. Sobald er die Anfrage annimmt, seid ihr befreundet.</p>` : ""}</div>
     <form id="af" aria-labelledby="af-h"><label class="search" for="afn">${ic("user",20)}<span class="sr">Benutzername deines Freundes</span><input id="afn" placeholder="Benutzername" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="send" maxlength="20"></label><button class="btn">${ic("send",18)} Anfrage senden</button></form>
@@ -1086,7 +1099,7 @@ function chatBody(c) {
     const m = meta(x.film) || x.m || {id:x.film, k:kindOf(x.film), t:"…", y:"", g:[], p:""}, v = x.v || {}, my = v[ACC.name] || 0;
     const yes = Object.entries(v).filter(a => a[1] > 0).map(a => a[0]), no = Object.entries(v).filter(a => a[1] < 0).map(a => a[0]), st = me ? "color:#fff;opacity:.85" : "";
     return `<div class="msg${me ? " me" : ""}">${me ? "" : `<div class="who">${esc(x.f)} schlägt vor</div>`}<div class="bub"><button class="fc" data-open="${esc(m.id)}">${poster(m)}<div><b>${esc(m.t)}</b><div class="note" style="${st}">${esc([m.y, kindName(m)].filter(Boolean).join(" · "))}</div><div class="note" style="${st}">${esc((m.g || []).map(g => GN[g]).filter(Boolean).slice(0, 2).join(", "))}</div></div></button>
-    <div class="vote"><button class="${my == 1 ? "on" : ""}" data-vote="${i}" data-v="1">${ic("up",16)} Dabei ${yes.length}</button><button class="no ${my == -1 ? "on" : ""}" data-vote="${i}" data-v="-1">${ic("down",16)} Lieber nicht ${no.length}</button></div>${yes.length ? `<div class="note" style="margin-top:6px;${st}">Dabei: ${yes.map(n => n == ACC.name ? "du" : esc(n)).join(", ")}</div>` : ""}${grateHtml(x, i, st)}</div></div>`;
+    <div class="vote"><button class="${my == 1 ? "on" : ""}" data-vote="${i}" data-v="1">${ic("up",16)} Dabei ${yes.length}</button><button class="no ${my == -1 ? "on" : ""}" data-vote="${i}" data-v="-1">${ic("down",16)} Lieber nicht ${no.length}</button></div>${yes.length ? `<div class="note" style="margin-top:6px;${st}">Dabei: ${yes.map(n => n == ACC.name ? "du" : esc(n)).join(", ")}</div>` : ""}${grateHtml(x, i, st)}${seenLine(c, x, st)}</div></div>`;
   }).join("")}</div>`;
 }
 // Kopf des Chats: Zurück, dann Bild und Name zum Antippen (Gruppen-Info bzw. Profil)
@@ -1182,8 +1195,10 @@ async function openChat(id) {
   CHAT = CHATL?.find(c => c.id == id && c.msgs) || null;
   open(dChat);
   const load = async first => { try { const {chat} = await srv("chat", {id}); const same = JSON.stringify(CHAT) == JSON.stringify(chat); CHAT = chat; if (sheetFn == dChat && !same) { const p = $("pane"), atEnd = first || p.scrollTop + p.clientHeight > p.scrollHeight - 80; refreshSheet(); if (atEnd) p.scrollTop = 1e6; } } catch (e) { toast(e.message); } };
-  await load(true);
-  clearInterval(pollT); pollT = setInterval(() => sheetFn == dChat ? load(false) : clearInterval(pollT), 5000);
+  if (CSEEN?.id != id) CSEEN = null;
+  await load(true); loadSeen();
+  let n = 0;
+  clearInterval(pollT); pollT = setInterval(() => { if (sheetFn != dChat) return clearInterval(pollT); load(false); if (++n % 6 == 0 && !document.hidden) loadSeen(); }, 5000);
 }
 const chatName = c => c.dm ? (c.members.find(m => m != ACC?.name) || "Chat") : c.n;
 const chatAv = (c, size = 40) => c.dm ? av(chatName(c), size) : c.img && /^data:image\//.test(c.img) ? `<img class="av" src="${esc(c.img)}" alt="" style="width:${size}px;height:${size}px;object-fit:cover">` : av(c.n, size);
@@ -1302,13 +1317,54 @@ function gserHtml(c) {
 // Sterne zum Bewerten in der Gruppe
 function grateHtml(x, i, st) {
   const gr = x.gr || {}, mine = gr[ACC.name] || 0, vals = Object.values(gr), avg = vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length * 10) / 10 : 0;
-  return `<div class="grate"><span class="note" style="${st}">${mine ? "Deine Bewertung:" : "Zusammen geschaut? Bewerte:"}</span><div class="rate sm">${[1,2,3,4,5].map(n => `<button data-grate="${i}" data-n="${n}" class="${mine >= n ? "f" : mine >= n - .5 ? "h" : ""}" aria-label="${n} Sterne">★</button>`).join("")}</div>
+  return `<div class="grate"><span class="note" style="${st}">${mine ? "Deine Bewertung:" : "Schon gesehen? Bewerte:"}</span><div class="rate sm">${[1,2,3,4,5].map(n => `<button data-grate="${i}" data-n="${n}" class="${mine >= n ? "f" : mine >= n - .5 ? "h" : ""}" aria-label="${n} Sterne">★</button>`).join("")}</div>
   ${vals.length ? `<div class="note" style="${st}">Gruppe Ø ${String(avg).replace(".", ",")} · ${Object.entries(gr).map(([n, r]) => (n == ACC.name ? "du" : esc(n)) + " " + String(r).replace(".", ",")).join(", ")}</div>` : ""}</div>`;
 }
+/* „Zusammen geschaut“: Ein Vorschlag zählt erst, wenn alle im Chat ihn gesehen haben, also im eigenen Konto als gesehen abgehakt oder hier bewertet.
+   Der Server prüft das (chatSeen) und merkt es sich am Vorschlag (tg). CSEEN hält, wer laut Server schon gesehen hat. */
+let CSEEN = null;
+function seenNames(c, x) {
+  const s = new Set([...(CSEEN?.id == c.id ? CSEEN.seen[x.film] || [] : []), ...Object.keys(x.gr || {})].filter(n => c.members.includes(n)));
+  if (S.w[x.film] && !privOn()) s.add(ACC.name);
+  return s;
+}
+const seenAll = (c, x) => !!x.tg || (c.members.length > 1 && c.members.every(n => seenNames(c, x).has(n)));
+function seenLine(c, x, st) {
+  if (seenAll(c, x)) return `<div class="note seenl" style="${st}">${ic("check",14)} Zusammen geschaut</div>`;
+  const s = seenNames(c, x), me = ACC.name, nm = n => n == me ? "du" : esc(n), first = a => [...a].sort((p, q) => (q == me) - (p == me));
+  // Privates Profil: Was man gesehen hat, bleibt verborgen. Für die Runde zählt dann erst die Bewertung hier im Chat.
+  const hint = S.w[x.film] && privOn() && !x.gr?.[me] ? `<div class="note seenl" style="${st}">Dein Profil ist privat. Vergib hier Sterne, damit es für alle als gesehen zählt.</div>` : "";
+  if (!s.size) return hint;
+  const miss = first(c.members.filter(n => !s.has(n)));
+  return `<div class="note seenl" style="${st}">Gesehen: ${first(s).map(nm).join(", ")} · noch nicht: ${miss.length > 3 ? miss.length + " Personen" : miss.map(nm).join(", ")}</div>${hint}`;
+}
+async function loadSeen() {
+  const c = CHAT; if (!c || !ACC || !c.msgs.some(x => x.film)) return;
+  try {
+    const r = await srv("chatSeen", {id:c.id, mine:privOn() ? [] : [...new Set(c.msgs.filter(x => x.film && S.w[x.film]).map(x => x.film))]});
+    if (CHAT?.id != c.id) return;
+    CSEEN = {id:c.id, seen:r.seen || {}};
+    if (r.chat.msgs.length >= CHAT.msgs.length) CHAT = r.chat;
+    syncGroupList(CHAT); if (sheetFn == dChat) refreshSheet();
+  } catch (e) {}
+}
 function groupWatched(c) {
-  const w = c.msgs.filter(x => x.film && x.gr && Object.keys(x.gr).length);
+  const seen = new Set(), w = c.msgs.filter(x => x.film && seenAll(c, x) && !seen.has(x.film) && seen.add(x.film));
   if (!w.length) return "";
-  return `<div style="padding:10px 16px 0"><div class="note" style="margin-bottom:6px">Zusammen geschaut</div><div class="row">${w.map(x => { const m = meta(x.film) || x.m, v = Object.values(x.gr); return m ? tile(m, "Ø " + String(Math.round(v.reduce((a, b) => a + b, 0) / v.length * 10) / 10).replace(".", ",") + " ★") : ""; }).join("")}</div></div>`;
+  // Bewertungen zu einem Titel zusammennehmen (er kann mehrmals vorgeschlagen worden sein)
+  const avg = id => { const v = c.msgs.filter(x => x.film == id).flatMap(x => Object.values(x.gr || {})); return v.length ? "Ø " + String(Math.round(v.reduce((a, b) => a + b, 0) / v.length * 10) / 10).replace(".", ",") + " ★" : ""; };
+  return `<div style="padding:10px 16px 0"><div class="note" style="margin-bottom:6px">Zusammen geschaut</div><div class="row">${w.map(x => { const m = meta(x.film) || x.m; return m ? tile(m, avg(x.film)) : ""; }).join("")}</div></div>`;
+}
+// Die Liste „Mit … geschaut“ enthält die Vorschläge aus dem Chat, die alle gesehen haben. Selbst hinzugefügte Titel bleiben stehen.
+function syncGroupList(c) {
+  const tog = [...new Set(c.msgs.filter(x => x.film && x.tg).map(x => x.film))], prop = new Set(c.msgs.filter(x => x.film).map(x => x.film));
+  let l = S.lists.find(l => l.id == "grp_" + c.id);
+  if (!l && !tog.length) return;
+  if (!l) l = groupList(c);
+  const before = l.items.join();
+  l.items = [...l.items.filter(id => !prop.has(id) || tog.includes(id)), ...tog.filter(id => !l.items.includes(id))];
+  for (const id of tog) if (!S.meta[id]) { const m = meta(id) || c.msgs.find(x => x.film == id)?.m; if (m) remember({b:"", ...m}); }
+  if (l.items.join() != before) { save(); if (tab == "lists") render(); }
 }
 function groupList(c) {
   const id = "grp_" + c.id;
@@ -2600,6 +2656,7 @@ document.addEventListener("click", e => {
   if (d.accept) { srv("acceptFriend", {name:d.accept}).then(() => { toast("Ihr seid jetzt befreundet"); loadSocial(); }).catch(e => toast(e.message)); return; }
   if (d.decline) { srv("declineFriend", {name:d.decline}).then(loadSocial); return; }
   if (d.cancelreq) { srv("cancelRequest", {name:d.cancelreq}).then(() => { toast("Anfrage zurückgezogen"); loadSocial(); }); return; }
+  if (d.pin) { const on = !pinT(d.pin); S.pin = {...(S.pin || {})}; if (on) S.pin[d.pin] = Date.now(); else delete S.pin[d.pin]; save(); render(); toast(on ? `${d.n} ist oben angepinnt` : `${d.n} ist nicht mehr angepinnt`); return; }
   if (d.dm) { srv("dm", {name:d.dm}).then(r => { if (!CHATL?.some(c => c.id == r.chat.id)) CHATL = [r.chat, ...(CHATL || [])]; openChat(r.chat.id); }).catch(e => toast(e.message)); return; }
   if ("avdel" in d) { srv("setAvatar", {img:""}).then(() => { AVV = String(Date.now()); try { localStorage.setItem("shemflix_avv", AVV); } catch (e) {} AVOFF.add(ACC.name); toast("Profilbild entfernt"); refreshSheet(); render(); }).catch(e => toast(e.message)); return; }
   if ("homeoff" in d) { try { localStorage.setItem("shemflix_home_off", "1"); } catch (e) {} toast("Findest du jederzeit in der Bibliothek"); return render(); }
@@ -2649,8 +2706,8 @@ document.addEventListener("click", e => {
   if (d.grate) {
     const i = +d.grate, x = CHAT.msgs[i], n = +d.n, cur = x.gr?.[ACC.name], r = cur == n ? n - .5 : n, id = x.film, m = meta(id) || x.m;
     x.gr = {...(x.gr || {}), [ACC.name]:r}; refreshSheet();
-    if (m) { remember({b:"", ...m}); S.r[id] = r; (S.rt = S.rt || {})[id] = Date.now(); if (!S.w[id]) S.w[id] = Date.now(); delete S.wl[id]; const l = groupList(CHAT); if (!l.items.includes(id)) l.items.push(id); H.recsDirty = true; save(); }
-    srv("rateInChat", {id:CHAT.id, i, r}).then(res => { CHAT = res.chat; refreshSheet(); }).catch(e => toast(e.message));
+    if (m) { remember({b:"", ...m}); S.r[id] = r; (S.rt = S.rt || {})[id] = Date.now(); if (!S.w[id]) S.w[id] = Date.now(); delete S.wl[id]; H.recsDirty = true; save(); }
+    srv("rateInChat", {id:CHAT.id, i, r}).then(res => { CHAT = res.chat; refreshSheet(); loadSeen(); }).catch(e => toast(e.message));
     return;
   }
   if (d.leave) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich verlassen?"; return; } srv("leaveChat", {id:d.leave}).then(() => { close(); loadSocial(); }); return; }

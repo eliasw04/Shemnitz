@@ -552,7 +552,7 @@ const A = {
     await redis(["SET", "chat:" + c.id, JSON.stringify(c)], ["SREM", "chats:" + f, c.id]);
     return { chat: c };
   },
-  // Film in der Gruppe bewerten („als Gruppe geschaut“)
+  // Film im Chat bewerten. Wer bewertet, hat ihn gesehen; „Zusammen geschaut“ entscheidet chatSeen.
   async rateInChat(req, b) {
     const u = await who(req), c = await chatOf(String(b.id), u), m = c.msgs[+b.i];
     if (!m || !m.film) throw new Fail("Vorschlag nicht gefunden");
@@ -562,6 +562,33 @@ const A = {
     c.t = Date.now();
     await one("SET", "chat:" + c.id, JSON.stringify(c));
     return { chat: c };
+  },
+  // „Zusammen geschaut“: Ein im Chat vorgeschlagener Titel zählt erst, wenn alle Mitglieder ihn gesehen haben (mindestens zwei Personen).
+  // Als gesehen zählt, wer ihn im eigenen Konto als gesehen abgehakt oder hier im Chat bewertet hat. Bei privatem Profil zählt nur die Bewertung im Chat,
+  // denn was jemand dort gesehen hat, bleibt für andere unsichtbar. Ist es einmal so weit, bleibt der Titel eingetragen (tg = seit wann), auch wenn später jemand dazukommt.
+  async chatSeen(req, b) {
+    const u = await who(req), c = await chatOf(String(b.id), u);
+    const films = [...new Set(c.msgs.filter(m => m.film).map(m => m.film))], mem = c.members.slice(0, GROUP_MAX);
+    if (!films.length) return { chat: c, seen: {} };
+    const raw = await redis(...mem.map(m => ["GET", "state:" + m]));
+    // mine: was die App gerade als gesehen kennt (ihr Stand wird erst kurz danach hochgeladen)
+    const mine = new Set(Array.isArray(b.mine) ? b.mine.slice(0, 600).map(String) : []);
+    const seen = new Map(films.map(f => [f, new Set()]));
+    mem.forEach((m, i) => {
+      let s = null; try { s = raw[i] ? JSON.parse(raw[i]) : null; } catch (e) {}
+      if (s?.priv) return;
+      for (const f of films) if (s?.w?.[f] || (m == u && mine.has(f))) seen.get(f).add(m);
+    });
+    for (const m of c.msgs) if (m.film) for (const n of Object.keys(m.gr || {})) if (mem.includes(n)) seen.get(m.film).add(n);
+    const hit = mem.length >= 2 ? films.filter(f => mem.every(m => seen.get(f).has(m))) : [];
+    let chat = c;
+    if (hit.some(f => c.msgs.some(m => m.film == f && !m.tg))) {
+      chat = await chatOf(c.id, u);   // frisch lesen, damit eine gerade eingetroffene Nachricht nicht verloren geht
+      const now = Date.now();
+      for (const m of chat.msgs) if (m.film && hit.includes(m.film) && !m.tg) m.tg = now;
+      await one("SET", "chat:" + chat.id, JSON.stringify(chat));
+    }
+    return { chat, seen: Object.fromEntries(films.map(f => [f, mem.filter(m => seen.get(f).has(m))])) };
   },
   async leaveChat(req, b) {
     const u = await who(req), c = await chatOf(String(b.id), u);
