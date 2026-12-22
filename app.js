@@ -914,7 +914,9 @@ const FR_SHOW = 6, GR_SHOW = 4, FR_SEARCH = 8;
 // Angepinnte immer, dazu die zuletzt Aktiven, bis „max“ Zeilen voll sind
 const headOf = (all, key, max) => { const pins = all.filter(x => pinT(key(x))).length; return all.slice(0, Math.max(pins, max)); };
 const moreRow = (attr, open, n, what) => `<button class="fmore" data-${attr} aria-expanded="${open}">${open ? "Weniger anzeigen" : `Alle ${n} ${what} anzeigen`}</button>`;
+const frSearch = () => (FRIENDS?.length || 0) + (CHATL || []).filter(c => !c.dm).length >= FR_SEARCH;
 function frBody() {
+  if (!frSearch()) FRQ = "";
   const gs = groupOrder(), fs = friendOrder(), q = FRQ.trim().toLowerCase();
   if (q) {
     // Namen, die mit dem Suchwort beginnen, stehen vor denen, die es nur enthalten
@@ -925,7 +927,7 @@ function frBody() {
   return `<div class="sec"><h2>Gruppen</h2><button class="chip" data-newchat>${ic("plus",14)} Neue Gruppe</button></div>` +
    (CHATL == null ? `<p class="empty">Lädt …</p>` : gs.length ? `<div class="flist">${gh.map(grpRow).join("")}${gh.length < gs.length || GRALL && gs.length > GR_SHOW + 1 ? moreRow("grall", GRALL, gs.length, "Gruppen") : ""}</div>` : `<p class="empty">Noch keine Gruppen. Erstelle eine für euren nächsten Filmabend.</p>`) +
    `<div class="sec"><h2>Freunde <span class="cnt">${fs.length}</span></h2><button class="chip" data-toaddf>${ic("plus",14)} Freund</button></div>` +
-   (FRIENDS && !fs.length ? `<p class="empty">Noch keine Freunde. Füge unten jemanden hinzu.</p>` : `<div class="flist">${fh.map(frRow).join("")}${fh.length < fs.length || FRALL && fs.length > FR_SHOW + 2 ? moreRow("frall", FRALL, fs.length, "Freunde") : ""}</div>`);
+   (FRIENDS == null ? `<p class="empty">Lädt …</p>` : !fs.length ? `<p class="empty">Noch keine Freunde. Füge unten jemanden hinzu.</p>` : `<div class="flist">${fh.map(frRow).join("")}${fh.length < fs.length || FRALL && fs.length > FR_SHOW + 2 ? moreRow("frall", FRALL, fs.length, "Freunde") : ""}</div>`);
 }
 function pFriends() {
   if (!ACC) return head() + `<h1 class="sr">Freunde</h1><div class="sec"><h2>Freunde</h2></div>` + joinCard() + credit;
@@ -934,7 +936,7 @@ function pFriends() {
   return head() + `<h1 class="sr">Freunde</h1>` + (askPush ? `<div style="margin-bottom:6px">${pushRow()}</div>` : "") +
    (inc.length ? `<div class="sec"><h2>Freundschaftsanfragen</h2><p>${inc.length}</p></div><div class="list">${inc.map(f => `<div class="card reqc"><div class="li">${av(f)}<div class="m"><b>${esc(f)}</b><span>möchte mit dir befreundet sein</span></div></div><div class="reqb"><button class="btn" data-accept="${esc(f)}">${ic("check",18)} Annehmen</button><button class="btn g" data-decline="${esc(f)}">Ablehnen</button></div></div>`).join("")}</div>` : "") +
    (GINV.length ? `<div class="sec"><h2>Gruppeneinladungen</h2><p>${GINV.length}</p></div><div class="list">${GINV.map(g => { const more = g.members.filter(m => m != g.by); return `<div class="card reqc"><div class="li">${chatAv(g)}<div class="m"><b>${esc(g.n)}</b><span>${esc(g.by)} lädt dich ein${more.length ? " · dabei: " + esc(more.slice(0, 3).join(", ")) + (more.length > 3 ? " und weitere" : "") : ""}</span></div></div><div class="reqb"><button class="btn" data-ginv="${esc(g.id)}" data-yes="1">${ic("check",18)} Beitreten</button><button class="btn g" data-ginv="${esc(g.id)}">Ablehnen</button></div></div>`; }).join("")}</div>` : "") +
-   ((FRIENDS?.length || 0) + (CHATL || []).filter(c => !c.dm).length >= FR_SEARCH ? `<label class="search frq" for="frq">${ic("search",20)}<span class="sr">Freund oder Gruppe suchen</span><input id="frq" type="search" placeholder="Freund oder Gruppe suchen" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search" value="${esc(FRQ)}"><button type="button" class="frqx" id="frqx" data-frqx aria-label="Suche leeren"${FRQ ? "" : " hidden"}>${ic("x",18)}</button></label>` : "") +
+   (frSearch() ? `<label class="search frq" for="frq">${ic("search",20)}<span class="sr">Freund oder Gruppe suchen</span><input id="frq" type="search" placeholder="Freund oder Gruppe suchen" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search" value="${esc(FRQ)}"><button type="button" class="frqx" id="frqx" data-frqx aria-label="Suche leeren"${FRQ ? "" : " hidden"}>${ic("x",18)}</button></label>` : "") +
    `<div id="frbody">${frBody()}</div>
    <div class="card addf end" id="addf">
     <div><h3 id="af-h">Freund hinzufügen</h3>${FRIENDS && !FRIENDS.length ? `<p class="note">Gib den Benutzernamen deines Freundes ein. Sobald er die Anfrage annimmt, seid ihr befreundet.</p>` : ""}</div>
