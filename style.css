@@ -229,9 +229,9 @@ a.chip{color:inherit}
 .hero .btns{position:relative;z-index:2}
 .skelh{background:var(--card2)}
 .btn{text-decoration:none;justify-content:center}
-.btn[disabled]{opacity:.6;cursor:default}
+.btn[disabled],.btn[aria-disabled="true"]{opacity:.6;cursor:default}
 /* Die große Zahl „.big“ (Olivgrün) darf große Knöpfe nicht einfärben. Schrift: hell auf dem braunen Knopf, im dunklen Design das Braun der Seite auf Sand (4,9:1) */
-.btn.big{min-height:52px;font-size:17px;padding:0 22px;color:light-dark(var(--onacc),#5c4636)}.btn.g.big{color:var(--acc2)}
+.btn.big{min-height:52px;font-size:17px;padding:0 22px;color:light-dark(var(--onacc),#5c4636)}.btn.g.big{color:light-dark(#555c3f,var(--acc2))}
 /* Haupt-Aktion */
 .cta{margin-top:16px;border-radius:20px;padding:20px;background:var(--acc);color:var(--onacc);display:grid;gap:14px}
 .cta h2{font-size:clamp(22px,5.4vw,30px);letter-spacing:-.015em}

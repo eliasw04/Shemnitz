@@ -85,7 +85,7 @@ const baseTab = () => tab == "all" && MINE[LISTK] ? "lists" : tab == "movies" ||
 const curPath = () => tab == "all" ? "/liste/" + LISTK : tab == "search" ? "/suche" + searchQS() : TABPATH[tab] || "/";
 const atPath = () => (tab == "search" ? location.pathname + location.search : location.pathname) == curPath();
 const H = {hot:null, recs:null, tv:null, err:null};   // Startseite
-let SR = null, srKey = "";                              // Suche
+let SR = null, srKey = "", SRERR = false;               // Suche (SRERR: die letzte Suche kam wegen der Verbindung nicht durch)
 const DET = {}, RAT = {}, GN = {};
 let GINV = [];   // offene Gruppeneinladungen an mich
 let rvT = null, TRON = null, REQ = {incoming:[], sent:[]}; // Trailer, der gerade läuft
@@ -222,28 +222,42 @@ async function loadRecs() {
   const favS = ["movie", "tv"].flatMap(k => turn(favIds(k).filter(id => S.meta[id])));
   const liked = Object.entries(S.r).filter(e => e[1] >= 4 && S.meta[e[0]] && !favS.includes(e[0])).sort((a, b) => b[1] - a[1]).slice(0, 3).map(e => e[0]);
   const more = (S.mo || []).filter(id => S.meta[id] && !liked.includes(id) && !favS.includes(id)).slice(0, 3);
-  const jobs = liked.map(id => api(kindOf(id) + "/" + numOf(id) + "/recommendations").then(d => list(d, kindOf(id)).map(m => ({m, bonus:2, why:"Weil dir " + S.meta[id].t + " gefallen hat", seed:{id}}))));
-  jobs.push(...favS.map(id => api(kindOf(id) + "/" + numOf(id) + "/recommendations").then(d => list(d, kindOf(id)).map(m => ({m, bonus:3, why:"Weil " + S.meta[id].t + (kindOf(id) == "tv" ? " eine deiner Lieblingsserien ist" : " einer deiner Lieblingsfilme ist"), seed:{id, fav:1}})))));
+  // Die Quellen (Q) merkt sich die App: „Mehr anzeigen“ auf der Seite „Für dich“ liest dort auf den nächsten Seiten weiter (recDeeper).
+  const pg = p => p > 1 ? {page:p} : {};
+  const seedOf = (id, bonus, why, seed) => ({k:kindOf(id), get:p => api(kindOf(id) + "/" + numOf(id) + "/recommendations", pg(p)).then(d => list(d, kindOf(id)).map(m => ({m, bonus, why, seed})))});
+  const Q = liked.map(id => seedOf(id, 2, "Weil dir " + S.meta[id].t + " gefallen hat", {id}));
+  Q.push(...favS.map(id => seedOf(id, 3, "Weil " + S.meta[id].t + (kindOf(id) == "tv" ? " eine deiner Lieblingsserien ist" : " einer deiner Lieblingsfilme ist"), {id, fav:1})));
   // Personen, denen man folgt: ihre bekanntesten Filme, zwei Personen am Tag im Wechsel
-  jobs.push(...turn(fpList().filter(([p]) => !S.hp?.[p])).map(([pid, x]) => api("discover/movie", {...fpQuery(pid, x), sort_by:"vote_count.desc"}).then(d => list(d, "movie").map(m => ({m, bonus:2.5, why:"Weil du " + x.n + " folgst", person:x.n})))));
-  jobs.push(...more.map(id => api(kindOf(id) + "/" + numOf(id) + "/recommendations").then(d => list(d, kindOf(id)).map(m => ({m, bonus:2.5, why:"Weil du mehr wie " + S.meta[id].t + " wolltest", seed:{id, more:1}})))));
+  Q.push(...turn(fpList().filter(([p]) => !S.hp?.[p])).map(([pid, x]) => ({k:"movie", get:p => api("discover/movie", {...fpQuery(pid, x), sort_by:"vote_count.desc", ...pg(p)}).then(d => list(d, "movie").map(m => ({m, bonus:2.5, why:"Weil du " + x.n + " folgst", person:x.n})))})));
+  Q.push(...more.map(id => seedOf(id, 2.5, "Weil du mehr wie " + S.meta[id].t + " wolltest", {id, more:1})));
   // Je zwei Seiten Filme und Serien, damit auch „nur Filme“ und „nur Serien“ genug Auswahl haben
-  const disc = (k, p) => api("discover/" + k, {with_genres:top.slice(0,2).join("|"), sort_by:"vote_average.desc", "vote_count.gte":k == "tv" ? 400 : 800, ...(p > 1 ? {page:p} : {})}).then(d => list(d, k).map(m => ({m, bonus:0})));
-  if (top.length) jobs.push(disc("movie", 1), disc("tv", 1), disc("movie", 2), disc("tv", 2));
+  const disc = (k, p) => api("discover/" + k, {with_genres:top.slice(0,2).join("|"), sort_by:"vote_average.desc", "vote_count.gte":k == "tv" ? 400 : 800, ...pg(p)}).then(d => list(d, k).map(m => ({m, bonus:0})));
+  if (top.length) for (const k of ["movie", "tv"]) Q.push({k, get:p => Promise.all([disc(k, 2 * p - 1), disc(k, 2 * p)]).then(a => a.flat())});
   if (!liked.length && !top.length && !favS.length) {
-    jobs.push(...[1, 2].map(p => api("movie/top_rated", {page:p}).then(d => list(d, "movie").filter(m => m.vc >= 3000).map(m => ({m, bonus:0, why:"Top bewertet"})))));
-    jobs.push(api("tv/top_rated").then(d => list(d, "tv").filter(m => m.vc >= 800).map(m => ({m, bonus:0, why:"Top bewertet"}))));
+    const topR = (k, p, min) => api(k + "/top_rated", pg(p)).then(d => list(d, k).filter(m => m.vc >= min).map(m => ({m, bonus:0, why:"Top bewertet"})));
+    Q.push({k:"movie", get:p => Promise.all([topR("movie", 2 * p - 1, 3000), topR("movie", 2 * p, 3000)]).then(a => a.flat())}, {k:"tv", get:p => topR("tv", p, 800)});
   }
   const useSubs = S.subs?.length && S.onlySubs;
   if (useSubs) {
     const sp = {with_watch_providers:subIds().join("|"), watch_region:"DE", with_watch_monetization_types:"flatrate|free|ads", sort_by:"popularity.desc", "vote_average.gte":6.8, "vote_count.gte":300};
     if (top.length) sp.with_genres = top.slice(0, 2).join("|");
-    jobs.push(api("discover/movie", sp).then(d => list(d, "movie").map(m => ({m, bonus:1, sub:true}))));
-    jobs.push(api("discover/tv", {...sp, "vote_count.gte":150}).then(d => list(d, "tv").map(m => ({m, bonus:1, sub:true}))));
+    Q.push({k:"movie", get:p => api("discover/movie", {...sp, ...pg(p)}).then(d => list(d, "movie").map(m => ({m, bonus:1, sub:true})))});
+    Q.push({k:"tv", get:p => api("discover/tv", {...sp, "vote_count.gte":150, ...pg(p)}).then(d => list(d, "tv").map(m => ({m, bonus:1, sub:true})))});
   }
+  const jobs = Q.map(q => q.get(1));
   if (FEED) jobs.push(Promise.resolve(FEED.filter(it => it.r >= 4).map(it => ({m:{b:"", s:"", ...it.m}, bonus:1.5 + (it.r - 4), why:it.f + " fand ihn super", friend:{f:it.f, r:it.r}}))));
-  const all = (await Promise.allSettled(jobs)).flatMap(r => r.value || []);
-  const best = new Map();
+  const got = await Promise.allSettled(jobs);
+  // Keine einzige Quelle erreichbar (Verbindung weg): als Fehler melden statt als „nichts gefunden“, damit „Erneut versuchen“ erscheint
+  if (Q.length && got.slice(0, Q.length).every(r => r.status == "rejected")) throw new Error("offline");
+  const all = got.flatMap(r => r.value || []);
+  const best = recMerge(all, new Map()), pool = [...best.values()].sort((a, b) => b.score - a.score), k = RECK;
+  const res = await recPick(pool), view = k ? await recPick(pool.filter(r => r.m.k == k)) : null;
+  RECPOOL = pool; RECBEST = best; RECSRC = {q:Q, deep:{movie:1, tv:1}}; for (const x of Object.keys(RECV)) delete RECV[x]; if (k) RECV[k] = view;
+  return res;
+}
+// Vorschläge aus den Quellen in den Vorrat einordnen: je Titel bleibt der Grund mit den meisten Punkten.
+function recMerge(all, best) {
+  const g = taste();
   for (const {m, bonus, why, sub, seed, friend, person} of all) {
     if (recSkip(m.id) || !m.p || !released(m)) continue;
     const gs = m.g.reduce((a, x) => a + (g[x] || 0), 0);
@@ -258,9 +272,30 @@ async function loadRecs() {
     if (o.score < score) { o.score = score; o.m = m; o.why = why || (tg ? "Weil du " + GN[tg] + " magst" : "Sehr gut bewertet"); }
     best.set(m.id, o);
   }
-  const pool = [...best.values()].sort((a, b) => b.score - a.score), k = RECK;
-  const res = await recPick(pool), view = k ? await recPick(pool.filter(r => r.m.k == k)) : null;
-  RECPOOL = pool; for (const x of Object.keys(RECV)) delete RECV[x]; if (k) RECV[k] = view;
+  return best;
+}
+// Nachschub für „Mehr anzeigen“: dieselben Quellen, jeweils die nächste Seite (höchstens bis Seite 5). k = nur Filme oder nur Serien.
+// Antwort: wie viele neue Titel dazugekommen sind.
+async function recDeeper(k) {
+  const src = RECSRC, kinds = (k ? [k] : ["movie", "tv"]).filter(x => src && src.deep[x] < 5);
+  if (!kinds.length) return 0;
+  const jobs = kinds.flatMap(x => { const p = ++src.deep[x]; return src.q.filter(q => q.k == x).map(q => q.get(p)); });
+  const got = await Promise.allSettled(jobs), all = got.flatMap(r => r.value || []), n = RECBEST.size;
+  if (src != RECSRC) return 0;   // inzwischen neu geladen
+  // Verbindung weg: Die Seiten gelten nicht als gelesen, der nächste Versuch holt dieselben noch einmal
+  if (jobs.length && got.every(r => r.status == "rejected")) { for (const x of kinds) src.deep[x]--; throw new Error("offline"); }
+  recMerge(all, RECBEST); RECPOOL = [...RECBEST.values()].sort((a, b) => b.score - a.score);
+  return RECBEST.size - n;
+}
+const recLeft = k => RECSRC && (k ? [k] : ["movie", "tv"]).some(x => RECSRC.deep[x] < 5);
+// Die nächsten 20 für die Seite „Für dich“: die besten aus dem Vorrat, die dort noch nicht stehen. Ist der Vorrat knapp, kommt erst Nachschub.
+async function recNext(k) {
+  const shown = new Set((ALL["fuer-dich"]?.items || []).map(m => m.id));
+  const rest = () => RECPOOL.filter(r => (!k || r.m.k == k) && !shown.has(r.m.id) && !recSkip(r.m.id));
+  let pool = rest();
+  for (let i = 0; i < 3 && pool.length < 21 && recLeft(k); i++) { await recDeeper(k); pool = rest(); }
+  const res = await recPick(pool);
+  res.end = pool.length <= res.length && !recLeft(k);   // nichts mehr im Vorrat und keine Quelle mehr offen
   return res;
 }
 // Die besten 20 aus einer sortierten Auswahl: Titel aus den eigenen Abos zuerst. Merkt die Gründe für „Warum wird mir das empfohlen?“.
@@ -275,7 +310,7 @@ async function recPick(pool) {
   return res;
 }
 // „Für dich“ lässt sich auf Filme oder Serien einschränken. Die Wahl bleibt auf diesem Gerät.
-let RECPOOL = [], RECWAIT = "", RECK = (() => { try { const v = localStorage.getItem("shemflix_reck"); return v == "movie" || v == "tv" ? v : ""; } catch (e) { return ""; } })();
+let RECPOOL = [], RECBEST = new Map(), RECSRC = null, RECWAIT = "", RECK = (() => { try { const v = localStorage.getItem("shemflix_reck"); return v == "movie" || v == "tv" ? v : ""; } catch (e) { return ""; } })();
 const RECV = {};   // fertige Ansichten: {movie:[…], tv:[…]}
 const recKind = async k => RECV[k] || (RECV[k] = await recPick(RECPOOL.filter(r => r.m.k == k)));
 // Was „Für dich“ gerade zeigt. Fehlt die Ansicht für Filme oder Serien noch, wird sie aus den geladenen Empfehlungen gebildet.
@@ -385,6 +420,17 @@ async function loadHome() {
   render();
   loadSocial();
 }
+// Nach einem Aussetzer der Verbindung: alles noch einmal versuchen, was vorhin nicht geladen werden konnte. Ein Tipp auf „Erneut versuchen“
+// holt damit alle ausgefallenen Reihen der Startseite zurück, nicht nur die eine. Meldet das Gerät „wieder online“, passiert es von selbst.
+function retryFailed(home) {
+  for (const k in ROWS) if (ROWS[k].err) delete ROWS[k];
+  const A = tab == "all" && ALL[LISTK]; if (A && A.err && !A.busy) loadAll(LISTK, true);
+  if (sheetFn && sheetId && DET[sheetId]?._err && !DET[sheetId]._404) { const id = sheetId; delete DET[id]; refreshSheet(); loadDetail(id); }
+  if (tab == "search" && SRERR && $("res")) searchAgain();
+  if (H.err || home) { H.err = null; render(); return loadHome(); }
+  render();
+}
+addEventListener("online", () => retryFailed());
 // Persönliche Empfehlungen erst ab 5 Bewertungen, vorher allgemeine Listen
 const PERS = () => Object.keys(S.r).length >= 5;
 
@@ -441,8 +487,9 @@ const LD = {
   "beliebte-filme": {t:"Beliebte Filme", sub:"Schon erschienen", get:p => api("movie/popular", {page:p}).then(d => list(d, "movie").filter(released))},
   "beliebte-serien": {t:"Beliebte Serien", get:p => api("tv/popular", {page:p}).then(d => list(d, "tv").filter(released))},
   "laeuft-gerade": {t:"Laufen gerade", sub:"Neue Folgen in den nächsten Tagen", get:p => api("tv/on_the_air", {page:p}).then(d => list(d, "tv"))},
-  "oscar-gewinner": {t:"Oscar-Gewinner", sub:"Noch nicht gesehen, die passendsten zuerst", get:async p => { if (OSCL == null) await loadOscars(); return oscarPicks().slice((p - 1) * 40, p * 40); }, empty:"Du hast schon alle Oscar-Gewinner aus unserer Liste gesehen."},
-  "fuer-dich": {t:"Für dich", sub:"Aus deinen Bewertungen und Lieblingen", get:async p => { if (p > 1) return []; if (!H.recs) H.recs = await loadRecs(); return (RECK ? await recKind(RECK) : H.recs).map(r => Object.assign({}, r.m, {why:r.why})); }},
+  "oscar-gewinner": {t:"Oscar-Gewinner", sub:"Noch nicht gesehen, die passendsten zuerst", own:true, get:async p => { if (OSCL == null) await loadOscars(); return oscarPicks().slice((p - 1) * 40, p * 40); }, empty:"Du hast schon alle Oscar-Gewinner aus unserer Liste gesehen."},
+  "fuer-dich": {t:"Für dich", sub:"Aus deinen Bewertungen und Lieblingen", own:true, end:"Das sind im Moment alle Empfehlungen. Mit jeder Bewertung kommen neue dazu.",
+    get:async p => { if (!H.recs) H.recs = await loadRecs(); const rs = p > 1 ? await recNext(RECK) : RECK ? await recKind(RECK) : H.recs, a = rs.map(r => Object.assign({}, r.m, {why:r.why})); a.end = !!rs.end; return a; }},
 };
 const ROWS = {};   // Startseiten-Reihen: {items} | {err} | {busy}
 function loadRow(key) {
@@ -470,7 +517,15 @@ async function loadAll(key, more) {
   const A = ALL[key] || (ALL[key] = {items:[], page:0, done:false, busy:false, err:false});
   if (A.busy || A.done || (A.page && !more)) return;
   A.busy = true; A.err = false; render();
-  try { const a = (await LD[key].get(A.page + 1)).filter(m => m.p); a.forEach(DETmeta); A.page++; const n = A.items.length; A.items = uniq([...A.items, ...a]); if (A.items.length == n || A.page >= 10) A.done = true; }
+  // Listen von TMDB werden gefiltert (zum Beispiel „schon erschienen“ oder „mindestens 3.000 Stimmen“). Bringt eine Seite deshalb fast nichts,
+  // liest die App gleich die nächste (bis zu drei am Stück), statt die Liste zu früh für beendet zu halten. Eigene Listen (own) melden ihr Ende selbst.
+  try {
+    const L = LD[key], n0 = A.items.length;
+    for (let i = 0; i < (L.own ? 1 : 3) && A.page < (L.own ? 10 : 15) && A.items.length - n0 < 8; i++) {
+      const a = await L.get(A.page + 1), b = a.filter(m => m.p); b.forEach(DETmeta); A.page++; A.items = uniq([...A.items, ...b]); if (a.end) A.done = true;
+    }
+    if (A.items.length == n0 || A.page >= (L.own ? 10 : 15)) A.done = true;
+  }
   catch (e) { A.err = true; }
   A.busy = false; render();
 }
@@ -483,7 +538,7 @@ function pAll() {
    : A.err && !A.items.length ? errBox("Die Liste konnte gerade nicht geladen werden.", `data-allmore`)
    : !A.items.length ? `<p class="empty">${esc(LISTK == "fuer-dich" ? recEmpty() : L.empty || "Hier ist gerade nichts.")}</p>`
    : `<div class="grid">${A.items.map((m, i) => tile(m, LISTK == "angesagt" ? "Platz " + (i + 1) : m.why ? esc(m.why) : "")).join("")}</div>` +
-     (A.err ? errBox("Weitere Titel konnten nicht geladen werden.", `data-allmore`) : A.done ? "" : `<p style="text-align:center;margin-top:18px"><button class="btn g" data-allmore ${A.busy ? "disabled" : ""}>${A.busy ? "Lädt …" : "Mehr anzeigen"}</button></p>`));
+     (A.err ? errBox("Weitere Titel konnten nicht geladen werden.", `data-allmore`) : A.done ? (L.end && A.page > 1 ? `<p class="note" style="text-align:center;margin-top:18px">${esc(L.end)}</p>` : "") : `<p style="text-align:center;margin-top:18px"><button class="btn g" data-allmore${A.busy ? ' aria-disabled="true"' : ""}>${A.busy ? "Lädt …" : "Mehr anzeigen"}</button></p>`));
 }
 const SEEN = {}; // Titel, die wir schon kennen, ohne sie zu speichern
 const DETmeta = m => { SEEN[m.id] = m; };
@@ -678,7 +733,9 @@ function discParams(k) {
 }
 async function discover() {
   const jobs = (F.kind ? [F.kind] : ["movie", "tv"]).map(k => [k, discParams(k)]).filter(x => x[1]);
-  const res = await Promise.all(jobs.map(([k, p]) => Promise.all([1, 2].map(page => api("discover/" + k, {...p, page}).then(d => list(d, k)).catch(() => []))).then(a => a.flat())));
+  let ok = 0;
+  const res = await Promise.all(jobs.map(([k, p]) => Promise.all([1, 2].map(page => api("discover/" + k, {...p, page}).then(d => { ok++; return list(d, k); }).catch(() => []))).then(a => a.flat())));
+  if (jobs.length && !ok) throw new Error("offline");   // keine Antwort: als Fehler melden, nicht als „kein Titel passt“
   const out = [], seen = new Set();
   for (let i = 0; i < Math.max(0, ...res.map(r => r.length)); i++) for (const r of res) if (r[i] && !seen.has(r[i].id)) { seen.add(r[i].id); out.push(r[i]); }
   return out;
@@ -719,7 +776,7 @@ function loadSearch() {
   const n = q.trim(), fc = fCount(), key = n + "|" + JSON.stringify(F);
   if (key == srKey && SR) return;
   srKey = key; if (!n || !SR) SR = null;   // beim Tippen alte Treffer stehen lassen, bis neue da sind
-  SRFIX = null; SRBUSY = false;
+  SRFIX = null; SRBUSY = false; SRERR = false;
   const p = F.fr ? friendTitles().then(r => n ? r.filter(m => nz(m.t).includes(nz(n))) : r)
     : n ? Promise.all((fc ? [1, 2] : [1]).map(page => page == 1 ? api("search/multi", {query:n, include_adult:"false"}) : api("search/multi", {query:n, include_adult:"false", page}).catch(() => ({results:[]}))))
         .then(ds => { if (srKey == key) SRP = fc ? [] : (ds[0].results || []).filter(r => r.media_type == "person" && r.profile_path && r.popularity > 1).slice(0, 8); return ds.flatMap(d => list(d)); })
@@ -736,8 +793,9 @@ function loadSearch() {
       }, 700);
     }
     renderSearch();
-  }).catch(() => { if (srKey == key) { SR = []; SRBUSY = false; renderSearch(); } });
+  }).catch(() => { if (srKey == key) { SR = []; SRBUSY = false; SRERR = true; renderSearch(); } });
 }
+const searchAgain = () => { srKey = ""; SR = null; SRERR = false; renderSearch(); loadSearch(); };
 function resHtml() {
   const n = q.trim(), fc = fCount();
   const gh = n && F.genre < 0 ? genreHits(q) : [];
@@ -745,6 +803,7 @@ function resHtml() {
   const per = n && !fc && SRP?.length ? `<div class="sec"><h2>Personen</h2></div><ul class="people">${SRP.map(p => `<li><button class="person" data-person="${p.id}"><img src="${IMG}w185${esc(p.profile_path)}" alt="" width="64" height="64" loading="lazy"><b>${esc(p.name)}</b><span>${esc((p.known_for || []).map(k => k.title || k.name).filter(Boolean).slice(0, 2).join(", "))}</span></button></li>`).join("")}</ul>` : "";
   if (SRBUSY) return gen + `<p class="note" role="status" style="margin:12px 0 0">Prüft Laufzeiten und Anbieter …</p>` + skel(3);
   if (!SR) return gen + skel(3);
+  if (SRERR) return errBox("Die Suche hat gerade keine Antwort bekommen. Bitte prüfe deine Internetverbindung.", "data-sretry");
   const g = a => `<div class="grid" style="margin-top:12px">${a.map(m => tile(m, F.fr ? esc(SRWHY[m.id] || "") : "")).join("")}</div>`;
   const fix = SRFIX == "…" ? `<p class="note" style="margin:14px 0 0">Suche ähnlich geschriebene Titel …</p>` : SRFIX?.length ? `<div class="sec"><h2>Meintest du …</h2></div>${g(SRFIX)}` : "";
   const cnt = `<p class="sr" role="status">${SR.length + (per ? SRP.length : 0)} Treffer</p>`;
@@ -2287,8 +2346,29 @@ let AFTER = null;   // läuft nach jedem Zeichnen der Seite (hält die Nachbarse
 function paint(el, html) {
   const old = new Map();
   for (const i of [...el.querySelectorAll("img"), ...(DONOR && el.id == "app" ? DONOR.querySelectorAll("img") : [])]) if (i.complete && i.naturalWidth) { const k = i.outerHTML; (old.get(k) || old.set(k, []).get(k)).push(i); }
-  el.innerHTML = html;
+  const fr = el.querySelector("iframe");
+  if (!fr || !keepFrame(el, html, fr)) el.innerHTML = html;
   if (old.size) for (const i of el.querySelectorAll("img")) { const o = old.get(i.outerHTML)?.pop(); if (o) i.replaceWith(o); }
+}
+// Ein laufender Trailer beginnt von vorn, sobald er aus der Seite genommen wird, auch nur für einen Augenblick. Wird das Fenster neu gezeichnet
+// (zum Beispiel, weil man während des Trailers Sterne vergibt), bleibt er deshalb samt seinen Eltern stehen und nur alles drumherum wird ersetzt.
+// Passt der neue Aufbau nicht zum alten, meldet die Funktion false und es wird wie gewohnt alles neu gezeichnet.
+function keepFrame(el, html, fr) {
+  const t = document.createElement("template"); t.innerHTML = html;
+  const nf = [...t.content.querySelectorAll("iframe")].find(x => x.getAttribute("src") == fr.getAttribute("src")); if (!nf) return false;
+  const co = [], cn = [];
+  for (let x = fr; x && x != el; x = x.parentNode) co.push(x);
+  for (let x = nf; x.parentNode; x = x.parentNode) cn.push(x);
+  if (co.length != cn.length || co.some((x, i) => x.tagName != cn[i].tagName)) return false;
+  co.forEach((o, i) => {
+    const n = cn[i], po = o.parentNode, pn = n.parentNode;
+    while (o.previousSibling) o.previousSibling.remove();
+    while (o.nextSibling) o.nextSibling.remove();
+    while (pn.firstChild != n) po.insertBefore(pn.firstChild, o);
+    while (n.nextSibling) po.appendChild(n.nextSibling);
+    if (i) { for (const a of [...o.attributes]) if (!n.hasAttribute(a.name)) o.removeAttribute(a.name); for (const a of n.attributes) if (o.getAttribute(a.name) != a.value) o.setAttribute(a.name, a.value); }
+  });
+  return true;
 }
 // Zeichnet die Seite. Zwei Fälle laufen gebündelt einen Moment später:
 // - beim Start, damit die mitgelieferten Startdaten schon in der ersten Darstellung stecken (statt dreimal hintereinander zu zeichnen),
@@ -2332,14 +2412,20 @@ function open(fn, id, path, fromRoute) {
   _open(fn, id);
   const p = $("pane"); p.setAttribute("aria-label", p.querySelector("h1,h2")?.textContent.trim() || "Fenster"); p.focus({preventScroll:true});
 }
-function _open(fn, id) { clearTimeout(closeT); $("sheet").classList.remove("closing"); const full = fn == dChat, sh = $("sheet"); if (full != sh.classList.contains("full")) { sh.classList.toggle("full", full); $("pane").style.animation = "none"; $("pane").offsetHeight; $("pane").style.animation = ""; } sheetFn = fn; sheetId = id || null; $("pane").innerHTML = fn(); $("sheet").classList.add("o"); $("pane").scrollTop = 0; document.body.style.overflow = "hidden"; }
+function _open(fn, id) { TRON = null; clearTimeout(closeT); $("sheet").classList.remove("closing"); const full = fn == dChat, sh = $("sheet"); if (full != sh.classList.contains("full")) { sh.classList.toggle("full", full); $("pane").style.animation = "none"; $("pane").offsetHeight; $("pane").style.animation = ""; } sheetFn = fn; sheetId = id || null; $("pane").innerHTML = fn(); $("sheet").classList.add("o"); $("pane").scrollTop = 0; document.body.style.overflow = "hidden"; }
 let closeT = null;
 // Seite wurde direkt auf einem Titel geöffnet (/film/…): Bis das Fenster zu ist, lädt die Startseite dahinter ihr großes Titelbild nicht (es wäre verdeckt und bremst nur).
 let COLD = /^\/(film|serie)\/\d+/.test(location.pathname);
 // Schließen per Knopf/Escape/Wischen: über den Verlauf, damit „Zurück“ und Knopf dasselbe tun
-function close() { if (sheetFn && history.state?.sheet) return history.back(); doClose(); if (!atPath()) history.replaceState(null, "", curPath()); }
+function close() { stopTrailer(); if (sheetFn && history.state?.sheet) return history.back(); doClose(); if (!atPath()) history.replaceState(null, "", curPath()); }
+// Trailer sofort anhalten: Das geschlossene Fenster bleibt unsichtbar in der Seite stehen, der Ton liefe sonst weiter.
+// An seiner Stelle bleibt für die kurze Schließ-Bewegung eine gleich große dunkle Fläche, damit nichts springt.
+function stopTrailer() {
+  TRON = null;
+  for (const f of document.querySelectorAll("#pane iframe")) { const ph = document.createElement("div"); ph.style.cssText = "aspect-ratio:16/9;border-radius:12px;background:#000"; f.src = "about:blank"; f.replaceWith(ph); }
+}
 function doClose() {
-  clearInterval(pollT); const was = !!sheetFn, wid = sheetId; sheetFn = null; sheetId = null; document.body.style.overflow = "";
+  stopTrailer(); clearInterval(pollT); const was = !!sheetFn, wid = sheetId; sheetFn = null; sheetId = null; document.body.style.overflow = "";
   if (synced && wid && /^[mt]\d+$/.test(wid) && !S.rv?.[wid]) soGone(wid);
   $("app").inert = false; document.querySelector("nav.tabs").inert = false;
   if (was && RET) setTimeout(() => { const e = document.querySelector(RET); RET = null; e?.focus({preventScroll:true}); }, 0);
@@ -2393,11 +2479,12 @@ document.addEventListener("click", e => {
   if ("close" in d) return close();
   if ("themeNext" in d) { const n = {auto:"light", light:"dark", dark:"auto"}[theme()]; try { n == "auto" ? localStorage.removeItem("shemflix_theme") : localStorage.setItem("shemflix_theme", n); } catch (e) {} window.applyTheme?.(); toast("Darstellung: " + THN[n]); return render(); }
   if (d.tab) return goTab(d.tab);
-  if (d.all) { doClose(); tab = "all"; LISTK = d.all; MINEN = 60; if (d.all == "oscar-gewinner") delete ALL[d.all]; history.pushState(null, "", curPath()); scrollTo(0, 0); render(); $("app").focus({preventScroll:true}); return; }
+  if (d.all) { doClose(); tab = "all"; LISTK = d.all; MINEN = 60; if (d.all == "oscar-gewinner" || d.all == "fuer-dich") delete ALL[d.all]; history.pushState(null, "", curPath()); scrollTo(0, 0); render(); $("app").focus({preventScroll:true}); return; }
   if ("allmore" in d) return loadAll(LISTK, true);
   if ("minemore" in d) { MINEN += 60; return render(); }
   if ("mstar" in d) { MSTAR = MSTAR === d.mstar ? "" : d.mstar; MINEN = 60; return render(); }
-  if (d.rowretry) { delete ROWS[d.rowretry]; return render(); }
+  if (d.rowretry) { delete ROWS[d.rowretry]; return retryFailed(); }
+  if ("sretry" in d) return searchAgain();
   if (d.scroll) { const r = $("row-" + d.row); r?.scrollBy({left:+d.scroll * r.clientWidth * .85, behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); return; }
   if ("undo" in d) { const u = UNDO; UNDO = null; $("toast").classList.remove("o", "act"); u?.(); return; }
   if (d.genre) { F = {...F0, kind:"movie", genre:genreIdx(d.genre)}; q = ""; SR = null; srKey = ""; return goTab("search", true); }
@@ -2410,7 +2497,7 @@ document.addEventListener("click", e => {
   if ("ffr" in d) return setF({fr:!F.fr});
   if ("freset" in d) { F = {...F0}; SR = null; srKey = ""; render(); syncSearchUrl(); return document.querySelector("[data-fopen]")?.focus({preventScroll:true}); }
   if ("fshare" in d) return shareSearch();
-  if ("retry" in d) { H.err = null; render(); return loadHome(); }
+  if ("retry" in d) return retryFailed(true);
   if (d.open) { if ("where" in d) WHERE = d.open; if (d.news) { S.nw = (S.nw || []).filter(x => x.id + "|" + x.k != d.news); save(); } return showDetail(d.open); }
   if (d.newsoff) { const old = S.nw || [], all = d.newsoff == "all"; S.nw = all ? [] : old.filter(x => x.id + "|" + x.k != d.newsoff); toast(all ? "Hinweise ausgeblendet" : "Hinweis ausgeblendet", () => { S.nw = old; upd(); }); upd(); return (document.querySelector("#app [data-newsoff]") || $("app")).focus({preventScroll:true}); }
   if (d.w) { const id = d.w; keep(id); if (S.w[id]) { const old = S.w[id], on = S.wn?.[id]; delete S.w[id]; if (S.wn) delete S.wn[id]; toast("Nicht mehr als gesehen markiert", () => { S.w[id] = old; if (on) (S.wn = S.wn || {})[id] = on; upd(); }); } else { const wl = S.wl[id]; S.w[id] = Date.now(); delete S.wl[id]; toast("Abgehakt. Wie fandest du ihn?", () => { delete S.w[id]; if (wl) S.wl[id] = wl; upd(); }); } return upd(); }
