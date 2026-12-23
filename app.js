@@ -901,6 +901,9 @@ async function refineAll(r, key, local) {
   const y0 = F.year == "alt" ? 0 : +F.year, y1 = F.year == "alt" ? 1979 : +F.year + 9;
   out = out.filter(m => (!F.kind || m.k == F.kind) && (!nCrit() || critHits(m) > 0) && (!F.year || (+m.y >= y0 && +m.y <= y1)) && (!F.min || m.v >= F.min) && !(F.rt == "o120" && m.k == "tv") && !((F.status || F.season) && m.k == "movie"));
   if (!(F.rt || F.subs || F.prov || F.land || F.lang || F.status || F.anime)) return out;
+  // Einzelheiten lädt die Suche nur für 40 Titel nach. Bei Mehrfachauswahl kommen die zuerst dran, die zu allen gewählten Genres und Stimmungen passen:
+  // sonst fielen sie bei vielen Titeln von Freunden hinten heraus, und oben stünde „Kein Titel passt zu allem“
+  if (nCrit() > 1 && out.length > 40) out = [...out.filter(critAll), ...out.filter(m => !critAll(m))];
   out = out.slice(0, 40); SRBUSY = true; renderSearch();
   const todo = [...out]; await Promise.all(Array.from({length:5}, async () => { while (todo.length && srKey == key) await titleInfo(todo.shift().id); }));
   if (srKey == key) SRBUSY = false;
