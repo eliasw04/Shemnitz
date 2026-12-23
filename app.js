@@ -1294,20 +1294,21 @@ async function openChat(id) {
   open(dChat);
   // Wer schnell den Chat wechselt, darf nicht die späte Antwort des vorigen sehen: Nur der zuletzt geöffnete (POLLN) darf anzeigen und nachladen.
   const my = ++POLLN;
-  const load = async first => { try { const {chat} = await srv("chat", {id}); if (my != POLLN || SENDING && CHAT) return; const same = JSON.stringify(CHAT) == JSON.stringify(chat); CHAT = chat; if (sheetFn == dChat && !same) { const p = $("pane"), atEnd = first || p.scrollTop + p.clientHeight > p.scrollHeight - 80; refreshSheet(); if (atEnd) p.scrollTop = 1e6; } } catch (e) { if (my == POLLN && (first || !e.net)) toast(e.message); } };
+  const load = async first => { try { const {chat} = await srv("chat", {id}); if (my != POLLN || SENDING[id] && CHAT) return; const same = JSON.stringify(CHAT) == JSON.stringify(chat); CHAT = chat; if (sheetFn == dChat && !same) { const p = $("pane"), atEnd = first || p.scrollTop + p.clientHeight > p.scrollHeight - 80; refreshSheet(); if (atEnd) p.scrollTop = 1e6; } } catch (e) { if (my == POLLN && (first || !e.net)) toast(e.message); } };
   if (CSEEN?.id != id) CSEEN = null;
   await load(true); if (my != POLLN || sheetFn != dChat) return;
   loadSeen();
   let n = 0;
   clearInterval(pollT); pollT = setInterval(() => { if (sheetFn != dChat) return clearInterval(pollT); if (document.hidden) return; load(false); if (++n % 6 == 0) loadSeen(); }, 5000);
 }
-let POLLN = 0, SENDING = 0;
-const chatSet = c => { if (CHAT?.id == c.id && !SENDING) { CHAT = c; if (sheetFn == dChat) refreshSheet(); } };
+let POLLN = 0;
+const SENDING = {};   // je Chat: wie viele eigene Nachrichten gerade unterwegs sind
+const chatSet = c => { if (CHAT?.id == c.id && !SENDING[c.id]) { CHAT = c; if (sheetFn == dChat) refreshSheet(); } };
 // Nachricht sofort anzeigen und abschicken. Kommt sie nicht an, verschwindet sie wieder und der Text steht zurück im Feld.
 function chatSend(msg, data, text) {
-  const id = CHAT.id; CHAT.msgs.push(msg); refreshSheet(); $("pane").scrollTop = 1e6; SENDING++;
-  srv("send", {id, ...data}).then(r => { SENDING--; chatSet(r.chat); }).catch(e => {
-    SENDING--; toast("Nicht gesendet: " + e.message);
+  const id = CHAT.id; CHAT.msgs.push(msg); refreshSheet(); $("pane").scrollTop = 1e6; SENDING[id] = (SENDING[id] || 0) + 1;
+  srv("send", {id, ...data}).then(r => { SENDING[id]--; chatSet(r.chat); }, e => {
+    SENDING[id]--; toast("Nicht gesendet: " + e.message);
     if (CHAT?.id != id) return;
     CHAT.msgs = CHAT.msgs.filter(m => m != msg); if (sheetFn == dChat) refreshSheet();
     if (text && $("cm") && !$("cm").value) $("cm").value = text;
@@ -1457,7 +1458,7 @@ async function loadSeen() {
     const r = await srv("chatSeen", {id:c.id, mine:privOn() ? [] : [...new Set(c.msgs.filter(x => x.film && S.w[x.film]).map(x => x.film))]});
     if (CHAT?.id != c.id) return;
     CSEEN = {id:c.id, seen:r.seen || {}};
-    if (!SENDING && r.chat.msgs.length >= CHAT.msgs.length) CHAT = r.chat;
+    if (!SENDING[r.chat.id] && r.chat.msgs.length >= CHAT.msgs.length) CHAT = r.chat;
     syncGroupList(CHAT); if (sheetFn == dChat) refreshSheet();
   } catch (e) {}
 }

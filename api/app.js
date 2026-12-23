@@ -972,6 +972,8 @@ const A = {
 const LOCKED = new Set(["send", "vote", "updateChat", "inviteToChat", "answerInvite", "uninvite", "kick", "rateInChat", "chatSeen", "leaveChat",
   "slEdit", "slAdd", "slRemove", "slInvite", "slAnswer", "slUninvite", "slKick", "slLeave"]);
 const revOf = raw => raw ? crypto.createHash("sha1").update(raw).digest("hex").slice(0, 16) : "";
+// Nur die eigene Sperre lösen, in einem Schritt: Ist sie schon abgelaufen und neu vergeben, gehört sie jemand anderem
+const UNLOCK = 'if redis.call("GET", KEYS[1]) == ARGV[1] then return redis.call("DEL", KEYS[1]) end return 0';
 async function lock(id) {
   const k = "lock:" + id, v = crypto.randomBytes(8).toString("hex"), end = Date.now() + 4000;
   while ((await one("SET", k, v, "NX", "PX", 6000)) !== "OK") {
@@ -979,7 +981,7 @@ async function lock(id) {
     await new Promise(r => setTimeout(r, 40 + Math.random() * 60));
   }
   let open = true;
-  return async () => { if (!open) return; open = false; try { if ((await one("GET", k)) === v) await one("DEL", k); } catch (e) {} };   // sonst läuft die Sperre von selbst ab
+  return async () => { if (!open) return; open = false; try { await one("EVAL", UNLOCK, 1, k, v); } catch (e) {} };   // sonst läuft die Sperre von selbst ab
 }
 
 export default async function handler(req, res) {
