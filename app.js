@@ -747,12 +747,24 @@ let srT, SRFIX = null, SRP = [], SRBUSY = false, SRWHY = {};
 const genreHits = n => { n = nz(n); if (n.length < 3) return []; return CH.filter(c => typeof c[1] == "number" && nz(c[0]).startsWith(n)).map(c => c[0]); };
 /* Suchfilter: oben vier Schnellfilter und die Genres, alles Weitere unter „Alle Filter“.
    Der Stand steht auch in der Adresse (/suche?typ=film&genre=…), damit sich eine Suche teilen lässt. */
-const F0 = {kind:"", subs:false, rt:"", genre:-1, mood:-1, year:"", lang:"", land:"", min:0, seen:"", prov:0, status:"", fr:false};
+const F0 = {kind:"", subs:false, rt:"", genre:-1, mood:-1, year:"", lang:"", land:"", min:0, seen:"", prov:0, status:"", fr:false, anime:false, at:"", season:false, sort:""};
 let F = {...F0}, FOPEN = false;
 const FRT = [["u90","Unter 90 Min."],["u120","Unter 2 Std."],["o120","Über 2 Std."]];
 const FYEAR = [["2020","2020er"],["2010","2010er"],["2000","2000er"],["1990","1990er"],["1980","1980er"],["alt","Vor 1980"]];
 const FLANG = [["de","Deutsch"],["en","Englisch"],["fr","Französisch"],["es","Spanisch"],["it","Italienisch"],["sv","Schwedisch"],["da","Dänisch"],["tr","Türkisch"],["ja","Japanisch"],["ko","Koreanisch"],["zh","Chinesisch"],["hi","Hindi"]];
 const FLAND = [["DE","Deutschland"],["AT","Österreich"],["CH","Schweiz"],["US","USA"],["GB","Großbritannien"],["FR","Frankreich"],["IT","Italien"],["ES","Spanien"],["SE","Schweden"],["DK","Dänemark"],["TR","Türkei"],["JP","Japan"],["KR","Südkorea"],["IN","Indien"],["CA","Kanada"],["AU","Australien"]];
+/* Anime: Animation mit Originalsprache Japanisch. Die Themen sind Schlagwörter von TMDB (Nummern an bekannten Titeln geprüft).
+   Thema, Season und Sortierung gibt es nur, solange „Anime“ an ist. */
+const ANIME_KW = 210024, FAT = [["207826","Shōnen"],["195668","Seinen"],["206437","Shōjo"],["229074","Josei"],["237451","Isekai"],["9840","Romance"],["9914","Slice of Life"],["6075","Sport"],["10046","Mecha"],["292887","Magical Girl"],["6152","Übernatürlich"],["272553","Psychologisch"]];
+const ANIME_NO = "155477|198385|325693";   // softcore, hentai, erotica: TMDB zählt sie nicht als „adult“
+const FSORT = [["wert","Best bewertet"],["neu","Neueste zuerst"]], CRUNCHY = 283;
+const ANIME_OFF = {anime:false, at:"", season:false, sort:""};
+// Anime-Seasons sind Quartale (Winter ab Januar, Frühling ab April …)
+const seasonSpan = () => { const d = new Date(), y = d.getFullYear(), a = Math.floor(d.getMonth() / 3) * 3 + 1, z = n => String(n).padStart(2, "0"); return [`${y}-${z(a)}-01`, `${y}-${z(a + 2)}-${a == 1 || a == 10 ? 31 : 30}`]; };
+const inSeason = d => { const [a, b] = seasonSpan(); return !!d && d >= a && d <= b; };
+const animeToggle = () => F.anime ? {...ANIME_OFF, prov:F.prov == CRUNCHY ? 0 : F.prov} : {anime:true, lang:"", land:"", genre:F.genre > -1 && GENRES[F.genre][1][0] == 16 ? -1 : F.genre};
+// „anime“ oder ein Thema ins Suchfeld getippt: als Filter anbieten
+const animeHits = n => { n = nz(n); if (n.length < 3 || F.anime) return []; return [...("anime".startsWith(n) ? [["", "Anime"]] : []), ...FAT.filter(t => nz(t[1]).startsWith(n) || nz(t[1]).replace("o", "ou").startsWith(n)).map(t => [t[0], "Anime: " + t[1]])]; };
 const slugOf = t => nz(t).replace(/ /g, "-");
 const fCount = () => Object.keys(F0).filter(k => F[k] !== F0[k]).length;
 const genreIdx = name => { const id = CH.find(c => c[0] == name)?.[1]; return typeof id == "number" ? GENRES.findIndex(g => g[1].includes(id)) : -1; };
@@ -772,6 +784,10 @@ function searchQS() {
   if (F.prov) p.set("dienst", F.prov);
   if (F.status) p.set("status", F.status == "run" ? "laeuft" : "beendet");
   if (F.fr) p.set("freunde", "1");
+  if (F.anime) p.set("anime", "1");
+  if (F.at) p.set("thema", slugOf(FAT.find(t => t[0] == F.at)[1]));
+  if (F.season) p.set("season", "aktuell");
+  if (F.sort) p.set("sortieren", F.sort);
   const t = p.toString(); return t ? "?" + t : "";
 }
 // Adresse → Suche. Unbekannte Werte fallen weg; „In meinen Abos“ und „Von Freunden“ gelten nur, wenn es bei dir Abos bzw. ein Konto gibt.
@@ -782,21 +798,32 @@ function readSearchUrl() {
     genre:p.get("genre") ? GENRES.findIndex(g => slugOf(g[0]) == p.get("genre")) : -1, mood:p.get("stimmung") ? MOODS.findIndex(m => slugOf(m[0]) == p.get("stimmung")) : -1,
     year:has(FYEAR, p.get("jahr")), lang:has(FLANG, p.get("sprache")), land:has(FLAND, p.get("land")), min:[6, 7, 8].includes(+p.get("ab")) ? +p.get("ab") : 0,
     seen:{nein:"no", ja:"yes"}[p.get("gesehen")] || "", prov:/^\d{1,5}$/.test(p.get("dienst") || "") ? +p.get("dienst") : 0, status:{laeuft:"run", beendet:"end"}[p.get("status")] || "", fr:p.get("freunde") == "1" && !!ACC};
+  if (p.get("anime") == "1") Object.assign(nf, {anime:true, at:FAT.find(t => slugOf(t[1]) == p.get("thema"))?.[0] || "", season:p.get("season") == "aktuell", sort:has(FSORT, p.get("sortieren")), lang:"", land:""});
   if (nq.trim() == q.trim() && JSON.stringify(nf) == JSON.stringify(F)) return;   // z. B. zurück aus einem Titel: Treffer bleiben stehen
   q = nq; F = nf; SR = null; srKey = "";
 }
-const FSEL = {"f-genre":["genre", v => v === "" ? -1 : +v], "f-mood":["mood", v => v === "" ? -1 : +v], "f-rt":["rt"], "f-year":["year"], "f-min":["min", v => +v || 0], "f-seen":["seen"], "f-prov":["prov", v => +v || 0], "f-status":["status"], "f-lang":["lang"], "f-land":["land"]};
+const FSEL = {"f-genre":["genre", v => v === "" ? -1 : +v], "f-mood":["mood", v => v === "" ? -1 : +v], "f-rt":["rt"], "f-year":["year"], "f-min":["min", v => +v || 0], "f-seen":["seen"], "f-prov":["prov", v => +v || 0], "f-status":["status"], "f-lang":["lang"], "f-land":["land"], "f-at":["at"], "f-sort":["sort"]};
 const syncSearchUrl = () => { if (tab == "search" && !sheetFn && location.pathname == "/suche" && location.search != searchQS()) history.replaceState(history.state, "", "/suche" + searchQS()); };
 function setF(patch) { Object.assign(F, patch); SR = null; srKey = ""; render(); syncSearchUrl(); }
 // Ohne Suchwort filtert TMDB selbst („discover“).
 function discParams(k) {
   const col = k == "movie" ? 1 : 2, g = F.genre > -1 ? GENRES[F.genre][col] : F.mood > -1 ? MOODS[F.mood][col] : null;
   if (g && !g.length) return null;                                        // dieses Genre gibt es für die Art nicht
-  if (k == "tv" && F.rt == "o120" || k == "movie" && F.status) return null;
+  if (k == "tv" && F.rt == "o120" || k == "movie" && (F.status || F.season)) return null;
   const p = {sort_by:"popularity.desc", "vote_count.gte":F.min ? (k == "movie" ? 300 : 150) : 40, include_adult:"false"};
   if (g) p.with_genres = g.join("|");
+  if (F.anime) {
+    p.with_original_language = "ja"; p.without_keywords = ANIME_NO; const kw = F.at ? [F.at] : [];
+    if (!g || g.length < 2) p.with_genres = [...new Set([16, ...(g || [])])].join(",");
+    else kw.push(ANIME_KW);   // „eins von mehreren Genres“ und „Animation“ gehen nicht zusammen, dann grenzt das Schlagwort ein
+    if (kw.length) p.with_keywords = kw.join(",");
+    if (!F.min) p["vote_count.gte"] = F.sort == "wert" ? 100 : F.season || F.sort == "neu" ? 3 : 30;   // Anime haben bei TMDB weniger Stimmen
+    if (F.season) [p["air_date.gte"], p["air_date.lte"]] = seasonSpan();
+    if (F.sort == "wert") p.sort_by = "vote_average.desc";
+  }
   if (k == "movie" && F.rt) { if (F.rt == "o120") p["with_runtime.gte"] = 120; else { p["with_runtime.gte"] = 40; p["with_runtime.lte"] = F.rt == "u90" ? 89 : 119; } }
   if (F.year) { const d = k == "movie" ? "primary_release_date" : "first_air_date"; if (F.year != "alt") p[d + ".gte"] = F.year + "-01-01"; p[d + ".lte"] = (F.year == "alt" ? 1979 : +F.year + 9) + "-12-31"; }
+  if (F.sort == "neu") { const d = k == "movie" ? "primary_release_date" : "first_air_date", t = isoDay(Date.now()); p.sort_by = d + ".desc"; if (!p[d + ".lte"] || p[d + ".lte"] > t) p[d + ".lte"] = t; }
   if (F.lang) p.with_original_language = F.lang;
   if (F.land) p.with_origin_country = F.land;
   if (F.min) p["vote_average.gte"] = F.min;
@@ -824,27 +851,34 @@ const INFO = {};
 async function titleInfo(id) {
   if (INFO[id]) return INFO[id];
   try {
-    const d = await api(kindOf(id) + "/" + numOf(id), {append_to_response:"watch/providers"});
+    const d = await api(kindOf(id) + "/" + numOf(id), {append_to_response:"watch/providers,keywords"});
     PV[id] = pvOf(d["watch/providers"]?.results?.DE);
-    INFO[id] = {rn:d.runtime || 0, pv:PV[id].map(p => p.id), oc:d.origin_country?.length ? d.origin_country : (d.production_countries || []).map(c => c.iso_3166_1), ol:d.original_language || "", st:d.status || ""};
+    INFO[id] = {rn:d.runtime || 0, pv:PV[id].map(p => p.id), oc:d.origin_country?.length ? d.origin_country : (d.production_countries || []).map(c => c.iso_3166_1), ol:d.original_language || "", st:d.status || "",
+      kw:(d.keywords?.results || d.keywords?.keywords || []).map(x => String(x.id)), air:[d.last_episode_to_air?.air_date || d.last_air_date, d.next_episode_to_air?.air_date]};
   } catch (e) {}
   return INFO[id];
 }
 // Filter, die hier im Browser greifen: „Gesehen“ immer; bei Suchwort oder „Von Freunden“ alle (dort filtert TMDB nicht mit).
 async function refine(r, key, local) {
+  const out = await refineAll(r, key, local);
+  return F.sort && srKey == key ? [...out].sort(F.sort == "neu" ? (a, b) => (b.d || b.y || "").localeCompare(a.d || a.y || "") : (a, b) => b.v - a.v) : out;
+}
+async function refineAll(r, key, local) {
   const col = m => m.k == "movie" ? 1 : 2, hasG = (m, ids) => ids.some(g => (m.g || []).includes(g));
   let out = r.filter(m => F.seen == "no" ? !S.w[m.id] : F.seen == "yes" ? !!S.w[m.id] : true);
   if (F.genre > -1 && F.mood > -1) out = out.filter(m => hasG(m, MOODS[F.mood][col(m)]));
+  if (F.anime) out = out.filter(m => hasG(m, [16]));
   if (!local) return out;
   const y0 = F.year == "alt" ? 0 : +F.year, y1 = F.year == "alt" ? 1979 : +F.year + 9;
-  out = out.filter(m => (!F.kind || m.k == F.kind) && (F.genre < 0 || hasG(m, GENRES[F.genre][col(m)])) && (F.mood < 0 || hasG(m, MOODS[F.mood][col(m)])) && (!F.year || (+m.y >= y0 && +m.y <= y1)) && (!F.min || m.v >= F.min) && !(F.rt == "o120" && m.k == "tv") && !(F.status && m.k == "movie"));
-  if (!(F.rt || F.subs || F.prov || F.land || F.lang || F.status)) return out;
+  out = out.filter(m => (!F.kind || m.k == F.kind) && (F.genre < 0 || hasG(m, GENRES[F.genre][col(m)])) && (F.mood < 0 || hasG(m, MOODS[F.mood][col(m)])) && (!F.year || (+m.y >= y0 && +m.y <= y1)) && (!F.min || m.v >= F.min) && !(F.rt == "o120" && m.k == "tv") && !((F.status || F.season) && m.k == "movie"));
+  if (!(F.rt || F.subs || F.prov || F.land || F.lang || F.status || F.anime)) return out;
   out = out.slice(0, 40); SRBUSY = true; renderSearch();
   const todo = [...out]; await Promise.all(Array.from({length:5}, async () => { while (todo.length && srKey == key) await titleInfo(todo.shift().id); }));
   if (srKey == key) SRBUSY = false;
   return out.filter(m => { const i = INFO[m.id]; if (!i) return false; const mv = m.k == "movie";
     return (!F.rt || !mv || (F.rt == "o120" ? i.rn >= 120 : i.rn > 0 && i.rn < (F.rt == "u90" ? 90 : 120))) && (!F.subs || i.pv.some(p => S.subs.includes(p))) && (!F.prov || i.pv.includes(F.prov))
-      && (!F.land || i.oc.includes(F.land)) && (!F.lang || i.ol == F.lang) && (!F.status || (F.status == "run" ? i.st == "Returning Series" : /Ended|Cancel/.test(i.st))); });
+      && (!F.land || i.oc.includes(F.land)) && (!F.lang || i.ol == F.lang) && (!F.status || (F.status == "run" ? i.st == "Returning Series" : /Ended|Cancel/.test(i.st)))
+      && (!F.anime || i.ol == "ja") && (!F.at || i.kw.includes(F.at)) && (!F.season || i.air.some(inSeason)); });
 }
 function loadSearch() {
   const n = q.trim(), fc = fCount(), key = n + "|" + JSON.stringify(F);
@@ -873,9 +907,10 @@ const searchAgain = () => { srKey = ""; SR = null; SRERR = false; renderSearch()
 function resHtml() {
   const n = q.trim(), fc = fCount();
   const gh = n && F.genre < 0 ? genreHits(q) : [];
-  const gen = gh.length ? `<div class="chips" style="padding-top:4px"><span class="note" style="align-self:center">Genre:</span>${gh.map(g => `<button class="chip" data-gf="${esc(g)}" data-clearq>${esc(g)}</button>`).join("")}</div>` : "";
+  const ah = n ? animeHits(q) : [];
+  const gen = gh.length || ah.length ? `<div class="chips" style="padding-top:4px"><span class="note" style="align-self:center">Genre:</span>${ah.map(([v, t]) => `<button class="chip" data-gan="${v}">${esc(t)}</button>`).join("")}${gh.map(g => `<button class="chip" data-gf="${esc(g)}" data-clearq>${esc(g)}</button>`).join("")}</div>` : "";
   const per = n && !fc && SRP?.length ? `<div class="sec"><h2>Personen</h2></div><ul class="people">${SRP.map(p => `<li><button class="person" data-person="${p.id}"><img src="${IMG}w185${esc(p.profile_path)}" alt="" width="64" height="64" loading="lazy"><b>${esc(p.name)}</b><span>${esc((p.known_for || []).map(k => k.title || k.name).filter(Boolean).slice(0, 2).join(", "))}</span></button></li>`).join("")}</ul>` : "";
-  if (SRBUSY) return gen + `<p class="note" role="status" style="margin:12px 0 0">Prüft Laufzeiten und Anbieter …</p>` + skel(3);
+  if (SRBUSY) return gen + `<p class="note" role="status" style="margin:12px 0 0">Prüft die Angaben zu den Titeln …</p>` + skel(3);
   if (!SR) return gen + skel(3);
   if (SRERR) return errBox("Die Suche hat gerade keine Antwort bekommen. Bitte prüfe deine Internetverbindung.", "data-sretry");
   const g = a => `<div class="grid" style="margin-top:12px">${a.map(m => tile(m, F.fr ? esc(SRWHY[m.id] || "") : "")).join("")}</div>`;
@@ -891,6 +926,7 @@ const renderSearch = () => { const r = $("res"); if (r) paint(r, resHtml()); };
 function fPanel() {
   const sel = (id, label, opts, val, first = "Egal") => `<div class="lbar"><label for="${id}">${label}</label><select class="field" id="${id}"><option value="">${first}</option>${opts.map(([v, t]) => `<option value="${v}"${String(val) === String(v) ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></div>`;
   return `<div class="fpanel" id="fpanel" role="group" aria-label="Alle Filter">
+   ${F.anime ? sel("f-at", "Thema", FAT, F.at) + sel("f-sort", "Sortieren", FSORT, F.sort, "Beliebteste zuerst") : ""}
    ${sel("f-genre", "Genre", GENRES.map((g, i) => [i, g[0]]), F.genre > -1 ? F.genre : "")}
    ${sel("f-mood", "Stimmung", MOODS.map((m, i) => [i, m[0]]), F.mood > -1 ? F.mood : "")}
    ${sel("f-rt", "Laufzeit", FRT, F.rt)}
@@ -899,8 +935,7 @@ function fPanel() {
    ${sel("f-seen", "Gesehen", [["no", "Noch nicht gesehen"], ["yes", "Schon gesehen"]], F.seen, "Alle")}
    ${sel("f-prov", "Anbieter", (PROVS || []).map(p => [p.provider_id, p.provider_name]), F.prov || "")}
    ${sel("f-status", "Serien", [["run", "Läuft noch"], ["end", "Abgeschlossen"]], F.status)}
-   ${sel("f-lang", "Sprache", FLANG, F.lang)}
-   ${sel("f-land", "Land", FLAND, F.land)}
+   ${F.anime ? "" : sel("f-lang", "Sprache", FLANG, F.lang) + sel("f-land", "Land", FLAND, F.land)}
    ${ACC && FRIENDS?.length ? `<button class="li card" data-ffr role="switch" aria-checked="${F.fr}"><div class="m"><b>Von Freunden</b><span>Nur Titel, die Freunde bewertet oder in einer öffentlichen Liste haben</span></div><span class="sw${F.fr ? " on" : ""}"></span></button>` : ""}
    <div class="fbtns">${fCount() ? `<button class="chip" data-freset>Zurücksetzen</button>` : ""}<button class="chip" data-fshare>Suche teilen</button></div></div>`;
 }
@@ -914,8 +949,10 @@ function pSearch() {
   const fc = fCount(), ch = (attr, on, t) => `<button class="chip${on ? " a" : ""}" ${attr} aria-pressed="${!!on}">${t}</button>`;
   return head() + `<h1 class="sr">Suche</h1><form role="search" class="search" onsubmit="return false"><label for="q" class="sr">Film, Serie, Person oder Genre suchen</label>${ic("search",20)}<input id="q" type="search" placeholder="Film, Serie, Person oder Genre" value="${esc(q)}" autocomplete="off" enterkeyhint="search" aria-controls="res"></form>` +
    `<div class="chips" id="gfchips"><button class="chip fall${FOPEN ? " o" : ""}" data-fopen aria-expanded="${FOPEN}">${ic("filter",16)} Alle Filter${fc ? " · " + fc : ""}</button>` +
-     ch('data-fq="movie"', F.kind == "movie", "Filme") + ch('data-fq="tv"', F.kind == "tv", "Serien") + ch('data-fq="subs"', F.subs, "In meinen Abos") + ch('data-fq="u120"', F.rt == "u120", "Unter 2 Std.") +
-     CH.filter(c => typeof c[1] == "number").map(c => ch(`data-gf="${esc(c[0])}"`, F.genre > -1 && F.genre == genreIdx(c[0]), esc(c[0]))).join("") + `</div>` +
+     ch('data-fq="movie"', F.kind == "movie", "Filme") + ch('data-fq="tv"', F.kind == "tv", "Serien") + ch('data-fq="anime"', F.anime, "Anime") + ch('data-fq="subs"', F.subs, "In meinen Abos") + ch('data-fq="u120"', F.rt == "u120", "Unter 2 Std.") +
+     CH.filter(c => typeof c[1] == "number" && (!F.anime || F.genre > -1 && F.genre == genreIdx(c[0]))).map(c => ch(`data-gf="${esc(c[0])}"`, F.genre > -1 && F.genre == genreIdx(c[0]), esc(c[0]))).join("") + `</div>` +
+   (F.anime ? `<div class="chips ani" id="anichips" role="group" aria-label="Anime-Filter">` + ch('data-fq="season"', F.season, "Aktuelle Season") + ch('data-fq="crunchy"', F.prov == CRUNCHY, "Crunchyroll") +
+     FAT.map(t => ch(`data-fat="${t[0]}"`, F.at == t[0], esc(t[1]))).join("") + `</div>` : "") +
    (FOPEN ? fPanel() : "") +
    `<div id="res" aria-live="polite">${resHtml()}</div>`;
 }
@@ -1734,7 +1771,7 @@ const dNewList = () => `<div class="db"><h2>Neue Liste</h2><label class="sr" for
 const PV = {};      // Anbieter je Titel (DE): [{id, n}]
 let PROVS = null;   // Liste der Streamingdienste in DE
 // Varianten (mit Werbung, Amazon Channel) zählen wie das normale Abo
-const PV_ALIAS = {1796:8, 2100:9, 613:9, 1825:1899, 582:531, 2578:2750, 2412:178, 421:304, 2660:30};
+const PV_ALIAS = {1796:8, 2100:9, 613:9, 1825:1899, 582:531, 2578:2750, 2412:178, 421:304, 2660:30, 1968:283};
 const pvOf = de => { const seen = new Set(); return [...(de?.flatrate || []), ...(de?.free || []), ...(de?.ads || [])].map(p => ({id:PV_ALIAS[p.provider_id] || p.provider_id, n:p.provider_name})).filter(p => !seen.has(p.id) && seen.add(p.id)); };
 // Die verbreitetsten Dienste in Deutschland, ungefähr nach Nutzung sortiert (HBO Max auf Wunsch an Platz 2)
 const subIds = () => [...S.subs, ...Object.keys(PV_ALIAS).filter(k => S.subs.includes(PV_ALIAS[k])).map(Number)];
@@ -2744,7 +2781,10 @@ document.addEventListener("click", e => {
   if (d.fq) {
     if (d.fq == "subs") { if (!S.subs?.length) { toast("Wähle zuerst deine Abos"); open(dSubs); return loadProvs(); } return setF({subs:!F.subs}); }
     if (d.fq == "u120") return setF({rt:F.rt == "u120" ? "" : "u120"});
-    return setF({kind:F.kind == d.fq ? "" : d.fq});
+    if (d.fq == "anime") return setF(animeToggle());
+    if (d.fq == "season") return setF({season:!F.season, kind:!F.season && F.kind == "movie" ? "" : F.kind});
+    if (d.fq == "crunchy") return setF({prov:F.prov == CRUNCHY ? 0 : CRUNCHY});
+    return setF({kind:F.kind == d.fq ? "" : d.fq, season:d.fq == "movie" ? false : F.season});
   }
   if ("ffr" in d) return setF({fr:!F.fr});
   if ("freset" in d) { F = {...F0}; SR = null; srKey = ""; render(); syncSearchUrl(); return document.querySelector("[data-fopen]")?.focus({preventScroll:true}); }
@@ -2910,6 +2950,8 @@ document.addEventListener("click", e => {
   }
   if ("ragain" in d && ROOM) { const id = ROOM.id; srv("roomAgain", {id}).then(x => { ROOM = x.room; refreshSheet(); $("pane").scrollTop = 0; loadRooms(); }).catch(e => toast(e.message)); return; }
   if ("rleave" in d && ROOM) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich verlassen?"; return; } const id = ROOM.id; srv("leaveRoom", {id}).then(() => { ROOM = null; ROOMS = (ROOMS || []).filter(r => r.id != id); close(); loadRooms(); }).catch(e => toast(e.message)); return; }
+  if (d.fat) return setF({at:F.at == d.fat ? "" : d.fat});
+  if ("gan" in d) { q = ""; if ($("q")) $("q").value = ""; return setF({...animeToggle(), at:d.gan}); }
   if (d.gf) { const i = genreIdx(d.gf), cq = "clearq" in d; if (cq) { q = ""; if ($("q")) $("q").value = ""; } return setF({genre:F.genre == i && !cq ? -1 : i}); }
   if ("towhere" in d) { const w = $("where"); w?.scrollIntoView({block:"start", behavior:"smooth"}); w?.focus({preventScroll:true}); return; }
   if (d.detretry) { delete DET[d.detretry]; refreshSheet(); return loadDetail(d.detretry); }
