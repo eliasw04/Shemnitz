@@ -245,12 +245,20 @@ const A = {
     return {};
   },
   async me(req) { return { name: await who(req) }; },
-  async getState(req) { const u = await who(req); return { state: await getJSON("state:" + u) }; },
+  // „rev“ ist der Fingerabdruck des gespeicherten Stands: Daran erkennt putState, ob inzwischen ein anderes Gerät gespeichert hat.
+  async getState(req) { const u = await who(req), raw = await one("GET", "state:" + u); return { state: raw ? JSON.parse(raw) : null, rev: revOf(raw) }; },
   async putState(req, b) {
     const u = await who(req), s = JSON.stringify(b.state || {});
     if (s.length > 900000) throw new Fail("Zu viele Daten");
-    await one("SET", "state:" + u, s);
-    return {};
+    const unlock = await lock("state:" + u);
+    try {
+      if (typeof b.rev == "string") {
+        const raw = await one("GET", "state:" + u);
+        if (raw && revOf(raw) != b.rev) return { conflict: true, state: JSON.parse(raw), rev: revOf(raw) };   // das Gerät führt beide Stände zusammen und schickt sie noch einmal
+      }
+      await one("SET", "state:" + u, s);
+    } finally { await unlock(); }
+    return { rev: revOf(s) };
   },
   // Mitteilungen
   async pushKey(req) { await who(req); return { key: (await vapid()).publicKey }; },
@@ -336,7 +344,7 @@ const A = {
     const u = await who(req), f = String(b.name || "").toLowerCase();
     if (!(await isFriend(u, f))) throw new Fail("Nur mit Freunden möglich", 403);
     const key = "dm:" + [u, f].sort().join(":"), id = await one("GET", key);
-    if (id) { const c = await getJSON("chat:" + id); if (c && c.members.includes(u)) { if (!c.members.includes(f)) c.members.push(f); await redis(["SADD", "chats:" + u, id], ["SADD", "chats:" + f, id]); return { chat: c }; } }
+    if (id) { const c = await getJSON("chat:" + id); if (c && c.members.includes(u)) { if (!c.members.includes(f)) { c.members.push(f); await one("SET", "chat:" + id, JSON.stringify(c)); } await redis(["SADD", "chats:" + u, id], ["SADD", "chats:" + f, id]); return { chat: c }; } }
     const nid = crypto.randomBytes(8).toString("hex"), c = { id: nid, n: "", dm: true, members: [u, f], owner: null, img: "", msgs: [], t: Date.now() };
     await redis(["SET", "chat:" + nid, JSON.stringify(c)], ["SET", key, nid], ["SADD", "chats:" + u, nid], ["SADD", "chats:" + f, nid]);
     return { chat: c };
@@ -478,6 +486,7 @@ const A = {
     if (c.msgs.length > 500) c.msgs = c.msgs.slice(-500);
     c.t = Date.now();
     await one("SET", "chat:" + c.id, JSON.stringify(c));
+    await req.unlock?.();   // gespeichert: Das Verschicken der Mitteilungen soll niemanden aufhalten
     await notify(c.members.filter(m => m != u), { title: c.dm ? u : `${u} in „${c.n}“`, body: meta ? `schlägt „${meta.t}“ vor` : cut(x, 140), url: "/?chat=" + c.id, tag: "chat-" + c.id });
     return { chat: c };
   },
@@ -725,6 +734,7 @@ const A = {
     if (l.items.length >= SL_ITEMS) throw new Fail("Die Liste ist voll (höchstens 300 Titel).");
     l.items.push({ m, by: u, t: Date.now() }); l.t = Date.now();
     await redis(slSave(l));
+    await req.unlock?.();
     await notify(l.members.filter(x => x != u), { title: l.n, body: `${u} hat „${m.t}“ hinzugefügt`, url: "/?tab=lists", tag: "sl-" + l.id });
     return { list: l };
   },
@@ -957,6 +967,21 @@ const A = {
   },
 };
 
+// Chats und gemeinsame Listen liegen je in einem Stück im Speicher: lesen, ändern, zurückschreiben. Tun das zwei Personen im selben Augenblick
+// (zum Beispiel abstimmen am Filmabend), überschriebe die eine die Änderung der anderen. Deshalb ist jeweils nur eine Änderung zur Zeit dran.
+const LOCKED = new Set(["send", "vote", "updateChat", "inviteToChat", "answerInvite", "uninvite", "kick", "rateInChat", "chatSeen", "leaveChat",
+  "slEdit", "slAdd", "slRemove", "slInvite", "slAnswer", "slUninvite", "slKick", "slLeave"]);
+const revOf = raw => raw ? crypto.createHash("sha1").update(raw).digest("hex").slice(0, 16) : "";
+async function lock(id) {
+  const k = "lock:" + id, v = crypto.randomBytes(8).toString("hex"), end = Date.now() + 4000;
+  while ((await one("SET", k, v, "NX", "PX", 6000)) !== "OK") {
+    if (Date.now() > end) throw new Fail("Gerade ist viel los. Bitte nochmal versuchen.", 503);
+    await new Promise(r => setTimeout(r, 40 + Math.random() * 60));
+  }
+  let open = true;
+  return async () => { if (!open) return; open = false; try { if ((await one("GET", k)) === v) await one("DEL", k); } catch (e) {} };   // sonst läuft die Sperre von selbst ab
+}
+
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method != "POST") return res.status(405).json({ error: "Nur POST" });
@@ -964,6 +989,12 @@ export default async function handler(req, res) {
   const b = typeof req.body == "string" ? JSON.parse(req.body || "{}") : (req.body || {});
   const fn = A[b.action];
   if (!fn) return res.status(400).json({ error: "Unbekannte Aktion" });
-  try { res.status(200).json(await fn(req, b)); }
+  try {
+    if (LOCKED.has(b.action) && /^[a-f0-9]{16}$/.test(String(b.id))) { await who(req); req.unlock = await lock(b.id); }
+    const out = await fn(req, b);
+    await req.unlock?.();
+    res.status(200).json(out);
+  }
   catch (e) { res.status(e.code || 500).json({ error: e instanceof Fail ? e.message : "Da ging etwas schief. Bitte nochmal versuchen." }); }
+  finally { await req.unlock?.(); }
 }
