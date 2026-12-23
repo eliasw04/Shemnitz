@@ -744,11 +744,14 @@ function pSeries() {
 }
 const CH = [["Alle", null], ["Filme", "movie/popular"], ["Serien", "tv/popular"], ["Action", 28], ["Komödie", 35], ["Drama", 18], ["Thriller", 53], ["Horror", 27], ["Science Fiction", 878], ["Animation", 16], ["Krimi", 80], ["Liebesfilm", 10749], ["Dokumentarfilm", 99]];
 let srT, SRFIX = null, SRP = [], SRBUSY = false, SRWHY = {};
+let SRN = -1;   // Mehrfachauswahl: So viele Treffer am Anfang passen zu allem (-1 = keine Mehrfachauswahl)
 // Genres, die zur Eingabe passen (z. B. „thri“ → Thriller)
 const genreHits = n => { n = nz(n); if (n.length < 3) return []; return CH.filter(c => typeof c[1] == "number" && nz(c[0]).startsWith(n)).map(c => c[0]); };
 /* Suchfilter: oben vier Schnellfilter und die Genres, alles Weitere unter „Alle Filter“.
-   Der Stand steht auch in der Adresse (/suche?typ=film&genre=…), damit sich eine Suche teilen lässt. */
-const F0 = {kind:"", subs:false, rt:"", genre:-1, mood:-1, year:"", lang:"", land:"", min:0, seen:"", prov:0, status:"", fr:false, anime:false, at:"", season:false, sort:""};
+   Genres, Stimmungen und Anime-Themen lassen sich mehrfach wählen, wie bei „Was schauen wir heute?“.
+   Der Stand steht auch in der Adresse (/suche?typ=film&genre=krimi,thriller), damit sich eine Suche teilen lässt.
+   Die Listen (genres, moods, ats) nie an Ort und Stelle ändern, immer durch eine neue ersetzen: F0 teilt sie sich mit F. */
+const F0 = {kind:"", subs:false, rt:"", genres:[], moods:[], year:"", lang:"", land:"", min:0, seen:"", prov:0, status:"", fr:false, anime:false, ats:[], season:false, sort:""};
 let F = {...F0}, FOPEN = false;
 const FRT = [["u90","Unter 90 Min."],["u120","Unter 2 Std."],["o120","Über 2 Std."]];
 const FYEAR = [["2020","2020er"],["2010","2010er"],["2000","2000er"],["1990","1990er"],["1980","1980er"],["alt","Vor 1980"]];
@@ -759,15 +762,26 @@ const FLAND = [["DE","Deutschland"],["AT","Österreich"],["CH","Schweiz"],["US",
 const ANIME_KW = 210024, FAT = [["207826","Shōnen"],["195668","Seinen"],["206437","Shōjo"],["229074","Josei"],["237451","Isekai"],["9840","Romance"],["9914","Slice of Life"],["6075","Sport"],["10046","Mecha"],["292887","Magical Girl"],["6152","Übernatürlich"],["272553","Psychologisch"]];
 const ANIME_NO = "155477|198385|325693";   // softcore, hentai, erotica: TMDB zählt sie nicht als „adult“
 const FSORT = [["wert","Best bewertet"],["neu","Neueste zuerst"]], CRUNCHY = 283;
-const ANIME_OFF = {anime:false, at:"", season:false, sort:""};
+const ANIME_OFF = {anime:false, ats:[], season:false, sort:""};
 // Anime-Seasons sind Quartale (Winter ab Januar, Frühling ab April …)
 const seasonSpan = () => { const d = new Date(), y = d.getFullYear(), a = Math.floor(d.getMonth() / 3) * 3 + 1, z = n => String(n).padStart(2, "0"); return [`${y}-${z(a)}-01`, `${y}-${z(a + 2)}-${a == 1 || a == 10 ? 31 : 30}`]; };
 const inSeason = d => { const [a, b] = seasonSpan(); return !!d && d >= a && d <= b; };
-const animeToggle = () => F.anime ? {...ANIME_OFF, prov:F.prov == CRUNCHY ? 0 : F.prov} : {anime:true, lang:"", land:"", genre:F.genre > -1 && GENRES[F.genre][1][0] == 16 ? -1 : F.genre};
+const animeToggle = () => F.anime ? {...ANIME_OFF, prov:F.prov == CRUNCHY ? 0 : F.prov} : {anime:true, lang:"", land:"", genres:F.genres.filter(i => GENRES[i][1][0] != 16)};
 // „anime“ oder ein Thema ins Suchfeld getippt: als Filter anbieten
 const animeHits = n => { n = nz(n); if (n.length < 3 || F.anime) return []; return [...("anime".startsWith(n) ? [["", "Anime"]] : []), ...FAT.filter(t => nz(t[1]).startsWith(n) || nz(t[1]).replace("o", "ou").startsWith(n)).map(t => [t[0], "Anime: " + t[1]])]; };
 const slugOf = t => nz(t).replace(/ /g, "-");
-const fCount = () => Object.keys(F0).filter(k => F[k] !== F0[k]).length;
+const fCount = () => Object.keys(F0).reduce((n, k) => n + (Array.isArray(F0[k]) ? F[k].length : F[k] !== F0[k] ? 1 : 0), 0);
+// Jedes gewählte Genre und jede Stimmung ist ein Kriterium: die Genre-Nummern, von denen ein Titel dieser Art eine haben muss
+const critOf = k => { const col = k == "movie" ? 1 : 2; return [...F.genres.map(i => GENRES[i][col]), ...F.moods.map(i => MOODS[i][col])]; };
+const nCrit = () => F.genres.length + F.moods.length;
+const critHits = m => critOf(m.k).filter(c => c.some(g => (m.g || []).includes(g))).length;
+/* Passt ein Titel zu allem? Jedes Kriterium braucht eine eigene Genre-Nummer, solange es noch eine andere zur Wahl hat.
+   Beispiel Serien: „Thriller“ heißt dort Krimi oder Mystery. Mit „Krimi“ zusammen gewählt, muss es also Krimi und Mystery sein, sonst zählte jeder Krimi doppelt. */
+const byLen = cs => [...cs].sort((a, b) => a.length - b.length);
+const critAll = m => { const used = [], has = m.g || []; return byLen(critOf(m.k)).every(c => { const free = c.find(g => has.includes(g) && !used.includes(g)); if (free != null) return used.push(free); return c.length > 0 && c.every(g => used.includes(g)); }); };
+// Mehr als eines gewählt: Titel, die zu allem passen, stehen oben; darunter die, die nur zu einem Teil passen
+const multi = () => nCrit() > 1 || F.ats.length > 1;
+const fNames = () => [...F.ats.map(a => FAT.find(t => t[0] == a)[1]), ...F.genres.map(i => GENRES[i][0]), ...F.moods.map(i => MOODS[i][0])];
 const genreIdx = name => { const id = CH.find(c => c[0] == name)?.[1]; return typeof id == "number" ? GENRES.findIndex(g => g[1].includes(id)) : -1; };
 function searchQS() {
   const p = new URLSearchParams(), n = q.trim();
@@ -775,8 +789,8 @@ function searchQS() {
   if (F.kind) p.set("typ", F.kind == "tv" ? "serie" : "film");
   if (F.subs) p.set("abos", "1");
   if (F.rt) p.set("dauer", F.rt);
-  if (F.genre > -1) p.set("genre", slugOf(GENRES[F.genre][0]));
-  if (F.mood > -1) p.set("stimmung", slugOf(MOODS[F.mood][0]));
+  if (F.genres.length) p.set("genre", F.genres.map(i => slugOf(GENRES[i][0])).join(","));
+  if (F.moods.length) p.set("stimmung", F.moods.map(i => slugOf(MOODS[i][0])).join(","));
   if (F.year) p.set("jahr", F.year);
   if (F.lang) p.set("sprache", F.lang);
   if (F.land) p.set("land", F.land);
@@ -786,38 +800,45 @@ function searchQS() {
   if (F.status) p.set("status", F.status == "run" ? "laeuft" : "beendet");
   if (F.fr) p.set("freunde", "1");
   if (F.anime) p.set("anime", "1");
-  if (F.at) p.set("thema", slugOf(FAT.find(t => t[0] == F.at)[1]));
+  if (F.ats.length) p.set("thema", F.ats.map(a => slugOf(FAT.find(t => t[0] == a)[1])).join(","));
   if (F.season) p.set("season", "aktuell");
   if (F.sort) p.set("sortieren", F.sort);
-  const t = p.toString(); return t ? "?" + t : "";
+  const t = p.toString().replace(/%2C/g, ","); return t ? "?" + t : "";
 }
 // Adresse → Suche. Unbekannte Werte fallen weg; „In meinen Abos“ und „Von Freunden“ gelten nur, wenn es bei dir Abos bzw. ein Konto gibt.
 function readSearchUrl() {
   const p = new URLSearchParams(location.search), has = (l, v) => l.some(x => x[0] == v) ? v : "";
+  // mehrere Werte mit Komma: genre=krimi,thriller
+  const many = (key, find) => [...new Set((p.get(key) || "").split(",").map(find).filter(x => x !== "" && x != null && x !== -1))];
   const nq = (p.get("q") || "").slice(0, 100);
   const nf = {...F0, kind:{film:"movie", serie:"tv"}[p.get("typ")] || "", subs:p.get("abos") == "1" && S.subs?.length > 0, rt:has(FRT, p.get("dauer")),
-    genre:p.get("genre") ? GENRES.findIndex(g => slugOf(g[0]) == p.get("genre")) : -1, mood:p.get("stimmung") ? MOODS.findIndex(m => slugOf(m[0]) == p.get("stimmung")) : -1,
+    genres:many("genre", v => GENRES.findIndex(g => slugOf(g[0]) == v)), moods:many("stimmung", v => MOODS.findIndex(m => slugOf(m[0]) == v)),
     year:has(FYEAR, p.get("jahr")), lang:has(FLANG, p.get("sprache")), land:has(FLAND, p.get("land")), min:[6, 7, 8].includes(+p.get("ab")) ? +p.get("ab") : 0,
     seen:{nein:"no", ja:"yes"}[p.get("gesehen")] || "", prov:/^\d{1,5}$/.test(p.get("dienst") || "") ? +p.get("dienst") : 0, status:{laeuft:"run", beendet:"end"}[p.get("status")] || "", fr:p.get("freunde") == "1" && !!ACC};
-  if (p.get("anime") == "1") Object.assign(nf, {anime:true, at:FAT.find(t => slugOf(t[1]) == p.get("thema"))?.[0] || "", season:p.get("season") == "aktuell", sort:has(FSORT, p.get("sortieren")), lang:"", land:""});
+  if (p.get("anime") == "1") Object.assign(nf, {anime:true, ats:many("thema", v => FAT.find(t => slugOf(t[1]) == v)?.[0]), genres:nf.genres.filter(i => GENRES[i][1][0] != 16), season:p.get("season") == "aktuell", sort:has(FSORT, p.get("sortieren")), lang:"", land:""});
   if (nq.trim() == q.trim() && JSON.stringify(nf) == JSON.stringify(F)) return;   // z. B. zurück aus einem Titel: Treffer bleiben stehen
   q = nq; F = nf; SR = null; srKey = "";
 }
-const FSEL = {"f-genre":["genre", v => v === "" ? -1 : +v], "f-mood":["mood", v => v === "" ? -1 : +v], "f-rt":["rt"], "f-year":["year"], "f-min":["min", v => +v || 0], "f-seen":["seen"], "f-prov":["prov", v => +v || 0], "f-status":["status"], "f-lang":["lang"], "f-land":["land"], "f-at":["at"], "f-sort":["sort"]};
+const FSEL = {"f-year":["year"], "f-min":["min", v => +v || 0], "f-seen":["seen"], "f-prov":["prov", v => +v || 0], "f-status":["status"], "f-lang":["lang"], "f-land":["land"], "f-sort":["sort"]};
 const syncSearchUrl = () => { if (tab == "search" && !sheetFn && location.pathname == "/suche" && location.search != searchQS()) history.replaceState(history.state, "", "/suche" + searchQS()); };
 function setF(patch) { Object.assign(F, patch); SR = null; srKey = ""; render(); syncSearchUrl(); }
-// Ohne Suchwort filtert TMDB selbst („discover“).
-function discParams(k) {
-  const col = k == "movie" ? 1 : 2, g = F.genre > -1 ? GENRES[F.genre][col] : F.mood > -1 ? MOODS[F.mood][col] : null;
-  if (g && !g.length) return null;                                        // dieses Genre gibt es für die Art nicht
+/* Ohne Suchwort filtert TMDB selbst („discover“). TMDB verbindet Genres mit Komma (und) oder Strich (oder), gemischt geht es nicht.
+   all = true: Titel, die zu jedem gewählten Genre, jeder Stimmung und jedem Thema passen. Sonst: Titel, die zu mindestens einem passen. */
+function discParams(k, all) {
+  const crit = critOf(k), have = crit.filter(c => c.length);
+  if (crit.length && (all ? have.length < crit.length : !have.length)) return null;   // dieses Genre gibt es für die Art nicht
   if (k == "tv" && F.rt == "o120" || k == "movie" && (F.status || F.season)) return null;
   const p = {sort_by:"popularity.desc", "vote_count.gte":F.min ? (k == "movie" ? 300 : 150) : 40, include_adult:"false"};
-  if (g) p.with_genres = g.join("|");
+  // „und“: von jedem Kriterium eine eigene Nummer (siehe critAll). „oder“: alle Nummern.
+  const g = []; if (all) { for (const c of byLen(have)) { const x = c.find(x => !g.includes(x)); if (x != null) g.push(x); } } else g.push(...new Set(have.flat()));
+  if (g.length) p.with_genres = g.join(all ? "," : "|");
   if (F.anime) {
-    p.with_original_language = "ja"; p.without_keywords = ANIME_NO; const kw = F.at ? [F.at] : [];
-    if (!g || g.length < 2) p.with_genres = [...new Set([16, ...(g || [])])].join(",");
-    else kw.push(ANIME_KW);   // „eins von mehreren Genres“ und „Animation“ gehen nicht zusammen, dann grenzt das Schlagwort ein
-    if (kw.length) p.with_keywords = kw.join(",");
+    p.with_original_language = "ja"; p.without_keywords = ANIME_NO; let kw = F.ats.join(all ? "," : "|");
+    if (all || g.length < 2) p.with_genres = [...new Set([16, ...g])].join(",");
+    // „eins von mehreren Genres“ und „Animation“ gehen nicht zusammen: dann grenzt das Schlagwort „Anime“ ein.
+    // Bei mehreren Themen geht auch das nicht, dort bleiben Sprache und die Prüfung auf Animation im Browser.
+    else if (F.ats.length < 2) kw = [...F.ats, ANIME_KW].join(",");
+    if (kw) p.with_keywords = kw;
     if (!F.min) p["vote_count.gte"] = F.sort == "wert" ? 100 : F.season || F.sort == "neu" ? 3 : 30;   // Anime haben bei TMDB weniger Stimmen
     if (F.season) [p["air_date.gte"], p["air_date.lte"]] = seasonSpan();
     if (F.sort == "wert") p.sort_by = "vote_average.desc";
@@ -834,12 +855,14 @@ function discParams(k) {
   return p;
 }
 async function discover() {
-  const jobs = (F.kind ? [F.kind] : ["movie", "tv"]).map(k => [k, discParams(k)]).filter(x => x[1]);
+  // Bei Mehrfachauswahl zwei Abfragen je Art: zuerst „passt zu allem“ (zwei Seiten), dann „passt zu einem Teil“ (eine Seite)
+  const m = multi(), jobs = (F.kind ? [F.kind] : ["movie", "tv"]).flatMap(k => m ? [[k, discParams(k, true), [1, 2], true], [k, discParams(k, false), [1], false]] : [[k, discParams(k, false), [1, 2], false]]).filter(x => x[1]);
   let ok = 0;
-  const res = await Promise.all(jobs.map(([k, p]) => Promise.all([1, 2].map(page => api("discover/" + k, {...p, page}).then(d => { ok++; return list(d, k); }).catch(() => []))).then(a => a.flat())));
+  const res = await Promise.all(jobs.map(([k, p, pages]) => Promise.all(pages.map(page => api("discover/" + k, {...p, page}).then(d => { ok++; return list(d, k); }).catch(() => []))).then(a => a.flat())));
   if (jobs.length && !ok) throw new Error("offline");   // keine Antwort: als Fehler melden, nicht als „kein Titel passt“
   const out = [], seen = new Set();
-  for (let i = 0; i < Math.max(0, ...res.map(r => r.length)); i++) for (const r of res) if (r[i] && !seen.has(r[i].id)) { seen.add(r[i].id); out.push(r[i]); }
+  const mix = rs => { for (let i = 0; i < Math.max(0, ...rs.map(r => r.length)); i++) for (const r of rs) if (r[i] && !seen.has(r[i].id)) { seen.add(r[i].id); out.push(r[i]); } };
+  mix(res.filter((r, i) => jobs[i][3])); out.all = new Set(seen); mix(res.filter((r, i) => !jobs[i][3]));
   return out;
 }
 async function friendTitles() {
@@ -861,17 +884,22 @@ async function titleInfo(id) {
 }
 // Filter, die hier im Browser greifen: „Gesehen“ immer; bei Suchwort oder „Von Freunden“ alle (dort filtert TMDB nicht mit).
 async function refine(r, key, local) {
-  const out = await refineAll(r, key, local);
-  return F.sort && srKey == key ? [...out].sort(F.sort == "neu" ? (a, b) => (b.d || b.y || "").localeCompare(a.d || a.y || "") : (a, b) => b.v - a.v) : out;
+  let out = await refineAll(r, key, local);
+  if (F.sort && srKey == key) out = [...out].sort(F.sort == "neu" ? (a, b) => (b.d || b.y || "").localeCompare(a.d || a.y || "") : (a, b) => b.v - a.v);
+  if (!multi() || srKey != key) return out;
+  /* Mehrfachauswahl: oben, was zu allem passt. Mit Suchwort prüft das der Browser (Genres am Titel, Themen aus den nachgeladenen Angaben),
+     sonst gilt die „und“-Abfrage; Genres zählt der Browser dort nach, weil die Abfrage bei Stimmungen nur eine von mehreren Nummern verlangen kann. */
+  const top = m => local ? critAll(m) && F.ats.every(a => INFO[m.id]?.kw.includes(a)) : r.all?.has(m.id) || F.ats.length < 2 && critAll(m);
+  const a = out.filter(top), b = out.filter(m => !top(m)).sort((x, y) => critHits(y) - critHits(x)), res = [...a, ...b];
+  res.top = a.length; return res;
 }
 async function refineAll(r, key, local) {
-  const col = m => m.k == "movie" ? 1 : 2, hasG = (m, ids) => ids.some(g => (m.g || []).includes(g));
+  const hasG = (m, ids) => ids.some(g => (m.g || []).includes(g));
   let out = r.filter(m => F.seen == "no" ? !S.w[m.id] : F.seen == "yes" ? !!S.w[m.id] : true);
-  if (F.genre > -1 && F.mood > -1) out = out.filter(m => hasG(m, MOODS[F.mood][col(m)]));
   if (F.anime) out = out.filter(m => hasG(m, [16]));
   if (!local) return out;
   const y0 = F.year == "alt" ? 0 : +F.year, y1 = F.year == "alt" ? 1979 : +F.year + 9;
-  out = out.filter(m => (!F.kind || m.k == F.kind) && (F.genre < 0 || hasG(m, GENRES[F.genre][col(m)])) && (F.mood < 0 || hasG(m, MOODS[F.mood][col(m)])) && (!F.year || (+m.y >= y0 && +m.y <= y1)) && (!F.min || m.v >= F.min) && !(F.rt == "o120" && m.k == "tv") && !((F.status || F.season) && m.k == "movie"));
+  out = out.filter(m => (!F.kind || m.k == F.kind) && (!nCrit() || critHits(m) > 0) && (!F.year || (+m.y >= y0 && +m.y <= y1)) && (!F.min || m.v >= F.min) && !(F.rt == "o120" && m.k == "tv") && !((F.status || F.season) && m.k == "movie"));
   if (!(F.rt || F.subs || F.prov || F.land || F.lang || F.status || F.anime)) return out;
   out = out.slice(0, 40); SRBUSY = true; renderSearch();
   const todo = [...out]; await Promise.all(Array.from({length:5}, async () => { while (todo.length && srKey == key) await titleInfo(todo.shift().id); }));
@@ -879,7 +907,7 @@ async function refineAll(r, key, local) {
   return out.filter(m => { const i = INFO[m.id]; if (!i) return false; const mv = m.k == "movie";
     return (!F.rt || !mv || (F.rt == "o120" ? i.rn >= 120 : i.rn > 0 && i.rn < (F.rt == "u90" ? 90 : 120))) && (!F.subs || i.pv.some(p => S.subs.includes(p))) && (!F.prov || i.pv.includes(F.prov))
       && (!F.land || i.oc.includes(F.land)) && (!F.lang || i.ol == F.lang) && (!F.status || (F.status == "run" ? i.st == "Returning Series" : /Ended|Cancel/.test(i.st)))
-      && (!F.anime || i.ol == "ja") && (!F.at || i.kw.includes(F.at)) && (!F.season || i.air.some(inSeason)); });
+      && (!F.anime || i.ol == "ja") && (!F.ats.length || F.ats.some(a => i.kw.includes(a))) && (!F.season || i.air.some(inSeason)); });
 }
 function loadSearch() {
   const n = q.trim(), fc = fCount(), key = n + "|" + JSON.stringify(F);
@@ -892,7 +920,7 @@ function loadSearch() {
     : fc ? discover() : api("trending/all/day").then(d => list(d));
   p.then(r => refine(r, key, !!(n || F.fr))).then(r => {
     if (srKey != key) return;
-    SR = r; r.forEach(DETmeta);
+    SR = r; SRN = r.top ?? -1; r.forEach(DETmeta);
     // Nichts wirklich Passendes? Dann nach ähnlich geschriebenen Titeln suchen
     const nn = nz(n);
     if (!fc && n.length >= 3 && !r.slice(0, 5).some(m => m.vc >= 150 && (simTo(n, m) >= .8 || nz(m.t).includes(nn) || nz(m.ot).includes(nn)))) {
@@ -902,12 +930,12 @@ function loadSearch() {
       }, 700);
     }
     renderSearch();
-  }).catch(() => { if (srKey == key) { SR = []; SRBUSY = false; SRERR = true; renderSearch(); } });
+  }).catch(() => { if (srKey == key) { SR = []; SRN = -1; SRBUSY = false; SRERR = true; renderSearch(); } });
 }
 const searchAgain = () => { srKey = ""; SR = null; SRERR = false; renderSearch(); loadSearch(); };
 function resHtml() {
   const n = q.trim(), fc = fCount();
-  const gh = n && F.genre < 0 ? genreHits(q) : [];
+  const gh = n ? genreHits(q).filter(g => !F.genres.includes(genreIdx(g))) : [];
   const ah = n ? animeHits(q) : [];
   const gen = gh.length || ah.length ? `<div class="chips" style="padding-top:4px"><span class="note" style="align-self:center">Genre:</span>${ah.map(([v, t]) => `<button class="chip" data-gan="${v}">${esc(t)}</button>`).join("")}${gh.map(g => `<button class="chip" data-gf="${esc(g)}" data-clearq>${esc(g)}</button>`).join("")}</div>` : "";
   const per = n && !fc && SRP?.length ? `<div class="sec"><h2>Personen</h2></div><ul class="people">${SRP.map(p => `<li><button class="person" data-person="${p.id}"><img src="${IMG}w185${esc(p.profile_path)}" alt="" width="64" height="64" loading="lazy"><b>${esc(p.name)}</b><span>${esc((p.known_for || []).map(k => k.title || k.name).filter(Boolean).slice(0, 2).join(", "))}</span></button></li>`).join("")}</ul>` : "";
@@ -921,24 +949,38 @@ function resHtml() {
   const pg = k => `<a class="more" href="${k == "tv" ? "/serien" : "/filme"}" data-tab="${k == "tv" ? "series" : "movies"}">${k == "tv" ? "Serien" : "Filme"} entdecken ›</a>`;
   const pages = n ? "" : !fc ? `<div class="morel">${pg("movie")}${pg("tv")}</div>` : fc == 1 && F.kind ? `<div class="morel">${pg(F.kind)}</div>` : "";
   if (!SR.length && !per) return gen + (fix || (fc ? `<p class="empty" role="status">${F.fr && !n ? "Deine Freunde haben dazu noch nichts bewertet oder in einer öffentlichen Liste." : "Kein Titel passt zu diesen Filtern."}</p><p style="text-align:center;margin:0"><button class="chip" data-freset>Filter zurücksetzen</button></p>` : `<p class="empty" role="status">Nichts gefunden. Prüfe die Schreibweise oder suche nach einer Person oder einem Genre.</p>`));
+  if (SRN >= 0 && SR.length) {
+    // Mehrfachauswahl: erst, was zu allem passt, dann der Rest
+    const nm = fNames(), und = nm.length <= 3 ? nm.slice(0, -1).join(", ") + " und " + nm.at(-1) : "Passt zu allem", rest = SR.slice(SRN);
+    return cnt + gen + (SRN ? `<div class="sec"><h2>${esc(und)}</h2></div>` + g(SR.slice(0, SRN)) : `<p class="note" style="margin:14px 0 0">Kein Titel passt zu allem, was du gewählt hast. Diese passen zu einem Teil davon.</p>`) +
+      (rest.length ? (SRN ? `<div class="sec"><h2>${nm.length == 2 ? "Nur eines davon" : "Nur ein Teil davon"}</h2></div>` : "") + g(rest) : "") + per;
+  }
   return cnt + gen + pages + fix + (SR.length ? (fix ? `<div class="sec"><h2>Weitere Treffer</h2></div>` : n ? `<div class="sec"><h2>Filme und Serien</h2></div>` : "") + g(SR) : "") + per;
 }
 const renderSearch = () => { const r = $("res"); if (r) paint(r, resHtml()); };
 function fPanel() {
   const sel = (id, label, opts, val, first = "Egal") => `<div class="lbar"><label for="${id}">${label}</label><select class="field" id="${id}"><option value="">${first}</option>${opts.map(([v, t]) => `<option value="${v}"${String(val) === String(v) ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></div>`;
+  // Gleiche Ansicht wie „Was schauen wir heute?“: Gruppen mit Knöpfen, mehrere auf einmal wählbar
+  const chip = (attr, v, on, txt) => `<button class="chip${on ? " a" : ""}" ${attr}="${v}" aria-pressed="${on}">${on ? "✓ " : ""}${txt}</button>`;
+  const step = (t, body) => `<fieldset class="step"><legend>${t}</legend><div class="chips">${body}</div></fieldset>`;
   return `<div class="fpanel" id="fpanel" role="group" aria-label="Alle Filter">
-   ${F.anime ? sel("f-at", "Thema", FAT, F.at) + sel("f-sort", "Sortieren", FSORT, F.sort, "Beliebteste zuerst") : ""}
-   ${sel("f-genre", "Genre", GENRES.map((g, i) => [i, g[0]]), F.genre > -1 ? F.genre : "")}
-   ${sel("f-mood", "Stimmung", MOODS.map((m, i) => [i, m[0]]), F.mood > -1 ? F.mood : "")}
-   ${sel("f-rt", "Laufzeit", FRT, F.rt)}
+   <p class="note">Mehrfachauswahl ist möglich. Was zu allem passt, steht oben.</p>
+   ${F.anime ? step("Anime-Themen", FAT.map(t => chip("data-fat", t[0], F.ats.includes(t[0]), esc(t[1]))).join("")) : ""}
+   ${step("Genre", GENRES.map((g, i) => F.anime && g[1][0] == 16 ? "" : chip("data-fg", i, F.genres.includes(i), g[0])).join(""))}
+   ${step("Stimmung", MOODS.map((m, i) => chip("data-fm", i, F.moods.includes(i), esc(m[0]))).join(""))}
+   ${step("Laufzeit", FRT.map(t => chip("data-frt", t[0], F.rt == t[0], t[1])).join(""))}
+   <fieldset class="step"><legend>Weitere Filter</legend><div class="fsel">
+   ${F.anime ? sel("f-sort", "Sortieren", FSORT, F.sort, "Beliebteste zuerst") : ""}
    ${sel("f-year", "Jahr", FYEAR, F.year)}
    ${sel("f-min", "Bewertung", [[6, "Ab 6 von 10"], [7, "Ab 7 von 10"], [8, "Ab 8 von 10"]], F.min || "")}
    ${sel("f-seen", "Gesehen", [["no", "Noch nicht gesehen"], ["yes", "Schon gesehen"]], F.seen, "Alle")}
    ${sel("f-prov", "Anbieter", (PROVS || []).map(p => [p.provider_id, p.provider_name]), F.prov || "")}
    ${sel("f-status", "Serien", [["run", "Läuft noch"], ["end", "Abgeschlossen"]], F.status)}
    ${F.anime ? "" : sel("f-lang", "Sprache", FLANG, F.lang) + sel("f-land", "Land", FLAND, F.land)}
+   </div></fieldset>
    ${ACC && FRIENDS?.length ? `<button class="li card" data-ffr role="switch" aria-checked="${F.fr}"><div class="m"><b>Von Freunden</b><span>Nur Titel, die Freunde bewertet oder in einer öffentlichen Liste haben</span></div><span class="sw${F.fr ? " on" : ""}"></span></button>` : ""}
-   <div class="fbtns">${fCount() ? `<button class="chip" data-freset>Zurücksetzen</button>` : ""}<button class="chip" data-fshare>Suche teilen</button></div></div>`;
+   <div class="fbtns">${fCount() ? `<button class="chip" data-freset>Zurücksetzen</button>` : ""}<button class="chip" data-fshare>Suche teilen</button></div>
+   <button class="btn big" data-fdone>Treffer zeigen</button></div>`;
 }
 async function shareSearch() {
   const url = location.origin + "/suche" + searchQS();
@@ -948,12 +990,16 @@ async function shareSearch() {
 function pSearch() {
   loadSearch();
   const fc = fCount(), ch = (attr, on, t) => `<button class="chip${on ? " a" : ""}" ${attr} aria-pressed="${!!on}">${t}</button>`;
+  const quick = CH.filter(c => typeof c[1] == "number").map(c => genreIdx(c[0]));
   return head() + `<h1 class="sr">Suche</h1><form role="search" class="search" onsubmit="return false"><label for="q" class="sr">Film, Serie, Person oder Genre suchen</label>${ic("search",20)}<input id="q" type="search" placeholder="Film, Serie, Person oder Genre" value="${esc(q)}" autocomplete="off" enterkeyhint="search" aria-controls="res"></form>` +
    `<div class="chips" id="gfchips"><button class="chip fall${FOPEN ? " o" : ""}" data-fopen aria-expanded="${FOPEN}">${ic("filter",16)} Alle Filter${fc ? " · " + fc : ""}</button>` +
      ch('data-fq="movie"', F.kind == "movie", "Filme") + ch('data-fq="tv"', F.kind == "tv", "Serien") + ch('data-fq="anime"', F.anime, "Anime") + ch('data-fq="subs"', F.subs, "In meinen Abos") + ch('data-fq="u120"', F.rt == "u120", "Unter 2 Std.") +
-     CH.filter(c => typeof c[1] == "number" && (!F.anime || F.genre > -1 && F.genre == genreIdx(c[0]))).map(c => ch(`data-gf="${esc(c[0])}"`, F.genre > -1 && F.genre == genreIdx(c[0]), esc(c[0]))).join("") + `</div>` +
+     // Sind „Alle Filter“ offen, stehen Genres, Stimmungen und Themen dort: hier wären sie doppelt.
+     // Was dort gewählt wurde und hier keinen eigenen Knopf hat, steht sonst vorn: so sieht man es und bekommt es mit einem Tipp wieder weg
+     (FOPEN ? "" : F.genres.filter(i => !quick.includes(i)).map(i => ch(`data-fg="${i}"`, true, GENRES[i][0])).join("") + F.moods.map(i => ch(`data-fm="${i}"`, true, esc(MOODS[i][0]))).join("") +
+     CH.filter(c => typeof c[1] == "number" && (!F.anime || F.genres.includes(genreIdx(c[0])))).map(c => ch(`data-gf="${esc(c[0])}"`, F.genres.includes(genreIdx(c[0])), esc(c[0]))).join("")) + `</div>` +
    (F.anime ? `<div class="chips ani" id="anichips" role="group" aria-label="Anime-Filter">` + ch('data-fq="season"', F.season, "Aktuelle Season") + ch('data-fq="crunchy"', F.prov == CRUNCHY, "Crunchyroll") +
-     FAT.map(t => ch(`data-fat="${t[0]}"`, F.at == t[0], esc(t[1]))).join("") + `</div>` : "") +
+     (FOPEN ? "" : FAT.map(t => ch(`data-fat="${t[0]}"`, F.ats.includes(t[0]), esc(t[1]))).join("")) + `</div>` : "") +
    (FOPEN ? fPanel() : "") +
    `<div id="res" aria-live="polite">${resHtml()}</div>`;
 }
@@ -2831,7 +2877,7 @@ document.addEventListener("click", e => {
   if ("sretry" in d) return searchAgain();
   if (d.scroll) { const r = b.parentNode.querySelector(".row"); r?.scrollBy({left:+d.scroll * (r.clientWidth - 14), behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); return; }
   if ("undo" in d) { const u = UNDO; UNDO = null; $("toast").classList.remove("o", "act"); u?.(); return; }
-  if (d.genre) { F = {...F0, kind:"movie", genre:genreIdx(d.genre)}; q = ""; SR = null; srKey = ""; return goTab("search", true); }
+  if (d.genre) { F = {...F0, kind:"movie", genres:[genreIdx(d.genre)].filter(i => i > -1)}; q = ""; SR = null; srKey = ""; return goTab("search", true); }
   if ("fopen" in d) { FOPEN = !FOPEN; render(); if (FOPEN && !PROVS) loadProvs().then(() => { if (tab == "search" && FOPEN && !sheetFn) render(); }); return; }
   if (d.fq) {
     if (d.fq == "subs") { if (!S.subs?.length) { toast("Wähle zuerst deine Abos"); open(dSubs); return loadProvs(); } return setF({subs:!F.subs}); }
@@ -3005,9 +3051,14 @@ document.addEventListener("click", e => {
   }
   if ("ragain" in d && ROOM) { const id = ROOM.id; srv("roomAgain", {id}).then(x => { ROOM = x.room; refreshSheet(); $("pane").scrollTop = 0; loadRooms(); }).catch(e => toast(e.message)); return; }
   if ("rleave" in d && ROOM) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich verlassen?"; return; } const id = ROOM.id; srv("leaveRoom", {id}).then(() => { ROOM = null; ROOMS = (ROOMS || []).filter(r => r.id != id); close(); loadRooms(); }).catch(e => toast(e.message)); return; }
-  if (d.fat) return setF({at:F.at == d.fat ? "" : d.fat});
-  if ("gan" in d) { q = ""; if ($("q")) $("q").value = ""; return setF({...animeToggle(), at:d.gan}); }
-  if (d.gf) { const i = genreIdx(d.gf), cq = "clearq" in d; if (cq) { q = ""; if ($("q")) $("q").value = ""; } return setF({genre:F.genre == i && !cq ? -1 : i}); }
+  if (d.fat) return setF({ats:tog(F.ats, d.fat)});
+  if ("gan" in d) { q = ""; if ($("q")) $("q").value = ""; return setF({...animeToggle(), ats:d.gan ? [d.gan] : []}); }
+  if (d.gf) { const i = genreIdx(d.gf), cq = "clearq" in d; if (i < 0) return; if (cq) { q = ""; if ($("q")) $("q").value = ""; } return setF({genres:cq ? [...new Set([...F.genres, i])] : tog(F.genres, i)}); }
+  if (d.fg) return setF({genres:tog(F.genres, +d.fg)});
+  if (d.fm) return setF({moods:tog(F.moods, +d.fm)});
+  if (d.frt) return setF({rt:F.rt == d.frt ? "" : d.frt});
+  // „Treffer zeigen“: Filter zuklappen, die Treffer stehen dann direkt unter der Knopfreihe
+  if ("fdone" in d) { FOPEN = false; render(); scrollTo(0, 0); return document.querySelector("[data-fopen]")?.focus({preventScroll:true}); }
   if ("towhere" in d) { const w = $("where"); w?.scrollIntoView({block:"start", behavior:"smooth"}); w?.focus({preventScroll:true}); return; }
   if (d.detretry) { delete DET[d.detretry]; refreshSheet(); return loadDetail(d.detretry); }
   if (d.person) { PERSON = null; open(dPerson, null, null, false, true); const vk = VKEY; api("person/" + d.person, {append_to_response:"combined_credits"}).then(p => p, () => ({_err:true})).then(p => { if (VKEY == vk) { PERSON = p; refreshSheet(); } else if (VIEWS.has(vk)) VIEWS.get(vk).person = p; }); return; }
