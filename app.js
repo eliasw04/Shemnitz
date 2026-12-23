@@ -149,6 +149,7 @@ const save = () => {
 };
 
 let tab = "start", q = "", sheetFn = null, sheetId = null;
+let DEPTH = 1, VKEY = null, VN = 0, ALLOFF = false;   // offene Fenster übereinander, siehe open()
 /* ---------- Adressen ---------- */
 const TABPATH = {start:"/", search:"/suche", lists:"/meine", friends:"/freunde", vote:"/abstimmen", movies:"/filme", series:"/serien"};
 const PATHTAB = Object.fromEntries(Object.entries(TABPATH).map(([k, v]) => [v, k]));
@@ -572,7 +573,7 @@ function loadRow(key) {
     .catch(() => { ROWS[key] = had?.items ? {items:had.items} : {err:true}; }).finally(renderSoon);
 }
 const errBox = (txt, attr) => `<div class="card errb" role="alert"><span>${esc(txt)}</span><button class="btn g" ${attr}>${ic("refresh",18)} Erneut versuchen</button></div>`;
-const rowWrap = (key, label, html) => `<div class="rw"><button class="arr" data-scroll="-1" data-row="${key}" aria-label="Vorherige Titel: ${esc(label)}">${ic("back",20)}</button><div class="row" id="row-${key}">${html}</div><button class="arr r" data-scroll="1" data-row="${key}" aria-label="Nächste Titel: ${esc(label)}">${ic("back",20)}</button></div>`;
+const rowWrap = (key, label, html, cls) => `<div class="rw"><button class="arr" data-scroll="-1" data-row="${key}" aria-label="Vorherige Titel: ${esc(label)}">${ic("back",20)}</button><div class="row${cls ? " " + cls : ""}" id="row-${key}">${html}</div><button class="arr r" data-scroll="1" data-row="${key}" aria-label="Nächste Titel: ${esc(label)}">${ic("back",20)}</button></div>`;
 // Eine Reihe mit Überschrift, höchstens 12 Titeln und „Alle anzeigen“
 function rowSec(key, o = {}) {
   const L = LD[key], t = o.t || L.t, sub = o.sub ?? L.sub;
@@ -942,16 +943,16 @@ function pMine() {
 function pLists() {
   const allSeen = MINE.gesehen.ids(), mchips = starChips(allSeen), seen = mineIds("gesehen"), wl = MINE.merkliste.ids();
   // Reihen zeigen höchstens 20 Titel (sonst wird die Seite bei vielen Titeln schwer und hakt), alle stehen unter „Alle anzeigen“.
-  const strip = (ids, emp) => ids.length ? `<div class="row">${ids.slice(0, 20).map(i => tile(S.meta[i], S.r[i] ? stars(S.r[i]) : "")).join("")}</div>` : `<p class="empty">${emp}</p>`;
+  const strip = (key, ids, emp) => ids.length ? rowWrap(key, MINE[key].t, ids.slice(0, 20).map(i => tile(S.meta[i], S.r[i] ? stars(S.r[i]) : "")).join("")) : `<p class="empty">${emp}</p>`;
   const sec = (key, n, note) => `<div class="sec"><div><h2>${MINE[key].t}</h2><p${note ? ' aria-live="polite"' : ""}>${note || n + " Titel"}</p></div>${n > 3 ? `<a class="more" href="/liste/${key}" data-all="${key}">Alle anzeigen<span class="sr"> (${MINE[key].t})</span></a>` : ""}</div>`;
   const yr = new Date().getFullYear(), wa = watching().filter(([id]) => S.st?.[id] != "a").sort((a, b) => (S.st?.[a[0]] ? 1 : 0) - (S.st?.[b[0]] ? 1 : 0)), fp = fpList();
   return head(`<button class="btn" data-newlist>${ic("plus",18)} Liste</button>`) + `<h1 class="sr">Bibliothek: deine Filme und Serien</h1>` +
    `<div class="btns" style="margin-top:4px"><button class="card tonight" data-year style="flex:1"><span>${ic("chart",26)}</span><span><b>Dein Jahr ${yr}</b><span class="note">Stunden, Genres, Highlights</span></span></button><button class="card tonight" data-subs style="flex:1"><span>${ic("tv",26)}</span><span><b>Meine Abos</b><span class="note">${S.subs?.length ? S.subs.length + " ausgewählt" : "Noch keine gewählt"}</span></span></button></div>` +
    `<button class="card tonight" data-myprof><span>${ic("user",26)}</span><span><b>Mein Profil</b><span class="note">Lieblingsfilme und Lieblingsserien, Bewertungen, Genres</span></span></button>` +
-   (STANDALONE ? "" : `<button class="card tonight" data-home><span>${ic("phone",26)}</span><span><b>Als App speichern</b><span class="note">Shemflix auf den Home-Bildschirm legen</span></span></button>`) + (wa.length ? `<div class="sec"><h2>Serien, die du schaust</h2></div><div class="row">${wa.map(([id, e]) => tile(S.meta[id], (S.st?.[id] ? "Pausiert · " : "") + (e.e == 0 ? `Weiter mit Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`))).join("")}</div>` : "") +
-   sec("gesehen", seen.length, allSeen.length ? starNote(seen.length, allSeen.length) : "") + mchips + (seen.length ? strip(seen) : allSeen.length ? `<p class="empty">Du hast keinen Titel ${STARTXT[MSTAR]}.</p>` : `<div class="card emptyc"><p style="margin:0">Du hast noch nichts als gesehen markiert. Bewerte ein paar Filme, die du kennst, dann werden deine Empfehlungen persönlich.</p><a class="btn" href="/liste/top-filme" data-all="top-filme">Erste Titel bewerten</a></div>`) +
-   sec("merkliste", wl.length) + strip(wl, "Hier landet alles, was du noch schauen willst. Tippe bei einem Titel auf „Merken“. Das geht auch ohne Konto.") +
-   (fp.length ? `<div class="sec"><div><h2>Personen, denen du folgst</h2><p>${fp.length == 1 ? "1 Person" : fp.length + " Personen"}</p></div></div><div class="row prow">${fp.map(([pid, x]) => `<button class="pav" data-person="${esc(pid)}">${x.p ? `<img src="${IMG}w185${esc(x.p)}" alt="" width="64" height="64" loading="lazy">` : `<span class="pph" aria-hidden="true">${ic("user",26)}</span>`}<b>${esc(x.n)}</b>${fpDept(x.d) ? `<span>${fpDept(x.d)}</span>` : ""}</button>`).join("")}</div>` : "") +
+   (STANDALONE ? "" : `<button class="card tonight" data-home><span>${ic("phone",26)}</span><span><b>Als App speichern</b><span class="note">Shemflix auf den Home-Bildschirm legen</span></span></button>`) + (wa.length ? `<div class="sec"><h2>Serien, die du schaust</h2></div>${rowWrap("schaust", "Serien, die du schaust", wa.map(([id, e]) => tile(S.meta[id], (S.st?.[id] ? "Pausiert · " : "") + (e.e == 0 ? `Weiter mit Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`))).join(""))}` : "") +
+   sec("gesehen", seen.length, allSeen.length ? starNote(seen.length, allSeen.length) : "") + mchips + (seen.length ? strip("gesehen", seen) : allSeen.length ? `<p class="empty">Du hast keinen Titel ${STARTXT[MSTAR]}.</p>` : `<div class="card emptyc"><p style="margin:0">Du hast noch nichts als gesehen markiert. Bewerte ein paar Filme, die du kennst, dann werden deine Empfehlungen persönlich.</p><a class="btn" href="/liste/top-filme" data-all="top-filme">Erste Titel bewerten</a></div>`) +
+   sec("merkliste", wl.length) + strip("merkliste", wl, "Hier landet alles, was du noch schauen willst. Tippe bei einem Titel auf „Merken“. Das geht auch ohne Konto.") +
+   (fp.length ? `<div class="sec"><div><h2>Personen, denen du folgst</h2><p>${fp.length == 1 ? "1 Person" : fp.length + " Personen"}</p></div></div>${rowWrap("personen", "Personen, denen du folgst", fp.map(([pid, x]) => `<button class="pav" data-person="${esc(pid)}">${x.p ? `<img src="${IMG}w185${esc(x.p)}" alt="" width="64" height="64" loading="lazy">` : `<span class="pph" aria-hidden="true">${ic("user",26)}</span>`}<b>${esc(x.n)}</b>${fpDept(x.d) ? `<span>${fpDept(x.d)}</span>` : ""}</button>`).join(""), "prow")}` : "") +
    `<div class="sec"><h2>Meine Listen</h2></div>` + (ACC && SLINV.length ? `<div class="list" style="margin-bottom:10px">${SLINV.map(slInvCard).join("")}</div>` : "") + `<div class="list">${S.lists.map(l => `<button class="card li" data-list="${l.id}"><div style="display:flex">${l.items.slice(0, 3).map(i => S.meta[i]).filter(Boolean).map((m, k) => `<div style="width:44px;margin-left:${k ? -18 : 0}px">${poster(m)}</div>`).join("") || `<div class="av" style="background:var(--card2);color:var(--mute)">${ic("list",20)}</div>`}</div><div class="m"><b>${esc(l.n)}</b><span>${l.items.length} Titel · ${l.pub ? (privOn() ? "nur für dich (Profil privat)" : "öffentlich") : "privat"}</span></div>${ic(l.pub && !privOn() ? "globe" : "lock", 18)}</button>`).join("")}${ACC ? (SL || []).map(slCard).join("") : ""}</div>` +
    `<div style="margin-top:22px"></div>` + `<button class="card tonight" data-import><span>${ic("upload",26)}</span><span><b>Filme importieren</b><span class="note">Aus deinen Notizen oder anderen Film-Apps wie Letterboxd oder IMDb</span></span></button>` +
    `<p class="note expl"><button class="lk" data-export>Meine Daten exportieren</button><span>Als Tabelle (CSV): Bewertungen, Rezensionen, Listen und Merkliste.</span></p>`;
@@ -1024,8 +1025,9 @@ function pFriends() {
 const CCS = [["DE","Deutschland"],["AT","Österreich"],["CH","Schweiz"],["NL","Niederlande"],["FR","Frankreich"],["IT","Italien"],["ES","Spanien"],["GB","Großbritannien"],["US","USA"]];
 const CC = () => S.cc || "DE";
 const ccName = c => (CCS.find(x => x[0] == c) || [c, c])[1];
+const titleMeta = id => { const m = meta(id); if (m) setMeta(`${m.t}${m.y ? ` (${m.y})` : ""} - ${kindName(m)} - Shemflix`, (DET[id]?.overview || "").slice(0, 155)); };
 async function loadDetail(id) {
-  if (DET[id] && !DET[id]._err) return;
+  if (DET[id] && !DET[id]._err) { if (sheetId == id) titleMeta(id); return; }
   const k = kindOf(id), n = numOf(id);
   try {
     let d = await api(k + "/" + n, {append_to_response:"watch/providers,external_ids,videos,credits,recommendations," + (k == "tv" ? "content_ratings" : "release_dates"), include_video_language:"de,en"});
@@ -1037,7 +1039,7 @@ async function loadDetail(id) {
     if (S.meta[id]) { S.meta[id].rn = d.runtime || 0; S.meta[id].er = d.episode_run_time?.[0] || 0; save(); }
     if (sheetId == id) {
       if (/^\/(film|serie)\//.test(location.pathname) && location.pathname != hrefOf(m)) history.replaceState(history.state, "", hrefOf(m));
-      setMeta(`${m.t}${m.y ? ` (${m.y})` : ""} - ${kindName(m)} - Shemflix`, (d.overview || "").slice(0, 155));
+      titleMeta(id);
     }
     const imdb = d.external_ids?.imdb_id;
     if (imdb) fetch("/api/ratings?v=2&imdb=" + imdb).then(r => r.json()).then(x => { RAT[id] = x.ratings || []; AWD[id] = {won:x.oscars || 0, nom:x.oscarNoms || 0}; if (x.oscars) OSCN[id] = x.oscars; if (sheetId == id) refreshSheet(); }).catch(() => {});
@@ -1112,9 +1114,12 @@ const soRow = (name, tg) => {
 // Kritik eines Freundes als Karte (Startseite)
 const rvCard = it => { const m = meta(it.id) || it.m; return `<div class="card li" style="align-items:flex-start"><button data-open="${esc(it.id)}" aria-label="${esc(m.t)} öffnen" style="width:44px;flex:none">${poster(m)}</button><div class="m"><button data-open="${esc(it.id)}" class="rvt"><b>${esc(m.t)}</b><span>${esc(it.f)}${it.t ? " · " + agoT(it.t) : ""}</span>${it.r ? stars(it.r) : ""}</button>${rvHtml(it.f + it.id, it, it.id)}${soRow(it.f, it.id)}</div></div>`; };
 let RVALL = false;
+// Oben auf Titel- und Personenseiten: links ein Pfeil (ein Schritt zurück), rechts ein kleines X (alles zu). Das X gibt es erst,
+// wenn mehr als ein Fenster übereinanderliegt (z. B. nach dem zweiten Titel), vorher täte es dasselbe wie der Pfeil. Beide bleiben beim Scrollen stehen.
+const navBtns = () => `<div class="nb"><button class="nbk" data-close aria-label="Zurück" title="Zurück">${ic("back",20)}</button>${DEPTH > 1 ? `<button class="nbx" data-closeall aria-label="Ganz schließen" title="Ganz schließen">${ic("x",16)}</button>` : ""}</div>`;
 function dFilm(id) {
   const m = meta(id) || {id, k:kindOf(id), t:"", y:"", g:[], p:"", b:"", v:0}, d = DET[id], r = S.r[id] || 0, tv = m.k == "tv";
-  if (d?._err) return `<div class="db" style="padding-top:22px"><button class="x" data-close aria-label="Schließen" style="background:var(--card2);color:var(--ink)">${ic("x",20)}</button>
+  if (d?._err) return navBtns() + `<div class="db navp">
     <h2>${d._404 ? "Diesen Titel gibt es nicht" : "Konnte nicht geladen werden"}</h2><p>${d._404 ? "Vielleicht ist der Link veraltet." : "Bitte prüfe deine Internetverbindung."}</p>
     ${d._404 ? "" : `<button class="btn" data-detretry="${id}">${ic("refresh",18)} Erneut versuchen</button>`}</div>`;
   const inL = S.lists.filter(l => l.items.includes(id)), fav = favHas(id), rw = rvOf(id), longOpen = RVL == id;
@@ -1156,7 +1161,7 @@ function dFilm(id) {
     ...(dirs.length ? [[tv ? "Idee" : "Regie", dirs.join(", "), dirHtml]] : []),
     ...(OSCN[id] ? [["Auszeichnungen", oscTxt(OSCN[id]) + " gewonnen"]] : AWD[id]?.nom ? [["Auszeichnungen", `Für ${oscTxt(AWD[id].nom)} nominiert`]] : []),
   ];
-  return `<div class="dh"><div class="bg">${m.b ? `<img src="${IMG}w780${esc(m.b)}" alt="" fetchpriority="high">` : art(m)}</div><button class="x" data-close aria-label="Schließen">${ic("x",20)}</button><div style="width:110px;flex:none;z-index:1">${poster(m, "", "110px")}</div><div class="tx"><h2>${esc(title)}</h2>${soon ? `<p class="soonb">Noch nicht veröffentlicht${date ? " · ab " + fmtDate(date) : ""}</p>` : ""}${OSCN[id] ? `<p class="osc oscb">${ic("award",14)}${OSCN[id] > 1 ? OSCN[id] + " Oscars gewonnen" : "Oscar-Gewinner"}</p>` : ""}${sea ? `<p class="seab">${ic("layers",14)}${sea}</p>` : tv && !d ? `<p class="seab ld" aria-hidden="true">&nbsp;</p>` : ""}<p class="tag">${[m.y || date.slice(0, 4), kindName(m), len, fsk ? "FSK " + fsk : ""].filter(Boolean).map(esc).join(" · ")}</p><p class="tag">${esc(gen.join(", "))}</p></div></div>
+  return navBtns() + `<div class="dh"><div class="bg">${m.b ? `<img src="${IMG}w780${esc(m.b)}" alt="" fetchpriority="high">` : art(m)}</div><div style="width:110px;flex:none;z-index:1">${poster(m, "", "110px")}</div><div class="tx"><h2>${esc(title)}</h2>${soon ? `<p class="soonb">Noch nicht veröffentlicht${date ? " · ab " + fmtDate(date) : ""}</p>` : ""}${OSCN[id] ? `<p class="osc oscb">${ic("award",14)}${OSCN[id] > 1 ? OSCN[id] + " Oscars gewonnen" : "Oscar-Gewinner"}</p>` : ""}${sea ? `<p class="seab">${ic("layers",14)}${sea}</p>` : tv && !d ? `<p class="seab ld" aria-hidden="true">&nbsp;</p>` : ""}<p class="tag">${[m.y || date.slice(0, 4), kindName(m), len, fsk ? "FSK " + fsk : ""].filter(Boolean).map(esc).join(" · ")}</p><p class="tag">${esc(gen.join(", "))}</p></div></div>
   <div class="db">
   <div class="btns">${soon ? "" : `<button class="btn${S.w[id] ? " on" : ""}" data-w="${id}" aria-pressed="${!!S.w[id]}">${ic(S.w[id] ? "check" : "eye", 18)} ${S.w[id] ? "Gesehen" : "Als gesehen abhaken"}</button>`}<button class="btn g${S.wl[id] ? " on" : ""}" data-wl="${id}" aria-pressed="${!!S.wl[id]}">${ic("book",18)} ${S.wl[id] ? "Gemerkt" : "Merken"}</button><button class="btn g" data-towhere>${ic("tv",18)} Wo ansehen?</button></div>
   ${recCard(id)}
@@ -1289,9 +1294,9 @@ function chSearch() {
     } catch (e) { if ($("chres") && $("chq")?.value.trim() == q) $("chres").innerHTML = `<p class="note" role="alert" style="margin:6px 2px">Die Suche hat gerade keine Antwort bekommen. Bitte versuch es noch einmal.</p>`; }
   }, 250);
 }
-async function openChat(id) {
+async function openChat(id, fromRoute) {
   CHAT = CHATL?.find(c => c.id == id && c.msgs) || null;
-  open(dChat);
+  open(dChat, null, null, fromRoute);
   // Wer schnell den Chat wechselt, darf nicht die späte Antwort des vorigen sehen: Nur der zuletzt geöffnete (POLLN) darf anzeigen und nachladen.
   const my = ++POLLN;
   const load = async first => { try { const {chat} = await srv("chat", {id}); if (my != POLLN || SENDING[id] && CHAT) return; const same = JSON.stringify(CHAT) == JSON.stringify(chat); CHAT = chat; if (sheetFn == dChat && !same) { const p = $("pane"), atEnd = first || p.scrollTop + p.clientHeight > p.scrollHeight - 80; refreshSheet(); if (atEnd) p.scrollTop = 1e6; } } catch (e) { if (my == POLLN && (first || !e.net)) toast(e.message); } };
@@ -1467,7 +1472,7 @@ function groupWatched(c) {
   if (!w.length) return "";
   // Bewertungen zu einem Titel zusammennehmen (er kann mehrmals vorgeschlagen worden sein)
   const avg = id => { const v = c.msgs.filter(x => x.film == id).flatMap(x => Object.values(x.gr || {})); return v.length ? "Ø " + String(Math.round(v.reduce((a, b) => a + b, 0) / v.length * 10) / 10).replace(".", ",") + " ★" : ""; };
-  return `<div style="padding:10px 16px 0"><div class="note" style="margin-bottom:6px">Zusammen geschaut</div><div class="row">${w.map(x => { const m = meta(x.film) || x.m; return m ? tile(m, avg(x.film)) : ""; }).join("")}</div></div>`;
+  return `<div style="padding:10px 16px 0"><div class="note" style="margin-bottom:6px">Zusammen geschaut</div>${rowWrap("zusammen", "Zusammen geschaut", w.map(x => { const m = meta(x.film) || x.m; return m ? tile(m, avg(x.film)) : ""; }).join(""))}</div>`;
 }
 // Die Liste „Mit … geschaut“ enthält die Vorschläge aus dem Chat, die alle gesehen haben. Selbst hinzugefügte Titel bleiben stehen.
 function syncGroupList(c) {
@@ -1512,7 +1517,7 @@ function dProfile() {
   ${me ? `<button class="btn g" data-myprof>Zu meinem Profil</button>` : `<div class="btns"><button class="chip" data-unfriend="${esc(p.name)}">Als Freund entfernen</button><button class="chip danger" data-block="${esc(p.name)}">Blockieren</button></div>`}
   </div>`; }
   const own = !!p.own, dist = p.dist || [], dmax = Math.max(1, ...dist), gs = (p.genres || []).filter(g => GN[g[0]]), gmax = gs[0]?.[1] || 1;
-  const row = (h, ms, sub) => `<div><h3>${h}</h3><div class="row">${ms.map(m => tile(m, sub ? sub(m) : "")).join("")}</div></div>`;
+  const row = (h, ms, sub) => `<div><h3>${h}</h3>${rowWrap("p-" + slug(h.replace(/<[^>]*>/g, "")), h.replace(/<[^>]*>/g, ""), ms.map(m => tile(m, sub ? sub(m) : "")).join(""))}</div>`;
   const distTxt = dist.map((n, i) => n ? `${n} mal ${String((i + 1) / 2).replace(".", ",")} Sterne` : "").filter(Boolean).join(", ");
   const rvs = (p.reviews || []).filter(m => own || !hid(p.name, m.id)), lists = p.lists.filter(l => own || !hid(p.name, "L" + l.id));
   return `<div style="display:flex;align-items:center;gap:12px;padding:16px;border-bottom:1px solid var(--line)"><button data-close aria-label="Zurück" style="width:44px;height:44px;display:grid;place-items:center">${ic("back")}</button>${p.name ? av(p.name, 48) : ""}<div class="m" style="flex:1"><h2 style="font-size:20px">${own ? "Mein Profil" : esc(p.name)}</h2><div class="note">${p.seen} gesehen · ${p.rated || 0} bewertet${p.avg ? " · Schnitt " + fmtV(p.avg) + " von 5" : ""}</div></div></div>
@@ -1529,8 +1534,8 @@ function dProfile() {
   ${rvs.length ? `<div><h3>Kritiken</h3><div class="list">${rvs.map(m => `<div class="card li" style="align-items:flex-start"><button data-open="${esc(m.id)}" aria-label="${esc(m.t)} öffnen" style="width:44px;flex:none">${poster(m)}</button><div class="m"><button data-open="${esc(m.id)}" class="rvt"><b>${esc(m.t)}</b>${m.r ? stars(m.r) : ""}</button>${rvHtml(p.name + m.id, own ? {...m, sp:0} : m, own ? null : m.id)}${own && m.sp ? `<p class="note" style="margin:2px 0 0">Als Spoiler markiert</p>` : ""}${soRow(p.name, m.id)}</div></div>`).join("")}</div></div>` : ""}
   ${p.forMe?.length ? row(`Tipps von ${esc(p.name)} für dich`, p.forMe, m => stars(m.r)) : ""}
   ${p.both?.length ? row("Wollt ihr beide sehen", p.both) : ""}
-  ${lists.map(l => `<div><h3>${esc(l.n)}${own ? ` <span class="note">· ${l.pub ? (privOn() ? "nur für dich, solange dein Profil privat ist" : "öffentlich") : "privat"}</span>` : ""}</h3>${l.d ? `<p class="note" style="margin:0 0 8px">${esc(l.d)}</p>` : ""}${l.items.length ? `<div class="row">${l.items.map((m, i) => tile(m, l.num ? "Platz " + (i + 1) : "")).join("")}</div>` : `<p class="note" style="margin:0">Noch leer</p>`}${l.id && (!own || l.pub) ? soRow(p.name, "L" + l.id) : ""}</div>`).join("")}
-  ${p.wl ? `<div><h3>Merkliste${own ? ` <span class="note">· ${S.wlPub && !privOn() ? "für Freunde sichtbar" : "privat"}</span>` : ""}</h3>${p.wl.length ? `<div class="row">${p.wl.map(m => tile(m)).join("")}</div>` : `<p class="note" style="margin:0">Leer</p>`}</div>` : ""}
+  ${lists.map(l => `<div><h3>${esc(l.n)}${own ? ` <span class="note">· ${l.pub ? (privOn() ? "nur für dich, solange dein Profil privat ist" : "öffentlich") : "privat"}</span>` : ""}</h3>${l.d ? `<p class="note" style="margin:0 0 8px">${esc(l.d)}</p>` : ""}${l.items.length ? rowWrap("pl-" + esc(l.id || slug(l.n)), l.n, l.items.map((m, i) => tile(m, l.num ? "Platz " + (i + 1) : "")).join("")) : `<p class="note" style="margin:0">Noch leer</p>`}${l.id && (!own || l.pub) ? soRow(p.name, "L" + l.id) : ""}</div>`).join("")}
+  ${p.wl ? `<div><h3>Merkliste${own ? ` <span class="note">· ${S.wlPub && !privOn() ? "für Freunde sichtbar" : "privat"}</span>` : ""}</h3>${p.wl.length ? rowWrap("p-merkliste", "Merkliste", p.wl.map(m => tile(m)).join("")) : `<p class="note" style="margin:0">Leer</p>`}</div>` : ""}
   ${own && !privOn() ? `<button class="li card" data-wlpub aria-pressed="${!!S.wlPub}"><div class="m"><b>Merkliste für Freunde sichtbar</b><span>${S.wlPub ? "Freunde sehen auf deinem Profil, was du noch schauen willst" : "Deine Merkliste siehst nur du"}</span></div><span class="sw${S.wlPub ? " on" : ""}"></span></button>` : ""}
   ${!own && p.name != ACC.name ? `<div class="btns"><button class="chip" data-unfriend="${esc(p.name)}">Als Freund entfernen</button><button class="chip danger" data-block="${esc(p.name)}">Blockieren</button></div>` : ""}
   </div>`;
@@ -1586,10 +1591,8 @@ const soGone = tg => { if (!ACC || !SO[soKey(ACC.name, tg)]) return; delete SO[s
 const thSet = r => { if (!TH) return; TH.data = r; soPut(TH.name, TH.tg, {lk:r.likes.length, me:r.likes.includes(ACC.name) ? 1 : 0, nc:r.comments.length}); refreshSheet(); render(); };
 function openThread(key) {
   const [name, tg] = key.split("|");
-  // Zurück führt wieder dorthin, wo man herkam (Titel oder Profil)
-  const back = sheetFn && sheetFn != dThread && sheetFn != dReport ? {fn:sheetFn, id:sheetId, path:location.pathname, y:$("pane").scrollTop} : TH?.back || null;
-  const t = TH = {name, tg, ...soCtx(name, tg), data:null, back};
-  open(dThread, null, location.pathname);
+  const t = TH = {name, tg, ...soCtx(name, tg), data:null};
+  open(dThread, null, location.pathname, false, true);   // eigener Schritt: Zurück führt dorthin, wo man herkam (Titel oder Profil)
   srv("soThread", {name, tg}).then(r => { if (TH == t) thSet(r); }).catch(e => toast(e.message));
 }
 function dThread() {
@@ -1599,7 +1602,7 @@ function dThread() {
   const cs = (d?.comments || []).filter(c => !hid(t.name, t.tg, c.id)), ln = d ? [...d.likes.filter(n => n != me), ...(d.likes.includes(me) ? ["dir"] : [])] : [];
   const ctx = t.list ? `<div class="card"><b>${esc(t.list.n)}</b><div class="note">Liste von ${own ? "dir" : esc(t.name)} · ${t.list.count} Titel</div>${t.list.d ? `<p class="note" style="margin:6px 0 0">${esc(t.list.d)}</p>` : ""}</div>`
     : `<div class="card li" style="align-items:flex-start">${t.m ? `<button data-open="${esc(t.tg)}" aria-label="${esc(t.m.t)} öffnen" style="width:44px;flex:none">${poster(t.m)}</button>` : ""}<div class="m"><b>${esc(t.m?.t || "")}</b><span>${own ? "Deine Kritik" : "Kritik von " + esc(t.name)}</span> ${t.r ? stars(t.r) : ""}${rvHtml(t.name + t.tg, t.v, own ? null : t.tg)}</div></div>`;
-  return `<div style="display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)"><button data-thback aria-label="Zurück" style="width:44px;height:44px;display:grid;place-items:center;margin-left:-6px">${ic("back")}</button><h2 style="flex:1;font:inherit;font-weight:700">Kommentare</h2></div>
+  return `<div style="display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)"><button data-close aria-label="Zurück" style="width:44px;height:44px;display:grid;place-items:center;margin-left:-6px">${ic("back")}</button><h2 style="flex:1;font:inherit;font-weight:700">Kommentare</h2></div>
   <div class="db">${ctx}
   ${own && !ln.length ? "" : `<div class="sor" style="margin:0">${own ? "" : `<button class="sob${st.me ? " on" : ""}" data-solike="${esc(key)}" aria-pressed="${!!st.me}">${ic("heart",16)}<span>Gefällt mir</span></button>`}<span class="note" aria-live="polite">${ln.length > 1 || (ln.length && ln[0] != "dir") ? "Gefällt " + esc(ln.length > 1 ? ln.slice(0, -1).join(", ") + " und " + ln[ln.length - 1] : ln[0]) : ""}</span></div>`}
   <div>${!d ? `<p class="note" style="margin:0">Lädt …</p>` : cs.length ? `<ul class="cmts">${cs.map(c => `<li>${av(c.f, 32)}<div class="m"><b>${c.f == me ? "Du" : esc(c.f)}</b> <span class="note">${agoT(c.t)}</span><p>${esc(c.x)}</p></div><span class="cact">${c.f != me ? `<button class="lk sm" data-sorep="${c.id}" data-who="${esc(c.f)}">Melden</button>` : ""}${c.f == me || own ? `<button class="chip" data-sodel="${c.id}" aria-label="Kommentar von ${c.f == me ? "dir" : esc(c.f)} löschen">${ic("x",14)}</button>` : ""}</span></li>`).join("")}</ul>` : `<p class="note" style="margin:0">Noch keine Kommentare.</p>`}</div>
@@ -1970,13 +1973,13 @@ function notInterested(id, i) {
 }
 let PERSON = null;
 function dPerson() {
-  const p = PERSON, x = `<button class="x" data-close aria-label="Schließen" style="background:var(--card2);color:var(--ink)">${ic("x",20)}</button>`;
-  if (!p) return `<div class="db" style="padding-top:22px">${x}<h2>Lädt …</h2>${skel(4)}</div>`;
-  if (p._err) return `<div class="db" style="padding-top:22px">${x}<h2>Konnte nicht geladen werden</h2><p class="note">Bitte versuch es gleich nochmal.</p></div>`;
+  const p = PERSON;
+  if (!p) return navBtns() + `<div class="db navp"><h2>Lädt …</h2>${skel(4)}</div>`;
+  if (p._err) return navBtns() + `<div class="db navp"><h2>Konnte nicht geladen werden</h2><p class="note">Bitte versuch es gleich nochmal.</p></div>`;
   const cr = uniq([...(p.combined_credits?.cast || []), ...(p.combined_credits?.crew || [])].sort((a, b) => (b.vote_count || 0) - (a.vote_count || 0)).map(r => norm(r)).filter(m => m && m.p)).slice(0, 40);
   cr.forEach(DETmeta);
   const dept = fpDept(p.known_for_department), fol = !!S.fp?.[p.id];
-  return `<div class="db" style="padding-top:22px">${x}<div class="li">${p.profile_path ? `<img class="pimg" src="${IMG}w185${esc(p.profile_path)}" alt="" width="72" height="72">` : ""}<div class="m"><h2>${esc(p.name)}</h2><span>${esc([dept, p.birthday ? "geboren " + fmtDate(p.birthday) : ""].filter(Boolean).join(" · "))}</span></div></div>
+  return navBtns() + `<div class="db navp"><div class="li">${p.profile_path ? `<img class="pimg" src="${IMG}w185${esc(p.profile_path)}" alt="" width="72" height="72">` : ""}<div class="m"><h2>${esc(p.name)}</h2><span>${esc([dept, p.birthday ? "geboren " + fmtDate(p.birthday) : ""].filter(Boolean).join(" · "))}</span></div></div>
    ${p.biography ? `<p style="margin:0">${esc(cut(p.biography, 420))}</p>` : ""}
    <div class="chips" style="padding:0;flex-wrap:wrap"><button class="chip${fol ? " a" : ""}" data-follow="${p.id}" aria-pressed="${fol}">${fol ? "✓ Du folgst" : "+ Folgen"}</button>${fol ? "" : `<button class="chip${S.hp?.[p.id] ? " a" : ""}" data-hideperson="${p.id}" aria-pressed="${!!S.hp?.[p.id]}">${S.hp?.[p.id] ? "✓ In Empfehlungen ausgeblendet" : "In Empfehlungen ausblenden"}</button>`}</div>
    ${fol ? `<p class="note" style="margin:0">Neue Filme ${p.known_for_department == "Directing" ? "von" : "mit"} ${esc(p.name)} erscheinen auf Start unter „Neu für dich“. Alle, denen du folgst, stehen in der „Bibliothek“.</p>` : ""}
@@ -2019,7 +2022,7 @@ function statHtml() {
   const wonTxt = [wy ? `${mal(wy)} gewann ein Titel mit deinem Ja` : "", wm ? `${mal(wm)} einer mit deinem Vielleicht` : "", wn ? `${mal(wn)} einer trotz deines Neins (als bester Kompromiss)` : ""].filter(Boolean).join(", ");
   return `<div class="sec"><div><h2>Entscheidungen in Zahlen</h2><p>Nur du siehst diese Zahlen</p></div></div>
   <div class="card dst"><dl class="dnum"><div><dt>${s.n == 1 ? "Entscheidung" : "Entscheidungen"}</dt><dd>${s.n}</dd></div>${nw ? `<div><dt>Dein Ja hat gewonnen</dt><dd>${wy} von ${nw}</dd></div>` : ""}${s.rated ? `<div><dt>Sterne gabst du den Gewinnern im Schnitt</dt><dd>${fmtV(s.avg)}</dd></div>` : ""}</dl>
-   <div><h3>Zuletzt entschieden</h3><div class="row">${s.last.map(m => tile(m, esc(dayShort(m.d)) + (m.h == "zufall" ? " · Überraschung" : m.h == "los" ? " · per Los" : ""))).join("")}</div></div>
+   <div><h3>Zuletzt entschieden</h3>${rowWrap("entschieden", "Zuletzt entschieden", s.last.map(m => tile(m, esc(dayShort(m.d)) + (m.h == "zufall" ? " · Überraschung" : m.h == "los" ? " · per Los" : ""))).join(""))}</div>
    <div><button class="chip" data-rstopen aria-expanded="${RSTOPEN}">${RSTOPEN ? "Weniger Zahlen" : "Mehr Zahlen"}</button></div>
    ${RSTOPEN ? `<div><h3>So wurde entschieden</h3>${hb(HOWN.map(([k, t]) => [t, s.how[k] || 0]))}<p class="note">Klarer Sieger: ein Titel lag allein vorn. Per Los: Gleichstand. Kompromiss: jeder Titel hatte ein Veto. Überraschung: ohne Abstimmung gezogen.</p></div>
    ${nw ? `<div><h3>Deine Stimme und der Gewinner</h3><p style="margin:0">In ${nw == 1 ? "einer Abstimmung" : nw + " Abstimmungen"} mit anderen: ${wonTxt}.</p></div>` : ""}
@@ -2507,7 +2510,7 @@ function dYear() {
   ${prev ? `<div class="chips" style="padding:0" role="group" aria-label="Jahr">${[now, now - 1].map(y => `<button class="chip${y == yr ? " a" : ""}" data-yyear="${y}" aria-pressed="${y == yr}">${y}</button>`).join("")}</div>` : ""}
   ${st.any ? `<p class="note" style="margin:0">Jede Karte kannst du als Bild teilen oder sichern.</p>
   <div class="ycards">${cards.map((c, i) => `<figure class="ycard">${done?.[i] ? `<img src="${done[i].url}" alt="${esc(c.t + " " + yr + ": " + c.alt)}" width="1080" height="1350">` : done ? `<div class="ycph"><p><b>${esc(c.t)}</b><br>${esc(c.alt)}</p></div>` : `<div class="ycph skelb" role="img" aria-label="${esc(c.t)} wird gezeichnet"></div>`}<figcaption><button class="chip" data-yshare="${i}"${done?.[i] ? "" : " disabled"}>${ic("send",14)} Teilen<span class="sr">: ${esc(c.t)}</span></button></figcaption></figure>`).join("")}</div>
-  ${st.top.length ? `<div><h3>Deine Highlights</h3><div class="row">${st.top.map(id => tile(S.meta[id], stars(S.r[id]))).join("")}</div></div>` : ""}
+  ${st.top.length ? `<div><h3>Deine Highlights</h3>${rowWrap("highlights", "Deine Highlights", st.top.map(id => tile(S.meta[id], stars(S.r[id]))).join(""))}</div>` : ""}
   <p class="note">Stunden sind geschätzt: Filmlänge laut TMDB, bei Serien die gesehenen Folgen.</p>` : `<p class="empty">${yr == now ? "Hake Filme und Serien als gesehen ab, dann entsteht hier dein Rückblick." : "Für dieses Jahr ist nichts als gesehen eingetragen."}</p>`}
   </div>`;
 }
@@ -2530,7 +2533,7 @@ function aiSection() {
   const d = AIR.data;
   return `<div class="sec"><h2>Tipps für dich</h2>${d?.items?.length ? `<button class="chip" data-ai="fresh">Neue Tipps</button>` : ""}</div>` +
    (AIR.busy ? `<div class="card"><b>Die KI schaut sich deinen Geschmack an …</b><p class="note" style="margin:4px 0 0">Das dauert etwa 20 bis 40 Sekunden.</p></div>${skel(4)}`
-   : d?.items?.length ? `${d.intro ? `<p class="aiintro">${esc(d.intro)}</p>` : ""}<div class="row">${d.items.filter(x => !recSkip(x.m.id)).map(x => `<button class="tile wide" data-open="${esc(x.m.id)}">${poster(x.m)}<div class="t">${esc(x.m.t)}</div><div class="why">${esc(x.why)}</div></button>`).join("")}</div>`
+   : d?.items?.length ? `${d.intro ? `<p class="aiintro">${esc(d.intro)}</p>` : ""}${rowWrap("ki", "Tipps für dich", d.items.filter(x => !recSkip(x.m.id)).map(x => `<button class="tile wide" data-open="${esc(x.m.id)}">${poster(x.m)}<div class="t">${esc(x.m.t)}</div><div class="why">${esc(x.why)}</div></button>`).join(""))}`
    : `<div class="card" style="display:grid;gap:10px"><span class="note">Eine KI schaut sich an, was du gesehen und bewertet hast, und schlägt dir passende Filme und Serien mit persönlicher Begründung vor.${Object.keys(S.r).length < 3 ? " Tipp: Bewerte vorher ein paar Titel." : ""}</span>${AIR.err ? `<span style="color:var(--acc)">${esc(AIR.err)}</span>` : ""}<div><button class="btn" data-ai="go">Tipps holen</button></div></div>`);
 }
 
@@ -2544,6 +2547,12 @@ function setMeta(t, desc) {
   if (desc) document.querySelector('meta[name=description]')?.setAttribute("content", desc);
   document.querySelector('link[rel=canonical]')?.setAttribute("href", "https://shemflix.vercel.app" + location.pathname);
 }
+// Pfeile an den Filmreihen (nur mit Maus): nur zeigen, wo es in diese Richtung noch weitergeht
+const MOUSE = matchMedia("(hover:hover) and (pointer:fine)");
+const arrow1 = r => { const w = r.parentNode; if (!w?.classList.contains("rw")) return; w.classList.toggle("cl", r.scrollLeft > 4); w.classList.toggle("cr", r.scrollLeft < r.scrollWidth - r.clientWidth - 4); };
+const arrows = el => { if (MOUSE.matches) el.querySelectorAll(".rw>.row").forEach(arrow1); };
+document.addEventListener("scroll", e => { if (MOUSE.matches && e.target.classList?.contains("row")) arrow1(e.target); }, {capture:true, passive:true});
+addEventListener("resize", () => arrows(document));
 // Neu zeichnen, aber schon geladene Bilder wiederverwenden. Sonst würden Profilbilder und Poster bei jedem Wechsel kurz neu laden (Flackern).
 let DONOR = null;   // Nachbarseite beim Wischen: Ihre fertig geladenen Bilder übernimmt die Seite, damit beim Umschalten nichts flackert
 let AFTER = null;   // läuft nach jedem Zeichnen der Seite (hält die Nachbarseite beim Wischen aktuell)
@@ -2555,6 +2564,7 @@ function paint(el, html, fresh) {
   const old = new Map();
   for (const i of [...imgs.filter(i => !i.isConnected), ...(DONOR && el.id == "app" ? [...DONOR.querySelectorAll("img")].filter(i => i.complete && i.naturalWidth) : [])]) { const k = i.outerHTML; (old.get(k) || old.set(k, []).get(k)).push(i); }
   if (old.size) for (const i of el.querySelectorAll("img")) { if (had.has(i)) continue; const o = old.get(i.outerHTML)?.pop(); if (o) i.replaceWith(o); }
+  arrows(el);
 }
 /* Nur ändern, was sich geändert hat: Der neue Aufbau (b) wird mit dem stehenden (a) verglichen, gleiche Teile bleiben unberührt.
    Bilder, Scrollposition von Reihen und der Fokus bleiben dadurch von selbst erhalten, und das Zeichnen kostet nur noch einen Bruchteil.
@@ -2653,14 +2663,39 @@ const refreshSheet = () => { if (sheetFn == dChat && CHAT && $("chatbody")) { pa
 // Fenster öffnen: eigener Eintrag im Browser-Verlauf (Zurück schließt es), Fokus ins Fenster, Rest der Seite gesperrt.
 let RET = null;
 const selOf = el => { if (!el || el == document.body || !el.closest) return null; if (el.id) return "#" + CSS.escape(el.id); const ds = Object.entries(el.dataset || {}).filter(([k]) => k != "sure"); return ds.length ? ds.map(([k, v]) => `[data-${k.replace(/[A-Z]/g, c => "-" + c.toLowerCase())}="${CSS.escape(v)}"]`).join("") : null; };
-function open(fn, id, path, fromRoute) {
+/* Schritt für Schritt zurück: Wer von einem Titel zum nächsten geht (ähnlicher Titel, Person, Kommentare …), bekommt dafür einen eigenen Eintrag im Verlauf.
+   Der Eintrag trägt n (wie viele Fenster übereinanderliegen), k (Schlüssel für VIEWS) und c (ganz unten liegt keine Seite, weil direkt auf dem Titel gestartet wurde).
+   VIEWS merkt je Eintrag, was zu sehen war und wie weit gescrollt. Nach einem Neuladen ist es leer, dann zählt die Adresse. */
+const VIEWS = new Map(), PREV = new Map();   // PREV: welcher Eintrag liegt darunter
+const isTitle = id => /^[mt]\d+$/.test(id || "");
+const snap = () => ({fn:sheetFn, id:sheetId, n:DEPTH, y:$("pane").scrollTop, person:PERSON, prof:PROF, th:TH, chat:sheetFn == dChat ? CHAT?.id : null});
+const keepView = () => { if (sheetFn && VKEY) VIEWS.set(VKEY, snap()); };
+// up: eigener Schritt über dem offenen Fenster. Von Titeln und Personen aus gilt das immer, damit z. B. „Konto erstellen“ dorthin zurückführt.
+function open(fn, id, path, fromRoute, up) {
   if (!sheetFn) RET = selOf(document.activeElement);
-  if (!fromRoute) { const st = {sheet:1}; if (sheetFn && history.state?.sheet) history.replaceState(st, "", path || location.pathname); else history.pushState(st, "", path || location.pathname); }
+  const st = history.state || {}, k = Date.now().toString(36) + "-" + ++VN;
+  if (fromRoute) { if (!st.k) history.replaceState({...st, n:1, k, ...(st.sheet ? {} : {c:1})}, ""); }
+  else {
+    const push = !sheetFn || !st.sheet || up || isTitle(sheetId) || sheetFn == dPerson, ns = {sheet:1, n:sheetFn ? (st.n || 1) + (push ? 1 : 0) : 1, k, ...(sheetFn && st.c ? {c:1} : {})};
+    const to = path || location.pathname + location.search;
+    if (push) { keepView(); history.pushState(ns, "", to); } else history.replaceState(ns, "", to);
+    if (push && sheetFn) PREV.set(k, VKEY);
+    else if (!push && PREV.has(st.k)) PREV.set(k, PREV.get(st.k));
+  }
+  VKEY = history.state.k; DEPTH = history.state.n || 1;
   $("app").inert = true; document.querySelector("nav.tabs").inert = true;
   _open(fn, id);
   const p = $("pane"); p.setAttribute("aria-label", p.querySelector("h1,h2")?.textContent.trim() || "Fenster"); p.focus({preventScroll:true});
 }
-function _open(fn, id) { if (FLING) unfling(); TRON = null; clearTimeout(closeT); $("sheet").classList.remove("closing"); const full = fn == dChat, sh = $("sheet"); if (full != sh.classList.contains("full")) { sh.classList.toggle("full", full); $("pane").style.animation = "none"; $("pane").offsetHeight; $("pane").style.animation = ""; } sheetFn = fn; sheetId = id || null; $("pane").innerHTML = fn(); $("sheet").classList.add("o"); $("pane").scrollTop = 0; document.body.style.overflow = "hidden"; }
+function _open(fn, id) { if (FLING) unfling(); TRON = null; clearTimeout(closeT); $("sheet").classList.remove("closing"); const full = fn == dChat, sh = $("sheet"); if (full != sh.classList.contains("full")) { sh.classList.toggle("full", full); $("pane").style.animation = "none"; $("pane").offsetHeight; $("pane").style.animation = ""; } sheetFn = fn; sheetId = id || null;
+  // Lag die vorige Ansicht beim Wischen schon darunter, wandert sie samt geladenen Bildern nach oben (sonst flackert es)
+  if (UNDER?.k == VKEY && UNDER.k) { $("pane").replaceChildren(...UNDER.el.childNodes); paint($("pane"), fn()); } else $("pane").innerHTML = fn();
+  unUnder();
+  // Am PC verschwindet mit der Sperre die Scrollleiste. Der Rand gleicht das aus, damit die Seite dahinter nicht zur Seite springt.
+  if (!sh.classList.contains("o")) { const w = innerWidth - document.documentElement.clientWidth; document.body.style.paddingRight = w > 0 ? w + "px" : ""; }
+  sh.classList.add("o"); $("pane").scrollTop = 0; document.body.style.overflow = "hidden"; arrows($("pane")); }
+let UNDER = null;   // vorige Ansicht unter dem Fenster, während man mit dem Finger zurückwischt
+const unUnder = () => { UNDER?.el.remove(); UNDER = null; };
 let closeT = null, FLING = null;
 // Fenster wurde mit dem Finger aus dem Bild geschoben. Erst wenn es wirklich zu ist, geht die Fläche an ihren Platz zurück (sonst blitzt sie noch einmal auf).
 const unfling = () => { clearTimeout(FLING); FLING = null; const p = $("pane"); p.style.transition = p.style.transform = ""; $("sheet").classList.remove("fling"); };
@@ -2668,6 +2703,12 @@ const unfling = () => { clearTimeout(FLING); FLING = null; const p = $("pane"); 
 let COLD = /^\/(film|serie)\/\d+/.test(location.pathname);
 // Schließen per Knopf/Escape/Wischen: über den Verlauf, damit „Zurück“ und Knopf dasselbe tun
 function close() { stopTrailer(); if (sheetFn && history.state?.sheet) return history.back(); doClose(); if (!atPath()) history.replaceState(null, "", curPath()); }
+// Kleines X, Klick neben das Fenster, nach unten wischen: alle Fenster auf einmal zu
+function closeAll() {
+  const st = history.state, by = sheetFn && st?.k ? (st.n || 1) - (st.c ? 1 : 0) : 0;
+  if (by < 2 && !(by && st.c)) return close();
+  stopTrailer(); ALLOFF = true; history.go(-by);
+}
 // Trailer sofort anhalten: Das geschlossene Fenster bleibt unsichtbar in der Seite stehen, der Ton liefe sonst weiter.
 // An seiner Stelle bleibt für die kurze Schließ-Bewegung eine gleich große dunkle Fläche, damit nichts springt.
 function stopTrailer() {
@@ -2675,7 +2716,7 @@ function stopTrailer() {
   for (const f of document.querySelectorAll("#pane iframe")) { const ph = document.createElement("div"); ph.style.cssText = "aspect-ratio:16/9;border-radius:12px;background:#000"; f.src = "about:blank"; f.replaceWith(ph); }
 }
 function doClose(quiet) {   // quiet: Der Aufrufer zeichnet gleich selbst
-  stopTrailer(); clearInterval(pollT); const was = !!sheetFn, wid = sheetId; sheetFn = null; sheetId = null; document.body.style.overflow = "";
+  stopTrailer(); clearInterval(pollT); const was = !!sheetFn, wid = sheetId; sheetFn = null; sheetId = null; VKEY = null; DEPTH = 1; unUnder(); document.body.style.overflow = document.body.style.paddingRight = "";
   if (synced && wid && /^[mt]\d+$/.test(wid) && !S.rv?.[wid]) soGone(wid);
   $("app").inert = false; document.querySelector("nav.tabs").inert = false;
   if (was && RET) setTimeout(() => { const e = document.querySelector(RET); RET = null; e?.focus({preventScroll:true}); }, 0);
@@ -2706,11 +2747,24 @@ let WHERE = null;
 function showDetail(id, fromRoute) {
   TRON = null;
   const m = meta(id) || {id, k:kindOf(id), t:""};
-  open(() => dFilm(id), id, fromRoute ? null : hrefOf(m), fromRoute);
+  open(() => dFilm(id), id, fromRoute ? null : hrefOf(m), fromRoute, true);
   loadDetail(id);
+}
+// Vorige Ansicht wieder zeigen, so wie sie verlassen wurde
+function showView(v) {
+  PERSON = v.person; PROF = v.prof; TH = v.th;
+  const y = () => { $("pane").scrollTop = v.y; };
+  if (v.chat) return openChat(v.chat, true);
+  if (v.fn == dRoom) { openRoom(v.id, true); return y(); }
+  stopTrailer(); open(v.fn, v.id, null, true); y();
+  if (isTitle(v.id)) loadDetail(v.id);
 }
 // Adresse → Ansicht (beim Start, bei Zurück/Vor)
 function route() {
+  if (ALLOFF) { ALLOFF = false; if (history.state?.k) { doClose(); return atPath() ? history.replaceState(null, "") : history.replaceState(null, "", curPath()); } }
+  const st = history.state, v = st?.k && VIEWS.get(st.k);
+  if (sheetFn && st?.k) keepView();   // auch „Vor“ findet die Ansicht wieder
+  if (v) return showView(v);
   const p = location.pathname.replace(/\/+$/, "") || "/";
   const dm = p.match(/^\/(film|serie)\/(\d+)/);
   if (dm) { if (!PAGES[tab]) tab = "start"; render(); return showDetail((dm[1] == "serie" ? "t" : "m") + dm[2], true); }
@@ -2726,9 +2780,10 @@ function route() {
 }
 addEventListener("popstate", route);
 document.addEventListener("click", e => {
-  const b = e.target.closest("button,a[data-open],a[data-tab],a[data-all],a[data-genre],[data-close]"); if (!b) return; const d = b.dataset;
+  const b = e.target.closest("button,a[data-open],a[data-tab],a[data-all],a[data-genre],[data-close],[data-closeall]"); if (!b) return; const d = b.dataset;
   if (b.tagName == "A") { if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return; e.preventDefault(); }
   if ("close" in d) return close();
+  if ("closeall" in d) return closeAll();
   if ("themeNext" in d) { const n = {auto:"light", light:"dark", dark:"auto"}[theme()]; try { n == "auto" ? localStorage.removeItem("shemflix_theme") : localStorage.setItem("shemflix_theme", n); } catch (e) {} window.applyTheme?.(); toast("Darstellung: " + THN[n]); return render(); }
   if (d.tab) return goTab(d.tab);
   if (d.all) { doClose(true); tab = "all"; LISTK = d.all; MINEN = 60; if (d.all == "oscar-gewinner" || d.all == "fuer-dich") delete ALL[d.all]; history.pushState(null, "", curPath()); scrollTo(0, 0); render(); $("app").focus({preventScroll:true}); return; }
@@ -2737,7 +2792,7 @@ document.addEventListener("click", e => {
   if ("mstar" in d) { MSTAR = MSTAR === d.mstar ? "" : d.mstar; MINEN = 60; return render(); }
   if (d.rowretry) { delete ROWS[d.rowretry]; return retryFailed(); }
   if ("sretry" in d) return searchAgain();
-  if (d.scroll) { const r = $("row-" + d.row); r?.scrollBy({left:+d.scroll * r.clientWidth * .85, behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); return; }
+  if (d.scroll) { const r = b.parentNode.querySelector(".row"); r?.scrollBy({left:+d.scroll * (r.clientWidth - 16), behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); return; }
   if ("undo" in d) { const u = UNDO; UNDO = null; $("toast").classList.remove("o", "act"); u?.(); return; }
   if (d.genre) { F = {...F0, kind:"movie", genre:genreIdx(d.genre)}; q = ""; SR = null; srKey = ""; return goTab("search", true); }
   if ("fopen" in d) { FOPEN = !FOPEN; render(); if (FOPEN && !PROVS) loadProvs().then(() => { if (tab == "search" && FOPEN && !sheetFn) render(); }); return; }
@@ -2913,7 +2968,7 @@ document.addEventListener("click", e => {
   if (d.gf) { const i = genreIdx(d.gf), cq = "clearq" in d; if (cq) { q = ""; if ($("q")) $("q").value = ""; } return setF({genre:F.genre == i && !cq ? -1 : i}); }
   if ("towhere" in d) { const w = $("where"); w?.scrollIntoView({block:"start", behavior:"smooth"}); w?.focus({preventScroll:true}); return; }
   if (d.detretry) { delete DET[d.detretry]; refreshSheet(); return loadDetail(d.detretry); }
-  if (d.person) { PERSON = null; open(dPerson); api("person/" + d.person, {append_to_response:"combined_credits"}).then(p => { PERSON = p; refreshSheet(); $("pane").setAttribute("aria-label", p.name); }).catch(() => { PERSON = {_err:true}; refreshSheet(); }); return; }
+  if (d.person) { PERSON = null; open(dPerson, null, null, false, true); const vk = VKEY; api("person/" + d.person, {append_to_response:"combined_credits"}).then(p => p, () => ({_err:true})).then(p => { if (VKEY == vk) { PERSON = p; refreshSheet(); } else if (VIEWS.has(vk)) VIEWS.get(vk).person = p; }); return; }
   if (d.ni) return notInterested(d.ni, d.tni != null ? +d.tni : null);
   if (d.tnseen) return tnSeen(+d.tnseen);
   if (d.recwhy) { RECOPEN = RECOPEN == d.recwhy ? null : d.recwhy; return refreshSheet(); }
@@ -2949,7 +3004,6 @@ document.addEventListener("click", e => {
     return;
   }
   if (d.sothread) return openThread(d.sothread);
-  if ("thback" in d) { const bk = TH?.back; if (!bk) return close(); open(bk.fn, bk.id, bk.path); $("pane").scrollTop = bk.y || 0; return; }
   if (d.sodel && TH) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Löschen?"; return; } const t = TH; srv("soDelComment", {name:t.name, tg:t.tg, cid:d.sodel}).then(r => { if (TH == t) thSet(r); }).catch(e => toast(e.message)); return; }
   if ("sorep" in d && TH) { REP = {name:TH.name, tg:TH.tg, cid:d.sorep, who:d.who, block:false}; return open(dReport, null, location.pathname); }
   if ("repblock" in d && REP) { REP.block = !REP.block; return refreshSheet(); }
@@ -3147,36 +3201,56 @@ function openFromUrl(u) {
 }
 navigator.serviceWorker?.addEventListener("message", e => { if (e.data?.open) openFromUrl(e.data.open); });
 
-/* ---------- Wischen zum Schließen ---------- */
+/* ---------- Wischen im Fenster ---------- */
+// Nach rechts: ein Schritt zurück (Titel und Personen von überall, Chat vom linken Rand). Die vorige Ansicht liegt dabei schon darunter.
+// Nach unten (ganz oben im Fenster): alles zu.
 {
   const pane = $("pane"); let g = null;
+  function under() {
+    unUnder();
+    const k = PREV.get(VKEY), v = VIEWS.get(k); if (!v || v.chat || v.fn == dRoom) return;
+    const el = document.createElement("div"); el.className = "pa under"; el.inert = true; el.setAttribute("aria-hidden", "true");
+    const was = [PERSON, PROF, TH, DEPTH, TRON]; [PERSON, PROF, TH, DEPTH, TRON] = [v.person, v.prof, v.th, v.n, null];
+    try { el.innerHTML = v.fn(); } catch (e) { return; } finally { [PERSON, PROF, TH, DEPTH, TRON] = was; }
+    pane.after(el); el.scrollTop = v.y; UNDER = {el, k};
+  }
   pane.addEventListener("touchstart", e => {
-    if (!sheetFn || e.touches.length != 1 || e.target.closest("input,textarea,.row,.chips,iframe")) { g = null; return; }
-    const t = e.touches[0], full = $("sheet").classList.contains("full");
-    g = {x:t.clientX, y:t.clientY, full, top:pane.scrollTop <= 0, edge:t.clientX < 40, d:0, on:false, t:Date.now()};
+    if (!sheetFn || FLING || e.touches.length != 1 || e.target.closest("input,textarea,select,iframe")) { g = null; return; }
+    const t = e.touches[0], full = $("sheet").classList.contains("full"), row = e.target.closest(".row,.chips");
+    if (full && row) { g = null; return; }
+    g = {x:t.clientX, y:t.clientY, full, row, side:full ? t.clientX < 40 : isTitle(sheetId) || sheetFn == dPerson, top:!row && pane.scrollTop <= 0, dir:"", d:0, t:e.timeStamp};
   }, {passive:true});
   pane.addEventListener("touchmove", e => {
     if (!g) return;
+    if (e.touches.length != 1) { if (g.dir) back(); g = null; return; }
     const t = e.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
-    if (!g.on) {
-      if (g.full ? (g.edge && dx > 12 && Math.abs(dx) > Math.abs(dy)) : (g.top && dy > 12 && Math.abs(dy) > Math.abs(dx))) { g.on = true; pane.style.transition = "none"; }
-      else if (Math.abs(dx) > 12 || Math.abs(dy) > 12) { g = null; return; } else return;
+    if (!g.dir) {
+      if (!e.cancelable) { g = null; return; }   // der Browser scrollt schon selbst
+      if (dx * dx + dy * dy < 64) return;
+      if (g.side && dx > Math.abs(dy) * 1.2 && !(g.row?.scrollLeft > 2)) { g.dir = "x"; if (!g.full && DEPTH > 1) under(); }
+      else if (!g.full && g.top && dy > Math.abs(dx)) g.dir = "y";
+      else { g = null; return; }
+      g.x = t.clientX; g.y = t.clientY; g.t = e.timeStamp; pane.style.transition = "none";
     }
-    g.d = Math.max(0, g.full ? dx : dy);
-    pane.style.transform = g.full ? `translateX(${g.d}px)` : `translateY(${g.d}px)`;
+    g.d = Math.max(0, g.dir == "x" ? t.clientX - g.x : t.clientY - g.y);
+    pane.style.transform = g.dir == "x" ? `translateX(${g.d}px)` : `translateY(${g.d}px)`;
     e.preventDefault();
   }, {passive:false});
-  pane.addEventListener("touchend", () => {
-    if (!g?.on) { g = null; return; }
-    const fast = g.d / Math.max(1, Date.now() - g.t) > .6, far = g.d > (g.full ? innerWidth * .3 : 110);
+  pane.addEventListener("touchend", e => {
+    if (!g?.dir) { g = null; return; }
+    const x = g.dir == "x", fast = g.d > 24 && g.d / Math.max(1, e.timeStamp - g.t) > .6, far = g.d > (x ? innerWidth * .3 : 110);
     pane.style.transition = "transform .18s ease";
-    if (far || fast) { pane.style.transform = g.full ? "translateX(100%)" : "translateY(100%)"; $("sheet").classList.add("fling"); FLING = setTimeout(unfling, 1200); setTimeout(close, 170); }
+    if (far || fast) {
+      pane.style.transform = x ? "translateX(100%)" : "translateY(100%)";
+      if (!x || DEPTH < 2) $("sheet").classList.add("fling");   // Hintergrund nur aufhellen, wenn wirklich alles zugeht
+      FLING = setTimeout(() => { unfling(); unUnder(); }, 1200); setTimeout(x ? close : closeAll, 170);
+    }
     else back();
     g = null;
   });
-  const back = () => { pane.style.transition = "transform .18s ease"; pane.style.transform = ""; setTimeout(() => { if (!FLING && !g?.on) pane.style.transition = ""; }, 200); };
+  const back = () => { pane.style.transition = "transform .18s ease"; pane.style.transform = ""; setTimeout(() => { if (!FLING && !g?.dir) { pane.style.transition = ""; unUnder(); } }, 200); };
   // Anruf, Mitteilung oder Systemgeste unterbricht das Wischen: Fenster zurück an seinen Platz
-  pane.addEventListener("touchcancel", () => { if (g?.on) back(); g = null; });
+  pane.addEventListener("touchcancel", () => { if (g?.dir) back(); g = null; });
 }
 
 /* ---------- Wischen zwischen den Reitern (Handy) ---------- */

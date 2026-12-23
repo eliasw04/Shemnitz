@@ -108,8 +108,8 @@ nav svg,.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;
 @media(min-width:760px){.tile{width:160px}.hero{min-height:420px}}
 .poster img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .poster.img .pt,.poster.img .py{display:none}
-.hero .bg img{width:100%;height:100%;object-fit:cover}
-.dh .bg img{width:100%;height:100%;object-fit:cover}
+.hero .bg img{width:100%;height:100%;object-fit:cover;object-position:50% 18%}
+.dh .bg img{width:100%;height:100%;object-fit:cover;object-position:50% 18%}
 .prov img{width:22px;height:22px;border-radius:5px}
 .skel{flex:none;width:132px;aspect-ratio:2/3;border-radius:12px;background:var(--card2)}
 @media(min-width:760px){.skel{width:160px}}
@@ -246,7 +246,8 @@ a.chip{color:inherit}
 .rw::after{content:"";position:absolute;top:0;right:-16px;bottom:6px;width:28px;pointer-events:none;background:linear-gradient(90deg,transparent,var(--bg))}
 .arr{display:none}
 @media(hover:hover) and (pointer:fine){
- .arr{display:grid;place-items:center;position:absolute;z-index:2;top:calc(50% - 40px);left:-8px;width:44px;height:44px;border-radius:50%;background:var(--card);border:1px solid var(--line);color:var(--ink);box-shadow:0 4px 14px rgba(0,0,0,.2)}
+ .cl>.arr:not(.r),.cr>.arr.r{display:grid}
+ .arr{place-items:center;position:absolute;z-index:2;top:calc(50% - 40px);left:-8px;width:44px;height:44px;border-radius:50%;background:var(--card);border:1px solid var(--line);color:var(--ink);box-shadow:0 4px 14px rgba(0,0,0,.2)}
  .arr.r{left:auto;right:-8px}.arr.r svg{transform:scaleX(-1)}
  .arr:hover{background:var(--card2)}
 }
@@ -557,3 +558,34 @@ select.field{min-height:44px;appearance:auto;font:inherit;font-size:16px;color:v
 /* Bibliothek: Gesehenes nach eigenen Sternen. Sieben gleich breite Knöpfe, ab 360 px ohne Scrollen */
 .mstar{padding:0 0 12px;gap:3px}.phead+.mstar{padding-top:2px}.mstar .chip{flex:1 0 44px;max-width:72px;min-width:44px;justify-content:center;padding:8px 6px;gap:3px}
 .privc{display:flex;gap:14px;align-items:flex-start}.privc>svg{flex:none;color:var(--acc2);margin-top:2px}
+/* Titel- und Personenseiten: Pfeil zurück links, kleines X rechts (ab dem zweiten Fenster). Bleibt beim Scrollen oben stehen. */
+.nb{position:sticky;top:0;z-index:3;height:0}
+.nb button{position:absolute;top:10px;width:44px;height:44px;display:grid;place-items:center;color:#fff}
+.nb button::before{content:"";position:absolute;inset:2px;border-radius:50%;background:rgba(20,16,12,.5);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.nb .ic{position:relative}.nbk{left:10px}.nbx{right:10px}
+.nb .nbx::before{inset:7px;background:rgba(20,16,12,.38)}
+.nb button:hover::before{background:rgba(20,16,12,.72)}
+.dh{padding-top:64px}.db.navp{padding-top:66px}
+/* Vorige Ansicht, die beim Zurückwischen zum Vorschein kommt */
+.sheet .pa{z-index:1}.sheet .pa.under{z-index:0;animation:none;pointer-events:none}
+.sheet .pa:has(+.under){box-shadow:-10px 0 30px rgba(0,0,0,.3)}
+/* ===== Am PC (mit Maus) ===== */
+@media(hover:hover) and (pointer:fine){
+ html{scrollbar-color:var(--line) transparent}
+ .sheet .pa,textarea{scrollbar-width:thin}
+ /* Knopfreihen brechen um: Ohne sichtbare Scrollleiste käme man mit der Maus an abgeschnittene Knöpfe nicht heran */
+ .chips{flex-wrap:wrap;overflow:visible}
+}
+@media(hover:hover) and (pointer:fine) and (min-width:760px){
+ /* Filmreihen: immer ganze Plakate, kein halb abgeschnittenes am Rand. --n = Plakate nebeneinander */
+ .row{--n:4;--w:3;gap:16px}
+ .row>.tile,.row>.skel{width:calc((100% - (var(--n) - 1)*16px)/var(--n))}
+ .row>.tile.wide{width:calc((100% - (var(--w) - 1)*16px)/var(--w))}
+ .rw::after{width:16px}
+ /* Fenster schwebt in der Mitte, rundum mit Rand und runden Ecken */
+ .sheet:not(.full) .pa{inset:0;margin:auto;height:fit-content;max-height:calc(100vh - 48px);border-radius:22px;clip-path:inset(0 round 22px)}
+}
+@media(hover:hover) and (pointer:fine) and (min-width:900px){main .row{--n:5;--w:4}}
+@media(hover:hover) and (pointer:fine) and (min-width:1024px){main .row{--n:6}}
+#pane:focus{outline:none}
+.pa .chip{justify-content:center}
