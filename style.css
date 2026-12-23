@@ -173,7 +173,7 @@ input,textarea,select{font-size:16px}
 .chfind .li{padding:8px 12px}
 .sheet .pa{overscroll-behavior:contain}
 .sheet .sc{transition:opacity .17s}
-.sheet.closing{pointer-events:none}.sheet.closing .sc{opacity:0}
+.sheet.closing,.sheet.fling{pointer-events:none}.sheet.fling .sc{opacity:0}.sheet.closing .sc{opacity:0}
 .sheet.closing .pa{animation:down .17s ease forwards}
 .sheet.full.closing .pa{animation:slideout .17s ease forwards}
 @keyframes down{to{transform:translateY(60px);opacity:0}}
@@ -201,7 +201,7 @@ a.logo{text-decoration:none;color:inherit;min-height:44px;align-items:center}
 .thb{width:44px;height:44px}
 .accb{border-radius:50%;padding:4px;display:grid;place-items:center;min-width:44px;min-height:44px}
 .topnav{display:none}
-nav.tabs a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 0 8px;font-size:12px;color:var(--mute);text-decoration:none;position:relative;min-height:56px}
+nav.tabs a{touch-action:manipulation;display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 0 8px;font-size:12px;color:var(--mute);text-decoration:none;position:relative;min-height:56px}
 nav.tabs a.a{color:var(--acc);font-weight:600}
 nav.tabs a.a::before{content:"";position:absolute;top:0;left:30%;right:30%;height:3px;border-radius:0 0 3px 3px;background:var(--acc)}
 @media(min-width:900px){
@@ -227,7 +227,7 @@ a.chip{color:inherit}
 .hero{isolation:isolate}.hero .bg{z-index:-1}.hero .in{position:static}
 .herol{color:inherit;text-decoration:none}.herol::after{content:"";position:absolute;inset:0;z-index:1}.herol:focus-visible{outline-color:#fff}
 .hero .btns{position:relative;z-index:2}
-.skelh{background:var(--card2)}
+.skelh{background:var(--card2)}@media(max-width:759px){.hero.skelh{min-height:369px}}
 .btn{text-decoration:none;justify-content:center}
 .btn[disabled],.btn[aria-disabled="true"]{opacity:.6;cursor:default}
 /* Die große Zahl „.big“ (Olivgrün) darf große Knöpfe nicht einfärben. Schrift: hell auf dem braunen Knopf, im dunklen Design das Braun der Seite auf Sand (4,9:1) */
@@ -330,6 +330,8 @@ main{touch-action:pan-y pinch-zoom}.row,.chips{touch-action:pan-x pan-y pinch-zo
 .peek{position:fixed;inset:0;z-index:1;overflow:hidden;pointer-events:none;contain:strict}
 .peekin{box-sizing:border-box;max-width:1100px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 12px) 16px 0}
 .peekin>*{content-visibility:auto;contain-intrinsic-size:auto 320px}
+/* Reihen reichen bis an den Bildschirmrand: Ohne den Zusatzrand schnitte die Nachbarseite sie ab und sie sprängen beim Umschalten */
+.peekin>section:not(.hero,.cta){margin-inline:-16px;padding-inline:16px}
 /* Oscar-Abzeichen: eigenes goldenes Schild mit dem Wort „Oscar“ (kein Logo der Academy) */
 .osc{display:inline-flex;align-items:center;gap:3px;background:linear-gradient(135deg,#f7df94,#c99c30);color:#2b1f06;font:700 11px/1 "Instrument Sans",system-ui,sans-serif;border-radius:99px;padding:4px 8px 4px 5px;box-shadow:0 1px 4px rgba(0,0,0,.35),inset 0 0 0 1px rgba(255,255,255,.35);white-space:nowrap;text-shadow:none}
 .osc .ic{stroke-width:2.2}

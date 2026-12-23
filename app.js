@@ -16,15 +16,19 @@ let NOSETUP = false, synced = false, FRIENDS = null, CHATL = null, FEED = null, 
 let SO = {}, BLOCKS = [], ADMIN = false, SL = null, SLINV = [];
 const soKey = (name, tg) => name + "|" + tg;
 const soPut = (name, tg, x) => { SO[soKey(name, tg)] = {lk:x.lk || 0, me:x.me || 0, nc:x.nc || 0}; };
-async function srv(action, data = {}) {
-  const r = await fetch("/api/app", {method:"POST", headers:{"Content-Type":"application/json", ...(ACC ? {Authorization:"Bearer " + ACC.token} : {})}, body:JSON.stringify({action, ...data})});
+async function srv(action, data = {}, opt = {}) {
+  const tok = opt.token || ACC?.token;
+  let r;
+  // Ohne Verbindung wirft fetch eine englische Meldung („Failed to fetch“, am iPhone „Load failed“). Die soll niemand sehen.
+  try { r = await fetch("/api/app", {method:"POST", headers:{"Content-Type":"application/json", ...(tok ? {Authorization:"Bearer " + tok} : {})}, body:JSON.stringify({action, ...data}), ...(opt.keepalive ? {keepalive:true} : {})}); }
+  catch (e) { throw Object.assign(new Error("Keine Verbindung. Bitte prüfe dein Internet."), {net:true}); }
   const j = await r.json().catch(() => ({error:"Keine Verbindung"}));
   if (j.setup) NOSETUP = true;
-  if (r.status == 401 && ACC && action != "login" && action != "register") { setAcc(null); render(); }
+  if (r.status == 401 && ACC && tok == ACC.token && action != "login" && action != "register") { setAcc(null); render(); }
   if (!r.ok) throw new Error(j.error || "Fehler");
   return j;
 }
-function setAcc(a) { ACC = a; synced = false; FRIENDS = CHATL = FEED = SL = ROOMS = RSTAT = null; SO = {}; BLOCKS = []; ADMIN = false; SLINV = []; try { a ? localStorage.setItem("shemflix_auth", JSON.stringify(a)) : localStorage.removeItem("shemflix_auth"); } catch (e) {} }
+function setAcc(a) { ACC = a; synced = false; clearTimeout(putT); putT = null; REV = undefined; setBase(null); FRIENDS = CHATL = FEED = SL = ROOMS = RSTAT = null; SO = {}; BLOCKS = []; ADMIN = false; SLINV = []; try { a ? localStorage.setItem("shemflix_auth", JSON.stringify(a)) : localStorage.removeItem("shemflix_auth"); } catch (e) {} }
 const COLS = ["#8a6f55","#6b7254","#a0826d","#5c4636","#9c8463","#7d6b5d","#7f7a5c","#6e5a4a"];
 const col = n => COLS[[...n].reduce((a, c) => a + c.charCodeAt(0), 0) % COLS.length];
 // Profilbild: Anfangsbuchstabe als Hintergrund, eigenes Bild (falls vorhanden) darüber
@@ -33,17 +37,83 @@ let AVV = (() => { try { return localStorage.getItem("shemflix_avv") || ""; } ca
 const avVer = n => ACC && n == ACC.name && AVV ? AVV : Math.floor(Date.now() / 3.6e6);
 const av = (n, s = 40) => `<div class="av" style="background:${col(n)};width:${s}px;height:${s}px;font-size:${Math.round(s * .42)}px">${esc(n[0].toUpperCase())}${AVOFF.has(n) ? "" : `<img src="/api/avatar?u=${encodeURIComponent(n)}&v=${avVer(n)}" alt="" decoding="sync" onerror="this.remove();window.__avoff&&window.__avoff('${esc(n)}')">`}</div>`;
 const agoT = t => t ? ago(Math.max(0, Math.floor((Date.now() - t) / 864e5))) : "";
+/* Abgleich mit dem Konto
+   BASE ist der Stand, den Gerät und Server zuletzt gemeinsam hatten. Beim Laden zählt je Eintrag, was sich hier seitdem geändert hat; alles andere kommt vom Server.
+   So geht nichts verloren, wenn die App gleich nach einer Bewertung geschlossen wird, die Verbindung fehlt oder ein zweites Gerät inzwischen etwas geändert hat.
+   Solange hier etwas noch nicht hochgeladen ist, liegt BASE auch auf dem Gerät (shemflix_base). shemflix_synced merkt, zu welchem Konto der Stand auf dem Gerät gehört. */
+let BASE = null, BASED = false, PUTN = 0, SYNCT = null, SYNCAT = 0, REV;   // REV: Fingerabdruck des Stands auf dem Server
+function setBase(b) {
+  BASE = b; BASED = false;
+  try { localStorage.removeItem("shemflix_base"); b && ACC ? localStorage.setItem("shemflix_synced", ACC.name) : localStorage.removeItem("shemflix_synced"); } catch (e) {}
+}
+// Vor der ersten Änderung nach einem Abgleich den gemeinsamen Stand auf dem Gerät festhalten
+function keepBase() { if (!ACC || !BASE || BASED) return; BASED = true; try { localStorage.setItem("shemflix_base", BASE); } catch (e) {} }
+const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+const isMap = v => !!v && typeof v == "object" && !Array.isArray(v);
+function merge3(base, loc, srvS) {
+  const out = {...srvS};
+  for (const k of new Set([...Object.keys(base), ...Object.keys(loc)])) {
+    if (same(base[k], loc[k])) continue;
+    if (k == "lists") {   // eigene Listen: je Liste zählt die Fassung, die sich geändert hat
+      const by = a => new Map((a || []).map(l => [l.id, l])), b = by(base.lists), l = by(loc.lists), r = by(srvS.lists);
+      for (const id of new Set([...b.keys(), ...l.keys()])) if (!same(b.get(id), l.get(id))) l.has(id) ? r.set(id, l.get(id)) : r.delete(id);
+      out.lists = [...r.values()];
+    } else if (isMap(loc[k]) && (isMap(base[k]) || base[k] === undefined) && (isMap(srvS[k]) || srvS[k] === undefined)) {
+      const b = base[k] || {}, l = loc[k], r = {...(srvS[k] || {})};
+      for (const id of new Set([...Object.keys(b), ...Object.keys(l)])) if (!same(b[id], l[id])) id in l ? r[id] = l[id] : delete r[id];
+      out[k] = r;
+    } else if (k in loc) out[k] = loc[k]; else delete out[k];
+  }
+  return out;
+}
+// Eigenen Stand hochladen
+async function putNow(keepalive) {
+  clearTimeout(putT); putT = null;
+  if (!ACC || !synced) return;
+  const acc = ACC; let js, r, merged = false; PUTN++;
+  // „keepalive“ lässt die Anfrage zu Ende laufen, wenn die App gerade geschlossen wird (Browser erlauben das bis 64 KB)
+  for (let i = 0; i < 4; i++) {
+    js = JSON.stringify(S);
+    r = await srv("putState", {state:S, rev:REV}, {keepalive:keepalive && js.length < 60000});
+    if (ACC != acc) return;
+    if (!r.conflict) break;
+    // Ein anderes Gerät hat inzwischen gespeichert: beide Stände zusammenführen und noch einmal hochladen
+    S = Object.assign(JSON.parse(JSON.stringify(EMPTY)), merge3(JSON.parse(BASE || "{}"), S, r.state)); merged = true;
+    REV = r.rev; setBase(JSON.stringify(r.state)); keepBase();
+    try { localStorage.setItem("kinoabend2", JSON.stringify(S)); } catch (e) {}
+  }
+  PUTN++;
+  if (merged) { H.recsDirty = true; renderSoon(); refreshSheet(); }
+  if (r.conflict) { if (!putT) putT = setTimeout(putSoon, 5000); return; }
+  REV = r.rev;
+  setBase(js);
+  if (JSON.stringify(S) != js) { keepBase(); if (!putT) putT = setTimeout(putSoon, 800); }   // inzwischen weiter geändert
+}
+const putSoon = () => putNow().catch(e => { if (e.net && !putT) putT = setTimeout(putSoon, 20000); });
 async function syncDown() {
+  clearTimeout(SYNCT); SYNCT = null;
+  const acc = ACC; if (!acc) return;
   try {
-    const {state} = await srv("getState");
+    if (synced && putT) await putNow();
+    const n = PUTN, {state, rev} = await srv("getState");
+    if (ACC != acc) return;
+    if (n != PUTN) return synced ? undefined : syncDown();   // währenddessen wurde hochgeladen: Diese Antwort ist schon überholt
+    const first = !synced, before = first ? "" : JSON.stringify(S);
     if (state && (Object.keys(state.r || {}).length || Object.keys(state.w || {}).length || (state.lists || []).some(l => l.items.length) || Object.keys(state.wl || {}).length)) {
-      // Server-Stand übernehmen, lokale Extras dazunehmen
-      const loc = S; S = Object.assign(JSON.parse(JSON.stringify(EMPTY)), state);
-      if (!S.subs?.length && loc.subs?.length) S.subs = loc.subs;
-      for (const k of ["r","w","wl","meta","rt","ep","rv","wn","hid"]) S[k] = Object.assign({}, loc[k] || {}, S[k] || {});
+      const loc = S, empty = JSON.parse(JSON.stringify(EMPTY));
+      if (BASE) S = Object.assign(empty, merge3(JSON.parse(BASE), loc, state));
+      else {
+        // Erster Abgleich auf diesem Gerät: Server-Stand übernehmen, lokale Extras dazunehmen
+        S = Object.assign(empty, state);
+        if (!S.subs?.length && loc.subs?.length) S.subs = loc.subs;
+        for (const k of ["r","w","wl","meta","rt","ep","rv","wn","hid"]) S[k] = Object.assign({}, loc[k] || {}, S[k] || {});
+      }
     }
-    favSplit(); synced = true; save(); H.recsDirty = true; render();
-  } catch (e) {}
+    favSplit(); synced = true; SYNCAT = Date.now(); REV = rev; setBase(JSON.stringify(state || {}));
+    const now = JSON.stringify(S);
+    if (now != BASE) save();
+    if (now != before) { H.recsDirty = true; render(); if (!first) refreshSheet(); }
+  } catch (e) { if (ACC == acc && !synced && !SYNCT) SYNCT = setTimeout(syncDown, 15000); }   // Verbindung weg: später noch einmal, sonst würde nichts mehr gespeichert
 }
 async function loadSocial() {
   if (!ACC) return;
@@ -56,23 +126,26 @@ async function loadSocial() {
     if (sl) slSet(sl);
     if (!AIR.data) loadAI(false, true);
   } catch (e) { FRIENDS = FRIENDS || []; CHATL = CHATL || []; FEED = FEED || []; }
-  render(); refreshSheet();
+  renderSoon(); refreshSheet();
 }
 
 /* ---------- Zustand ---------- */
 const EMPTY = {r:{}, w:{}, wl:{}, meta:{}, lists:[{id:"l1", n:"Meine Lieblingsfilme", pub:true, items:[]}, {id:"l2", n:"Meine Lieblingsserien", pub:true, items:[]}], rt:{}, subs:[], onlySubs:true, ep:{}, rv:{}, wn:{}};
 let S = JSON.parse(JSON.stringify(EMPTY));
 try { const l = localStorage.getItem("kinoabend2"); if (l) S = Object.assign(S, JSON.parse(l)); } catch (e) {}
-let putT;
+let putT = null;
+// Liegt auf dem Gerät noch etwas, das nicht hochgeladen wurde, gilt der festgehaltene gemeinsame Stand, sonst der Stand auf dem Gerät selbst.
+try { if (ACC && localStorage.getItem("shemflix_synced") == ACC.name) { const b = localStorage.getItem("shemflix_base"); BASE = b || localStorage.getItem("kinoabend2"); BASED = !!b; } } catch (e) {}
 // Profil privat (nur mit Konto von Belang): Freunde sehen dann nur Namen und Bild
 const privOn = () => !!(ACC && S.priv);
 // Merker für die Startseite: Wer persönliche Empfehlungen hat (ab 5 Bewertungen), sieht ein eigenes Titelbild. Dann lädt die Seite das allgemeine nicht vor.
 const persFlag = () => { try { Object.keys(S.r || {}).length >= 5 ? localStorage.setItem("shemflix_pers", "1") : localStorage.removeItem("shemflix_pers"); } catch (e) {} };
 persFlag();
 const save = () => {
+  keepBase();
   try { localStorage.setItem("kinoabend2", JSON.stringify(S)); } catch (e) {}
   persFlag();
-  if (ACC && synced) { clearTimeout(putT); putT = setTimeout(() => srv("putState", {state:S}).catch(() => {}), 800); }
+  if (ACC && synced) { clearTimeout(putT); putT = setTimeout(putSoon, 800); }
 };
 
 let tab = "start", q = "", sheetFn = null, sheetId = null;
@@ -157,7 +230,7 @@ function remember(m) { if (!m) return; const o = S.meta[m.id]; S.meta[m.id] = {i
 async function ensureMeta(ids) {
   const miss = [...new Set(ids)].filter(id => !S.meta[id]);
   await Promise.all(miss.map(id => api(kindOf(id) + "/" + numOf(id)).then(d => remember(norm(d, kindOf(id)))).catch(() => {})));
-  if (miss.length) { save(); render(); }
+  if (miss.length) { save(); renderSoon(); }
 }
 async function loadGenres() {
   const [a, b] = await Promise.all([api("genre/movie/list"), api("genre/tv/list")]);
@@ -454,8 +527,8 @@ function loadOscars() {
   return OSCJOB || (OSCJOB = fetch("/api/oscars").then(r => r.ok ? r.json() : {films:[]}).then(d => {
     OSCL = (d.films || []).filter(m => m && m.id && m.t && m.n > 0);
     for (const m of OSCL) { OSCN[m.id] = m.n; if (!SEEN[m.id]) DETmeta(m); }
-    oscarScan(); render(); return OSCL;
-  }).catch(() => { OSCL = []; render(); return OSCL; }));
+    oscarScan(); renderSoon(); return OSCL;
+  }).catch(() => { OSCL = []; renderSoon(); return OSCL; }));
 }
 // Noch nicht gesehene Oscar-Gewinner, die am besten zum eigenen Geschmack passen (ohne eigene Bewertungen: die bestbewerteten zuerst)
 function oscarPicks() {
@@ -493,10 +566,10 @@ const LD = {
 };
 const ROWS = {};   // Startseiten-Reihen: {items} | {err} | {busy}
 function loadRow(key) {
-  if (ROWS[key]) return;
-  ROWS[key] = {busy:true};
+  const had = ROWS[key]; if (had && !had.old) return;
+  ROWS[key] = {busy:true, items:had?.items};   // beim Auffrischen bleiben die bisherigen Titel stehen
   LD[key].get(1).then(a => { a = uniq(a.filter(m => m.p)); a.forEach(DETmeta); ROWS[key] = {items:a}; })
-    .catch(() => { ROWS[key] = {err:true}; }).finally(() => render());
+    .catch(() => { ROWS[key] = had?.items ? {items:had.items} : {err:true}; }).finally(renderSoon);
 }
 const errBox = (txt, attr) => `<div class="card errb" role="alert"><span>${esc(txt)}</span><button class="btn g" ${attr}>${ic("refresh",18)} Erneut versuchen</button></div>`;
 const rowWrap = (key, label, html) => `<div class="rw"><button class="arr" data-scroll="-1" data-row="${key}" aria-label="Vorherige Titel: ${esc(label)}">${ic("back",20)}</button><div class="row" id="row-${key}">${html}</div><button class="arr r" data-scroll="1" data-row="${key}" aria-label="Nächste Titel: ${esc(label)}">${ic("back",20)}</button></div>`;
@@ -814,7 +887,7 @@ function resHtml() {
   if (!SR.length && !per) return gen + (fix || (fc ? `<p class="empty" role="status">${F.fr && !n ? "Deine Freunde haben dazu noch nichts bewertet oder in einer öffentlichen Liste." : "Kein Titel passt zu diesen Filtern."}</p><p style="text-align:center;margin:0"><button class="chip" data-freset>Filter zurücksetzen</button></p>` : `<p class="empty" role="status">Nichts gefunden. Prüfe die Schreibweise oder suche nach einer Person oder einem Genre.</p>`));
   return cnt + gen + pages + fix + (SR.length ? (fix ? `<div class="sec"><h2>Weitere Treffer</h2></div>` : n ? `<div class="sec"><h2>Filme und Serien</h2></div>` : "") + g(SR) : "") + per;
 }
-const renderSearch = () => { const r = $("res"); if (r) r.innerHTML = resHtml(); };
+const renderSearch = () => { const r = $("res"); if (r) paint(r, resHtml()); };
 function fPanel() {
   const sel = (id, label, opts, val, first = "Egal") => `<div class="lbar"><label for="${id}">${label}</label><select class="field" id="${id}"><option value="">${first}</option>${opts.map(([v, t]) => `<option value="${v}"${String(val) === String(v) ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></div>`;
   return `<div class="fpanel" id="fpanel" role="group" aria-label="Alle Filter">
@@ -1212,18 +1285,34 @@ function chSearch() {
       let r = list(await api("search/multi", {query:q, include_adult:"false"})).filter(m => m.p);
       if ($("chq")?.value.trim() != q) return;
       CHF = r; if (!r.length) { CHF = await fuzzyHits(q).catch(() => []); if (!CHF.length) { $("chres").innerHTML = `<p class="note" style="margin:6px 2px">Nichts gefunden.</p>`; return; } }
-      CHF.forEach(DETmeta); $("chres").innerHTML = chResHtml();
-    } catch (e) {}
+      CHF.forEach(DETmeta); if ($("chres")) $("chres").innerHTML = chResHtml();
+    } catch (e) { if ($("chres") && $("chq")?.value.trim() == q) $("chres").innerHTML = `<p class="note" role="alert" style="margin:6px 2px">Die Suche hat gerade keine Antwort bekommen. Bitte versuch es noch einmal.</p>`; }
   }, 250);
 }
 async function openChat(id) {
   CHAT = CHATL?.find(c => c.id == id && c.msgs) || null;
   open(dChat);
-  const load = async first => { try { const {chat} = await srv("chat", {id}); const same = JSON.stringify(CHAT) == JSON.stringify(chat); CHAT = chat; if (sheetFn == dChat && !same) { const p = $("pane"), atEnd = first || p.scrollTop + p.clientHeight > p.scrollHeight - 80; refreshSheet(); if (atEnd) p.scrollTop = 1e6; } } catch (e) { toast(e.message); } };
+  // Wer schnell den Chat wechselt, darf nicht die späte Antwort des vorigen sehen: Nur der zuletzt geöffnete (POLLN) darf anzeigen und nachladen.
+  const my = ++POLLN;
+  const load = async first => { try { const {chat} = await srv("chat", {id}); if (my != POLLN || SENDING[id] && CHAT) return; const same = JSON.stringify(CHAT) == JSON.stringify(chat); CHAT = chat; if (sheetFn == dChat && !same) { const p = $("pane"), atEnd = first || p.scrollTop + p.clientHeight > p.scrollHeight - 80; refreshSheet(); if (atEnd) p.scrollTop = 1e6; } } catch (e) { if (my == POLLN && (first || !e.net)) toast(e.message); } };
   if (CSEEN?.id != id) CSEEN = null;
-  await load(true); loadSeen();
+  await load(true); if (my != POLLN || sheetFn != dChat) return;
+  loadSeen();
   let n = 0;
-  clearInterval(pollT); pollT = setInterval(() => { if (sheetFn != dChat) return clearInterval(pollT); load(false); if (++n % 6 == 0 && !document.hidden) loadSeen(); }, 5000);
+  clearInterval(pollT); pollT = setInterval(() => { if (sheetFn != dChat) return clearInterval(pollT); if (document.hidden) return; load(false); if (++n % 6 == 0) loadSeen(); }, 5000);
+}
+let POLLN = 0;
+const SENDING = {};   // je Chat: wie viele eigene Nachrichten gerade unterwegs sind
+const chatSet = c => { if (CHAT?.id == c.id && !SENDING[c.id]) { CHAT = c; if (sheetFn == dChat) refreshSheet(); } };
+// Nachricht sofort anzeigen und abschicken. Kommt sie nicht an, verschwindet sie wieder und der Text steht zurück im Feld.
+function chatSend(msg, data, text) {
+  const id = CHAT.id; CHAT.msgs.push(msg); refreshSheet(); $("pane").scrollTop = 1e6; SENDING[id] = (SENDING[id] || 0) + 1;
+  srv("send", {id, ...data}).then(r => { SENDING[id]--; chatSet(r.chat); }, e => {
+    SENDING[id]--; toast("Nicht gesendet: " + e.message);
+    if (CHAT?.id != id) return;
+    CHAT.msgs = CHAT.msgs.filter(m => m != msg); if (sheetFn == dChat) refreshSheet();
+    if (text && $("cm") && !$("cm").value) $("cm").value = text;
+  });
 }
 const chatName = c => c.dm ? (c.members.find(m => m != ACC?.name) || "Chat") : c.n;
 const chatAv = (c, size = 40) => c.dm ? av(chatName(c), size) : c.img && /^data:image\//.test(c.img) ? `<img class="av" src="${esc(c.img)}" alt="" style="width:${size}px;height:${size}px;object-fit:cover">` : av(c.n, size);
@@ -1369,7 +1458,7 @@ async function loadSeen() {
     const r = await srv("chatSeen", {id:c.id, mine:privOn() ? [] : [...new Set(c.msgs.filter(x => x.film && S.w[x.film]).map(x => x.film))]});
     if (CHAT?.id != c.id) return;
     CSEEN = {id:c.id, seen:r.seen || {}};
-    if (r.chat.msgs.length >= CHAT.msgs.length) CHAT = r.chat;
+    if (!SENDING[r.chat.id] && r.chat.msgs.length >= CHAT.msgs.length) CHAT = r.chat;
     syncGroupList(CHAT); if (sheetFn == dChat) refreshSheet();
   } catch (e) {}
 }
@@ -1568,7 +1657,7 @@ let SLO = {id:null, mem:false}, NLNAME = "";
 const slKnow = l => l.items.forEach(x => { if (!meta(x.m.id)) DETmeta(x.m); });
 const slPut = l => { SL = (SL || []).some(x => x.id == l.id) ? SL.map(x => x.id == l.id ? l : x) : [l, ...(SL || [])]; slKnow(l); };
 const slSet = r => { SL = r.lists || []; SLINV = r.invites || []; SL.forEach(slKnow); };
-async function loadShared() { if (!ACC) return; try { slSet(await srv("slists")); } catch (e) { SL = SL || []; } render(); refreshSheet(); }
+async function loadShared() { if (!ACC) return; try { slSet(await srv("slists")); } catch (e) { SL = SL || []; } renderSoon(); refreshSheet(); }
 const slCard = l => { const o = l.members.filter(m => m != ACC?.name); return `<button class="card li" data-slist="${esc(l.id)}"><div style="display:flex">${l.items.slice(0, 3).map((x, k) => `<div style="width:44px;margin-left:${k ? -18 : 0}px">${poster(x.m)}</div>`).join("") || `<div class="av" style="background:var(--card2);color:var(--mute)">${ic("list",20)}</div>`}</div><div class="m"><b>${esc(l.n)}</b><span>${l.items.length} Titel · gemeinsam${o.length ? " mit " + esc(o.slice(0, 2).join(", ")) + (o.length > 2 ? " und " + (o.length - 2) + " weiteren" : "") : ""}</span></div>${ic("users",18)}</button>`; };
 const slInvCard = g => `<div class="card reqc"><div class="li"><div class="av" style="background:var(--card2);color:var(--mute)">${ic("users",20)}</div><div class="m"><b>${esc(g.n)}</b><span>${esc(g.by)} lädt dich ein, diese Liste gemeinsam zu füllen · ${g.count} Titel</span></div></div><div class="reqb"><button class="btn" data-slinv="${esc(g.id)}" data-yes="1">${ic("check",18)} Mitmachen</button><button class="btn g" data-slinv="${esc(g.id)}">Ablehnen</button></div></div>`;
 function dShared(id) {
@@ -1900,7 +1989,7 @@ function dPerson() {
 let ROOMS = null, ROOM = null, RKIND = "movie", RBUSY = "", RPT = null, RLINK = false, RSTAT = null, RSTOPEN = false;
 const RINFO = {}, RVP = {};   // aufgeklappte Infos; Stimmen, die gerade unterwegs sind
 const pendRoom = v => { try { if (v === undefined) { const x = sessionStorage.getItem("shemflix_room"); sessionStorage.removeItem("shemflix_room"); return x; } sessionStorage.setItem("shemflix_room", v); } catch (e) {} return null; };
-async function loadRooms() { if (!ACC) return; try { const x = await srv("rooms"); ROOMS = x.rooms; RSTAT = x.stats || null; (RSTAT?.last || []).forEach(DETmeta); } catch (e) { ROOMS = ROOMS || []; } render(); }
+async function loadRooms() { if (!ACC) return; try { const x = await srv("rooms"); ROOMS = x.rooms; RSTAT = x.stats || null; (RSTAT?.last || []).forEach(DETmeta); } catch (e) { ROOMS = ROOMS || []; } renderSoon(); }
 const roomUrl = id => location.origin + "/abstimmen/" + id;
 const nameOf = m => m == ACC?.name ? "Du" : esc(m);
 const roomState = r => r.phase == "prefs" ? "Wünsche werden gesammelt" : r.phase == "vote" ? "Abstimmung läuft" : r.winner ? "Ihr schaut: " + r.winner.t : "Entschieden";
@@ -1946,17 +2035,19 @@ async function openRoom(id, fromRoute) {
   if (!ACC) { pendRoom(id); tab = "vote"; if (location.pathname != "/abstimmen") history.replaceState(null, "", "/abstimmen"); return render(); }
   if (ROOM?.id != id) { ROOM = null; RLINK = false; } RBUSY = "";
   open(dRoom, id, "/abstimmen/" + id, fromRoute);
+  const my = ++POLLN;
   const load = async first => {
     try {
       const {room} = await srv("room", {id, join:first});
+      if (my != POLLN) return;
       // eigene Eingaben, die noch unterwegs sind, nicht mit dem älteren Stand überschreiben
       if (ROOM?.id == id) { if (RPT && ROOM.prefs[ACC.name]) room.prefs[ACC.name] = ROOM.prefs[ACC.name]; for (const [f, v] of Object.entries(RVP)) { if (v == null) delete room.votes[f]; else room.votes[f] = v; } }
       const same = JSON.stringify(ROOM) == JSON.stringify(room); ROOM = room; room.cands.forEach(DETmeta);
       if (sheetFn == dRoom && sheetId == id && !same) refreshSheet();
       if (first) loadRooms();
-    } catch (e) { if (first) { ROOM = {id, _err:e.message}; if (sheetFn == dRoom) refreshSheet(); } }
+    } catch (e) { if (first && my == POLLN) { ROOM = {id, _err:e.message}; if (sheetFn == dRoom) refreshSheet(); } }
   };
-  await load(true);
+  await load(true); if (my != POLLN) return;
   // Nachsehen, ob sich etwas getan hat: alle 5 Sekunden, nach der Entscheidung seltener (dann ändern sich nur noch Bewertungen). Im Hintergrund gar nicht.
   let n = 0; clearInterval(pollT);
   pollT = setInterval(() => { if (sheetFn != dRoom || sheetId != id) return clearInterval(pollT); if (document.hidden || (ROOM?.phase == "done" && ++n % 2)) return; load(false); }, 5000);
@@ -1989,7 +2080,7 @@ function roomPref(key, i) {
   const me = ACC.name, p = ROOM.prefs[me] = ROOM.prefs[me] || {moods:[], genres:[], time:2};
   if (key == "time") p.time = i; else p[key] = tog(p[key], i);
   refreshSheet(); clearTimeout(RPT);
-  RPT = setTimeout(() => { const id = ROOM.id; srv("roomPrefs", {id, prefs:p}).catch(e => toast(e.message)).finally(() => { RPT = null; loadRooms(); }); }, 500);
+  const id = ROOM.id, t = RPT = setTimeout(() => { srv("roomPrefs", {id, prefs:p}).catch(e => toast(e.message)).finally(() => { if (RPT == t) RPT = null; loadRooms(); }); }, 500);
 }
 function roomVote(film, v) {
   const cur = ROOM.votes[film]; if (cur === v) v = null;   // nochmal tippen nimmt die Stimme zurück
@@ -2456,12 +2547,53 @@ function setMeta(t, desc) {
 // Neu zeichnen, aber schon geladene Bilder wiederverwenden. Sonst würden Profilbilder und Poster bei jedem Wechsel kurz neu laden (Flackern).
 let DONOR = null;   // Nachbarseite beim Wischen: Ihre fertig geladenen Bilder übernimmt die Seite, damit beim Umschalten nichts flackert
 let AFTER = null;   // läuft nach jedem Zeichnen der Seite (hält die Nachbarseite beim Wischen aktuell)
-function paint(el, html) {
-  const old = new Map();
-  for (const i of [...el.querySelectorAll("img"), ...(DONOR && el.id == "app" ? DONOR.querySelectorAll("img") : [])]) if (i.complete && i.naturalWidth) { const k = i.outerHTML; (old.get(k) || old.set(k, []).get(k)).push(i); }
+function paint(el, html, fresh) {
+  const imgs = [...el.querySelectorAll("img")].filter(i => i.complete && i.naturalWidth), had = new Set(imgs);
   const fr = el.querySelector("iframe");
-  if (!fr || !keepFrame(el, html, fr)) el.innerHTML = html;
-  if (old.size) for (const i of el.querySelectorAll("img")) { const o = old.get(i.outerHTML)?.pop(); if (o) i.replaceWith(o); }
+  if (fr ? !keepFrame(el, html, fr) : fresh) el.innerHTML = html;
+  else if (!fr) { const t = document.createElement("template"); t.innerHTML = html; morph(el, t.content); }
+  const old = new Map();
+  for (const i of [...imgs.filter(i => !i.isConnected), ...(DONOR && el.id == "app" ? [...DONOR.querySelectorAll("img")].filter(i => i.complete && i.naturalWidth) : [])]) { const k = i.outerHTML; (old.get(k) || old.set(k, []).get(k)).push(i); }
+  if (old.size) for (const i of el.querySelectorAll("img")) { if (had.has(i)) continue; const o = old.get(i.outerHTML)?.pop(); if (o) i.replaceWith(o); }
+}
+/* Nur ändern, was sich geändert hat: Der neue Aufbau (b) wird mit dem stehenden (a) verglichen, gleiche Teile bleiben unberührt.
+   Bilder, Scrollposition von Reihen und der Fokus bleiben dadurch von selbst erhalten, und das Zeichnen kostet nur noch einen Bruchteil.
+   Eingabefelder: Wer gerade tippt, behält sein Feld. Alle anderen Felder zeigen wieder, was im Aufbau steht. */
+const FIELD = /^(INPUT|TEXTAREA|SELECT)$/, WHOLE = /^(IMG|IFRAME|svg)$/;
+const fieldsIn = n => FIELD.test(n.nodeName) || !!n.querySelector?.("input,textarea,select");
+const keyOf = n => n.nodeType != 1 ? "" : n.id || n.getAttribute("aria-labelledby") || n.getAttribute("href") || n.dataset?.open || n.dataset?.chat || n.dataset?.dm || "";
+const alike = (a, b) => a.nodeName == b.nodeName && keyOf(a) == keyOf(b);
+const clean = (a, b) => !FIELD.test(a.nodeName) || a == document.activeElement || (a.value == b.value && a.checked == b.checked);
+function attrs(a, b) {
+  for (const x of [...a.attributes]) if (!b.hasAttribute(x.name)) a.removeAttribute(x.name);
+  for (const x of b.attributes) if (a.getAttribute(x.name) !== x.value) a.setAttribute(x.name, x.value);
+}
+function morph(a, b) {
+  let cur = a.firstChild;
+  const news = [...b.childNodes];
+  for (let i = 0; i < news.length; i++) {
+    const n = news[i];
+    if (cur && cur.isEqualNode(n) && !fieldsIn(n)) { cur = cur.nextSibling; continue; }
+    if (cur && !alike(cur, n)) {
+      // Fiel davor etwas weg? Dann steht das Gesuchte weiter hinten.
+      let x = cur.nextSibling, k = 0; while (x && k++ < 40 && !(keyOf(n) ? alike(x, n) : x.isEqualNode(n))) x = x.nextSibling;
+      if (x && k <= 40) { while (cur != x) { const y = cur.nextSibling; cur.remove(); cur = y; } i--; continue; }
+      // Kam etwas dazu? Dann wird der stehende Teil später noch gebraucht.
+      const ck = keyOf(cur);
+      if (news.slice(i + 1, i + 41).some(m => ck ? alike(cur, m) : cur.isEqualNode(m))) { a.insertBefore(n, cur); continue; }
+    }
+    if (!cur) { a.appendChild(n); continue; }
+    const next = cur.nextSibling;
+    if (cur.nodeType == 3 && n.nodeType == 3) cur.data = n.data;
+    else if (!alike(cur, n) || cur.nodeType != 1 || WHOLE.test(cur.nodeName)) { if (!cur.isEqualNode(n)) cur.replaceWith(n); }
+    else if (FIELD.test(cur.nodeName)) {
+      if (cur.isEqualNode(n) ? !clean(cur, n) : cur != document.activeElement || cur.nodeName == "SELECT" || cur.type != n.type || !cur.id) cur.replaceWith(n);
+      else attrs(cur, n);
+    }
+    else { attrs(cur, n); morph(cur, n); }
+    cur = next;
+  }
+  while (cur) { const y = cur.nextSibling; cur.remove(); cur = y; }
 }
 // Ein laufender Trailer beginnt von vorn, sobald er aus der Seite genommen wird, auch nur für einen Augenblick. Wird das Fenster neu gezeichnet
 // (zum Beispiel, weil man während des Trailers Sterne vergibt), bleibt er deshalb samt seinen Eltern stehen und nur alles drumherum wird ersetzt.
@@ -2486,30 +2618,33 @@ function keepFrame(el, html, fr) {
 // Zeichnet die Seite. Zwei Fälle laufen gebündelt einen Moment später:
 // - beim Start, damit die mitgelieferten Startdaten schon in der ersten Darstellung stecken (statt dreimal hintereinander zu zeichnen),
 // - solange ein Fenster offen ist: Dann zählt das Fenster, die Seite dahinter folgt gleich danach (Tippen reagiert schneller).
-let renderT = null, STARTING = true;
+let renderT = null, STARTING = true, soonT = null;
+// Für nachkommende Daten: Was fast gleichzeitig eintrifft, wird zusammen gezeichnet. Während eines Wischens zwischen den Reitern wartet das Zeichnen kurz, damit nichts hakt.
+function renderSoon() { if (soonT == null) soonT = setTimeout(() => { soonT = null; if (AFTER) return renderSoon(); render(); }, AFTER ? 120 : 40); }
 function render() {
   if (STARTING || sheetFn) { if (renderT == null) renderT = setTimeout(renderPage, STARTING ? 0 : 60); return; }
   renderPage();
 }
-let PAGEKEY = "";
+let PAGEKEY = "", TABHTML = "";
 function renderPage() {
-  clearTimeout(renderT); renderT = null; STARTING = false;
+  clearTimeout(renderT); renderT = null; clearTimeout(soonT); soonT = null; STARTING = false;
   const y = scrollY, f = document.activeElement?.id == "q", keep = tab == "search" ? $("q") : null;
   const aid = tab == "vote" ? "nrn" : "afn", fa = document.activeElement?.id == aid, keepA = tab == "friends" || tab == "vote" ? $(aid) : null;   // angefangener Benutzername bleibt stehen, wenn Daten nachkommen
   // Wird dieselbe Seite neu gezeichnet (z. B. weil Daten nachkommen), bleiben zur Seite gescrollte Reihen, wo sie waren.
   const key = tab + "|" + (tab == "all" ? LISTK : ""), rows = key == PAGEKEY ? [...$("app").querySelectorAll(".row,.chips")].map(r => r.scrollLeft) : null;
   PAGEKEY = key;
   const fsel = rows && $("app").contains(document.activeElement) ? selOf(document.activeElement) : null;   // Tastatur-Fokus merken
-  paint($("app"), PAGES[tab]() + foot());
+  paint($("app"), PAGES[tab]() + foot(), !rows);
   if (fsel && !sheetFn && !$("app").contains(document.activeElement)) { try { $("app").querySelector(fsel)?.focus({preventScroll:true}); } catch (e) {} }
   if (rows?.some(Boolean)) { const now = $("app").querySelectorAll(".row,.chips"); if (now.length == rows.length) now.forEach((r, i) => { if (rows[i]) r.scrollLeft = rows[i]; }); }
   if (keep && $("q") && $("q") != keep) { $("q").replaceWith(keep); if (f) keep.focus({preventScroll:true}); }
   if (keepA && $(aid) && $(aid) != keepA) { $(aid).replaceWith(keepA); if (fa) keepA.focus({preventScroll:true}); }
   const bt = baseTab();
-  $("tabs").innerHTML = TABS.map(t => `<a href="${TABPATH[t[0]]}" data-tab="${t[0]}"${t[0] == bt ? ' class="a" aria-current="page"' : ""}>${ic(t[2])}<span>${t[1]}</span>${t[0] == "friends" && (REQ.incoming?.length || 0) + GINV.length ? `<i class="badge" aria-label="${(REQ.incoming?.length || 0) + GINV.length} offene Anfragen und Einladungen">${(REQ.incoming?.length || 0) + GINV.length}</i>` : ""}${t[0] == "lists" && ACC && SLINV.length ? `<i class="badge" aria-label="${SLINV.length} ${SLINV.length == 1 ? "Einladung" : "Einladungen"} zu gemeinsamen Listen">${SLINV.length}</i>` : ""}${t[0] == "vote" && ROOMS?.some(r => r.todo) ? `<i class="badge" aria-label="${ROOMS.filter(r => r.todo).length} Runden warten auf dich">${ROOMS.filter(r => r.todo).length}</i>` : ""}</a>`).join("");
+  const th = TABS.map(t => `<a href="${TABPATH[t[0]]}" data-tab="${t[0]}"${t[0] == bt ? ' class="a" aria-current="page"' : ""}>${ic(t[2])}<span>${t[1]}</span>${t[0] == "friends" && (REQ.incoming?.length || 0) + GINV.length ? `<i class="badge" aria-label="${(REQ.incoming?.length || 0) + GINV.length} offene Anfragen und Einladungen">${(REQ.incoming?.length || 0) + GINV.length}</i>` : ""}${t[0] == "lists" && ACC && SLINV.length ? `<i class="badge" aria-label="${SLINV.length} ${SLINV.length == 1 ? "Einladung" : "Einladungen"} zu gemeinsamen Listen">${SLINV.length}</i>` : ""}${t[0] == "vote" && ROOMS?.some(r => r.todo) ? `<i class="badge" aria-label="${ROOMS.filter(r => r.todo).length} Runden warten auf dich">${ROOMS.filter(r => r.todo).length}</i>` : ""}</a>`).join("");
+  if (th != TABHTML) $("tabs").innerHTML = TABHTML = th;
   if (f && $("q") && document.activeElement != $("q")) { const e = $("q"); e.focus({preventScroll:true}); e.setSelectionRange(e.value.length, e.value.length); }
   if (!sheetFn) { const T = tab == "all" ? [((LD[LISTK] || MINE[LISTK])?.t || "Liste") + " - Shemflix", LD[LISTK]?.sub] : TITLES[tab] || TITLES.start; setMeta(T[0], T[1]); }
-  scrollTo(0, y);
+  if (scrollY != y) scrollTo(0, y);
   if (AFTER && !DONOR) AFTER();
 }
 const refreshSheet = () => { if (sheetFn == dChat && CHAT && $("chatbody")) { paint($("chatbody"), chatBody(CHAT)); const h = $("chhead"), n = chatHead(CHAT); if (h && h.dataset.v != n) { const fo = h.contains(document.activeElement) ? selOf(document.activeElement) : null; h.innerHTML = n; h.dataset.v = n; if (fo) h.querySelector(fo)?.focus({preventScroll:true}); } return; } if (sheetFn) { const p = $("pane"), t = p.scrollTop, a = document.activeElement, sel = p.contains(a) ? selOf(a) : null, ty = sel && /^(TEXTAREA|INPUT)$/.test(a.tagName) && typeof a.selectionStart == "number" ? [a.value, a.selectionStart, a.selectionEnd] : null; paint(p, sheetFn()); p.scrollTop = t; const h = p.querySelector("h1,h2")?.textContent.trim(); if (h) p.setAttribute("aria-label", h);
@@ -2525,8 +2660,10 @@ function open(fn, id, path, fromRoute) {
   _open(fn, id);
   const p = $("pane"); p.setAttribute("aria-label", p.querySelector("h1,h2")?.textContent.trim() || "Fenster"); p.focus({preventScroll:true});
 }
-function _open(fn, id) { TRON = null; clearTimeout(closeT); $("sheet").classList.remove("closing"); const full = fn == dChat, sh = $("sheet"); if (full != sh.classList.contains("full")) { sh.classList.toggle("full", full); $("pane").style.animation = "none"; $("pane").offsetHeight; $("pane").style.animation = ""; } sheetFn = fn; sheetId = id || null; $("pane").innerHTML = fn(); $("sheet").classList.add("o"); $("pane").scrollTop = 0; document.body.style.overflow = "hidden"; }
-let closeT = null;
+function _open(fn, id) { if (FLING) unfling(); TRON = null; clearTimeout(closeT); $("sheet").classList.remove("closing"); const full = fn == dChat, sh = $("sheet"); if (full != sh.classList.contains("full")) { sh.classList.toggle("full", full); $("pane").style.animation = "none"; $("pane").offsetHeight; $("pane").style.animation = ""; } sheetFn = fn; sheetId = id || null; $("pane").innerHTML = fn(); $("sheet").classList.add("o"); $("pane").scrollTop = 0; document.body.style.overflow = "hidden"; }
+let closeT = null, FLING = null;
+// Fenster wurde mit dem Finger aus dem Bild geschoben. Erst wenn es wirklich zu ist, geht die Fläche an ihren Platz zurück (sonst blitzt sie noch einmal auf).
+const unfling = () => { clearTimeout(FLING); FLING = null; const p = $("pane"); p.style.transition = p.style.transform = ""; $("sheet").classList.remove("fling"); };
 // Seite wurde direkt auf einem Titel geöffnet (/film/…): Bis das Fenster zu ist, lädt die Startseite dahinter ihr großes Titelbild nicht (es wäre verdeckt und bremst nur).
 let COLD = /^\/(film|serie)\/\d+/.test(location.pathname);
 // Schließen per Knopf/Escape/Wischen: über den Verlauf, damit „Zurück“ und Knopf dasselbe tun
@@ -2537,16 +2674,18 @@ function stopTrailer() {
   TRON = null;
   for (const f of document.querySelectorAll("#pane iframe")) { const ph = document.createElement("div"); ph.style.cssText = "aspect-ratio:16/9;border-radius:12px;background:#000"; f.src = "about:blank"; f.replaceWith(ph); }
 }
-function doClose() {
+function doClose(quiet) {   // quiet: Der Aufrufer zeichnet gleich selbst
   stopTrailer(); clearInterval(pollT); const was = !!sheetFn, wid = sheetId; sheetFn = null; sheetId = null; document.body.style.overflow = "";
   if (synced && wid && /^[mt]\d+$/.test(wid) && !S.rv?.[wid]) soGone(wid);
   $("app").inert = false; document.querySelector("nav.tabs").inert = false;
   if (was && RET) setTimeout(() => { const e = document.querySelector(RET); RET = null; e?.focus({preventScroll:true}); }, 0);
   COLD = false;
-  const sh = $("sheet"); if (!sh.classList.contains("o")) return render();
-  sh.classList.add("closing"); clearTimeout(closeT);
+  const sh = $("sheet"); if (!sh.classList.contains("o")) return quiet || render();
+  clearTimeout(closeT);
+  if (FLING) { sh.classList.remove("o", "full", "closing"); unfling(); return quiet || render(); }   // schon aus dem Bild gewischt: keine zweite Bewegung
+  sh.classList.add("closing");
   closeT = setTimeout(() => { sh.classList.remove("o", "full", "closing"); }, 170);
-  render();
+  if (!quiet) render();
 }
 const keep = id => { const m = meta(id); if (m) remember(m); };
 const upd = () => { save(); render(); refreshSheet(); };
@@ -2554,7 +2693,7 @@ const upd = () => { save(); render(); refreshSheet(); };
 // Tab wechseln (mit eigener Adresse)
 function goTab(t, quiet) {
   if (!PAGES[t] || t == "all") t = "start";
-  doClose(); tab = t;
+  doClose(true); tab = t;
   if (!atPath()) history.pushState(null, "", curPath());
   if (t == "friends") loadSocial();
   if (t == "lists") loadShared();
@@ -2592,7 +2731,7 @@ document.addEventListener("click", e => {
   if ("close" in d) return close();
   if ("themeNext" in d) { const n = {auto:"light", light:"dark", dark:"auto"}[theme()]; try { n == "auto" ? localStorage.removeItem("shemflix_theme") : localStorage.setItem("shemflix_theme", n); } catch (e) {} window.applyTheme?.(); toast("Darstellung: " + THN[n]); return render(); }
   if (d.tab) return goTab(d.tab);
-  if (d.all) { doClose(); tab = "all"; LISTK = d.all; MINEN = 60; if (d.all == "oscar-gewinner" || d.all == "fuer-dich") delete ALL[d.all]; history.pushState(null, "", curPath()); scrollTo(0, 0); render(); $("app").focus({preventScroll:true}); return; }
+  if (d.all) { doClose(true); tab = "all"; LISTK = d.all; MINEN = 60; if (d.all == "oscar-gewinner" || d.all == "fuer-dich") delete ALL[d.all]; history.pushState(null, "", curPath()); scrollTo(0, 0); render(); $("app").focus({preventScroll:true}); return; }
   if ("allmore" in d) return loadAll(LISTK, true);
   if ("minemore" in d) { MINEN += 60; return render(); }
   if ("mstar" in d) { MSTAR = MSTAR === d.mstar ? "" : d.mstar; MINEN = 60; return render(); }
@@ -2628,7 +2767,7 @@ document.addEventListener("click", e => {
   if (d.tl) { const f = d.f; keep(f); const l = S.lists.find(l => l.id == d.tl), i = l.items.indexOf(f); if (i > -1) { l.items.splice(i, 1); toast("Aus „" + l.n + "“ entfernt", () => { if (!l.items.includes(f)) l.items.splice(i, 0, f); upd(); }); } else { l.items.push(f); toast("Zu „" + l.n + "“ hinzugefügt"); } if (favKind(l)) H.recsDirty = true; return upd(); }
   if (d.share) { keep(d.share); const m = meta(d.share); srv("send", {id:d.c, film:m}).then(r => { CHAT = r.chat; toast("Gesendet"); openChat(d.c); loadSocial(); }).catch(e => toast(e.message)); return; }
   if (d.chat) return openChat(d.chat);
-  if (d.vote) { const i = +d.vote, cur = CHAT.msgs[i].v?.[ACC.name], v = cur == +d.v ? 0 : +d.v; CHAT.msgs[i].v = {...CHAT.msgs[i].v, [ACC.name]:v}; if (!v) delete CHAT.msgs[i].v[ACC.name]; refreshSheet(); srv("vote", {id:CHAT.id, i, v}).then(r => { CHAT = r.chat; refreshSheet(); }).catch(e => toast(e.message)); return; }
+  if (d.vote) { const i = +d.vote, cur = CHAT.msgs[i].v?.[ACC.name], v = cur == +d.v ? 0 : +d.v; CHAT.msgs[i].v = {...CHAT.msgs[i].v, [ACC.name]:v}; if (!v) delete CHAT.msgs[i].v[ACC.name]; refreshSheet(); srv("vote", {id:CHAT.id, i, v}).then(r => chatSet(r.chat)).catch(e => toast(e.message)); return; }
   if (d.trailer) { TRON = d.trailer; return refreshSheet(); }
   if (d.ep) return stepEp(d.ep, d.d == "season" ? "season" : +d.d);
   if (d.sst) { const id = d.id; S.st = S.st || {}; if (S.st[id] == d.sst) delete S.st[id]; else S.st[id] = d.sst; return upd(); }
@@ -2658,8 +2797,7 @@ document.addEventListener("click", e => {
   if (d.emotab) { EMOTAB = d.emotab == "gif" ? "gif" : "emo"; panelDraw(); if (EMOTAB == "gif" && finePointer()) $("gifq")?.focus(); return; }
   if (d.gif && CHAT) {
     const g = GIFS[+d.gif]; if (!g) return;
-    CHAT.msgs.push({f:ACC.name, gif:g, x:"GIF", t:Date.now()}); emoShow(false); refreshSheet(); $("pane").scrollTop = 1e6;
-    srv("send", {id:CHAT.id, gif:g}).then(r => { CHAT = r.chat; }).catch(e => toast(e.message));
+    emoShow(false); chatSend({f:ACC.name, gif:g, x:"GIF", t:Date.now()}, {gif:g});
     return;
   }
   if (d.gifplay) { GIFON.add(d.gifplay); return refreshSheet(); }
@@ -2673,14 +2811,13 @@ document.addEventListener("click", e => {
   if ("chfind" in d) { const f = $("chfind"); f.hidden = !f.hidden; if (!f.hidden) { emoShow(false); $("chres").innerHTML = chResHtml(); $("chq").focus(); } else { $("chq").value = ""; CHF = []; } return; }
   if (d.chsend && CHAT) {
     const m = CHF.find(x => x.id == d.chsend) || meta(d.chsend); if (!m) return;
-    keep(m.id); CHAT.msgs.push({f:ACC.name, film:m.id, m, v:{}, t:Date.now()}); $("chfind").hidden = true; $("chq").value = ""; CHF = [];
-    refreshSheet(); $("pane").scrollTop = 1e6;
-    srv("send", {id:CHAT.id, film:m}).then(r => { CHAT = r.chat; refreshSheet(); }).catch(e => toast(e.message));
+    keep(m.id); $("chfind").hidden = true; $("chq").value = ""; CHF = [];
+    chatSend({f:ACC.name, film:m.id, m, v:{}, t:Date.now()}, {film:m});
     return;
   }
   if (d.accept) { srv("acceptFriend", {name:d.accept}).then(() => { toast("Ihr seid jetzt befreundet"); loadSocial(); }).catch(e => toast(e.message)); return; }
-  if (d.decline) { srv("declineFriend", {name:d.decline}).then(loadSocial); return; }
-  if (d.cancelreq) { srv("cancelRequest", {name:d.cancelreq}).then(() => { toast("Anfrage zurückgezogen"); loadSocial(); }); return; }
+  if (d.decline) { srv("declineFriend", {name:d.decline}).then(loadSocial).catch(e => toast(e.message)); return; }
+  if (d.cancelreq) { srv("cancelRequest", {name:d.cancelreq}).then(() => { toast("Anfrage zurückgezogen"); loadSocial(); }).catch(e => toast(e.message)); return; }
   if ("frqx" in d) { e.preventDefault(); FRQ = ""; render(); $("frq")?.focus(); return; }
   if ("frall" in d) { FRALL = !FRALL; return render(); }
   if ("grall" in d) { GRALL = !GRALL; return render(); }
@@ -2706,20 +2843,20 @@ document.addEventListener("click", e => {
   if ("authmode" in d) { authMode = authMode == "register" ? "login" : "register"; authErr = ""; return refreshSheet(); }
   if ("acc" in d) return open(dAccount);
   if ("delacc" in d) { DELERR = ""; DELBUSY = false; open(dDelete); return setTimeout(() => $("dp")?.focus(), 60); }
-  if ("logout" in d) { srv("logout").catch(() => {}); setAcc(null); S = JSON.parse(JSON.stringify(EMPTY)); save(); close(); toast("Abgemeldet"); return; }
+  if ("logout" in d) { const token = ACC?.token; (putT ? putNow() : Promise.resolve()).catch(() => {}).then(() => srv("logout", {}, {token})).catch(() => {}); setAcc(null); S = JSON.parse(JSON.stringify(EMPTY)); save(); close(); toast("Abgemeldet"); return; }
   if ("myprof" in d) { PROF = ownProfile(); return open(dProfile); }
   // Profil privat: gilt sofort, deshalb wird der Stand gleich gespeichert (nicht erst nach der üblichen kurzen Wartezeit). Klappt das nicht, bleibt die alte Einstellung.
   if ("priv" in d) {
     if (!ACC || PRIVBUSY) return;
     if (!synced) return toast("Einen Moment, dein Konto wird noch geladen.");
-    const was = !!S.priv, set = v => { if (v) S.priv = 1; else delete S.priv; try { localStorage.setItem("kinoabend2", JSON.stringify(S)); } catch (e) {} PROF = ownProfile(); refreshSheet(); };
+    const was = !!S.priv, set = v => { if (v) S.priv = 1; else delete S.priv; keepBase(); try { localStorage.setItem("kinoabend2", JSON.stringify(S)); } catch (e) {} PROF = ownProfile(); refreshSheet(); };
     PRIVBUSY = true; set(!was); clearTimeout(putT);
-    srv("putState", {state:S}).then(() => toast(was ? "Freunde sehen dein Profil wieder" : "Dein Profil ist jetzt privat")).catch(() => { set(was); toast("Das hat nicht geklappt. Bitte prüfe deine Verbindung und versuch es noch einmal."); }).finally(() => { PRIVBUSY = false; });
+    putNow().then(() => toast(was ? "Freunde sehen dein Profil wieder" : "Dein Profil ist jetzt privat")).catch(() => { set(was); toast("Das hat nicht geklappt. Bitte prüfe deine Verbindung und versuch es noch einmal."); }).finally(() => { PRIVBUSY = false; });
     return;
   }
   if ("wlpub" in d) { S.wlPub = !S.wlPub; save(); PROF = ownProfile(); toast(S.wlPub ? "Freunde sehen jetzt deine Merkliste" : "Deine Merkliste ist wieder privat"); return refreshSheet(); }
   if (d.prof) { PROF = null; open(dProfile); srv("profile", {name:d.prof}).then(r => { PROF = r; (r.favs || []).forEach(DETmeta); (r.recent || []).forEach(DETmeta); (r.wl || []).forEach(DETmeta); (r.reviews || []).forEach(DETmeta); (r.top || []).forEach(DETmeta); (r.lists || []).forEach(l => { l.items.forEach(DETmeta); soPut(r.name, "L" + l.id, l); }); (r.reviews || []).forEach(m => soPut(r.name, m.id, m)); refreshSheet(); }).catch(e => toast(e.message)); return; }
-  if (d.unfriend) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich entfernen?"; return; } srv("removeFriend", {name:d.unfriend}).then(() => { close(); loadSocial(); }); return; }
+  if (d.unfriend) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich entfernen?"; return; } srv("removeFriend", {name:d.unfriend}).then(() => { close(); loadSocial(); }).catch(e => toast(e.message)); return; }
   if ("newchat" in d) { if (!FRIENDS?.length) return toast("Füge zuerst Freunde hinzu"); NCIMG = ""; NCNAME = ""; NCPICK = []; open(dNewChat); return; }
   if (d.pick) { NCPICK = tog(NCPICK, d.pick); if ($("ncn")) NCNAME = $("ncn").value; if ($("egn")) NCNAME = $("egn").value; if ($("nl")) NLNAME = $("nl").value; return refreshSheet(); }
   if ("mkchat" in d) { if (!NCPICK.length) return toast("Wähle mindestens einen Freund aus"); const k = NCPICK.length; srv("newChat", {n:$("ncn").value, members:NCPICK, img:NCIMG}).then(r => { CHATL = [r.chat, ...(CHATL || [])]; NCIMG = ""; NCNAME = ""; NCPICK = []; openChat(r.chat.id); toast(k == 1 ? "Gruppe erstellt, Einladung ist verschickt" : "Gruppe erstellt, Einladungen sind verschickt"); }).catch(e => toast(e.message)); return; }
@@ -2736,10 +2873,10 @@ document.addEventListener("click", e => {
     const i = +d.grate, x = CHAT.msgs[i], n = +d.n, cur = x.gr?.[ACC.name], r = cur == n ? n - .5 : n, id = x.film, m = meta(id) || x.m;
     x.gr = {...(x.gr || {}), [ACC.name]:r}; refreshSheet();
     if (m) { remember({b:"", ...m}); S.r[id] = r; (S.rt = S.rt || {})[id] = Date.now(); if (!S.w[id]) S.w[id] = Date.now(); delete S.wl[id]; H.recsDirty = true; save(); }
-    srv("rateInChat", {id:CHAT.id, i, r}).then(res => { CHAT = res.chat; refreshSheet(); loadSeen(); }).catch(e => toast(e.message));
+    srv("rateInChat", {id:CHAT.id, i, r}).then(res => { chatSet(res.chat); loadSeen(); }).catch(e => toast(e.message));
     return;
   }
-  if (d.leave) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich verlassen?"; return; } srv("leaveChat", {id:d.leave}).then(() => { close(); loadSocial(); }); return; }
+  if (d.leave) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich verlassen?"; return; } srv("leaveChat", {id:d.leave}).then(() => { close(); loadSocial(); }).catch(e => toast(e.message)); return; }
   // Gemeinsam abstimmen
   if (d.room) return openRoom(d.room);
   if ("rstopen" in d) { RSTOPEN = !RSTOPEN; return render(); }
@@ -2898,7 +3035,7 @@ document.addEventListener("input", e => {
   if (e.target.id == "tnq") return tnSearch(e.target.value);
   if (e.target.id == "impt") { IMP.text = e.target.value; return; }
   if (e.target.id == "q") { q = e.target.value; clearTimeout(srT); srT = setTimeout(() => { if ($("res")) { loadSearch(); renderSearch(); syncSearchUrl(); } }, 250); }
-  if (e.target.id == "ln") { const l = S.lists.find(l => l.id == e.target.dataset.l); if (!l) return; l.n = e.target.value || "Ohne Namen"; save(); if (tab == "lists") $("app").innerHTML = pLists(); }
+  if (e.target.id == "ln") { const l = S.lists.find(l => l.id == e.target.dataset.l); if (!l) return; l.n = e.target.value || "Ohne Namen"; save(); if (tab == "lists") render(); }
   if (e.target.id == "ld") { const l = S.lists.find(l => l.id == e.target.dataset.l); if (!l) return; const v = e.target.value.slice(0, 280); if (v.trim()) l.d = v; else delete l.d; clearTimeout(ldT); ldT = setTimeout(save, 600); return; }
 });
 document.addEventListener("change", async e => {
@@ -2922,8 +3059,7 @@ document.addEventListener("submit", e => {
   e.preventDefault();
   if (e.target.id == "cf") {
     const v = $("cm").value.trim(); if (!v || !CHAT) return; $("cm").value = "";
-    CHAT.msgs.push({f:ACC.name, x:v}); refreshSheet(); $("pane").scrollTop = 1e6;
-    srv("send", {id:CHAT.id, x:v}).then(r => { CHAT = r.chat; }).catch(e => toast(e.message));
+    chatSend({f:ACC.name, x:v}, {x:v}, v);
   }
   if (e.target.id == "sof") {
     const v = $("sox").value.trim(), t = TH; if (!v || !t || t.busy) return;
@@ -2971,8 +3107,9 @@ document.addEventListener("keydown", e => {
   // Leertaste auf Links mit Knopf-Rolle gibt es nicht; Enter auf Links funktioniert von selbst.
 });
 // Empfehlungen neu berechnen, wenn man nach dem Bewerten zur Startseite zurückkommt
+let RECN = 0;   // nur das neueste Ergebnis zählt, auch wenn ein älteres später ankommt
 const origRender = render;
-render = function () { if (tab == "start" && H.recsDirty && !sheetFn) { H.recsDirty = false; loadRecs().then(r => { H.recs = r; origRender(); }).catch(() => {}); } origRender(); };
+render = function () { if (tab == "start" && H.recsDirty && !sheetFn) { H.recsDirty = false; const my = ++RECN; loadRecs().then(r => { if (my == RECN) { H.recs = r; renderSoon(); } }).catch(() => {}); } origRender(); };
 
 if (/[?&](chat|tab)=/.test(location.search)) { const u = location.href; history.replaceState(null, "", location.pathname); setTimeout(() => openFromUrl(u), 300); }
 route();
@@ -3005,8 +3142,8 @@ const pushRow = () => `<button class="li card" data-push><div class="m"><b>Mitte
 // Aus einer Mitteilung heraus öffnen
 function openFromUrl(u) {
   try { const U = new URL(u, location.origin), p = U.searchParams, rm = U.pathname.match(/^\/abstimmen\/([a-f0-9]{16})$/);
-    if (rm && ACC) { doClose(); tab = "vote"; history.replaceState(null, "", "/abstimmen"); render(); openRoom(rm[1]); }
-    else if (p.get("chat") && ACC) { doClose(); tab = "friends"; history.replaceState(null, "", "/freunde"); render(); openChat(p.get("chat")); } else if (p.get("tab")) goTab(p.get("tab")); } catch (e) {}
+    if (rm && ACC) { doClose(true); tab = "vote"; history.replaceState(null, "", "/abstimmen"); render(); openRoom(rm[1]); }
+    else if (p.get("chat") && ACC) { doClose(true); tab = "friends"; history.replaceState(null, "", "/freunde"); render(); openChat(p.get("chat")); } else if (p.get("tab")) goTab(p.get("tab")); } catch (e) {}
 }
 navigator.serviceWorker?.addEventListener("message", e => { if (e.data?.open) openFromUrl(e.data.open); });
 
@@ -3033,10 +3170,13 @@ navigator.serviceWorker?.addEventListener("message", e => { if (e.data?.open) op
     if (!g?.on) { g = null; return; }
     const fast = g.d / Math.max(1, Date.now() - g.t) > .6, far = g.d > (g.full ? innerWidth * .3 : 110);
     pane.style.transition = "transform .18s ease";
-    if (far || fast) { pane.style.transform = g.full ? "translateX(100%)" : "translateY(100%)"; setTimeout(() => { pane.style.transition = pane.style.transform = ""; close(); }, 170); }
-    else { pane.style.transform = ""; setTimeout(() => pane.style.transition = "", 200); }
+    if (far || fast) { pane.style.transform = g.full ? "translateX(100%)" : "translateY(100%)"; $("sheet").classList.add("fling"); FLING = setTimeout(unfling, 1200); setTimeout(close, 170); }
+    else back();
     g = null;
   });
+  const back = () => { pane.style.transition = "transform .18s ease"; pane.style.transform = ""; setTimeout(() => { if (!FLING && !g?.on) pane.style.transition = ""; }, 200); };
+  // Anruf, Mitteilung oder Systemgeste unterbricht das Wischen: Fenster zurück an seinen Platz
+  pane.addEventListener("touchcancel", () => { if (g?.on) back(); g = null; });
 }
 
 /* ---------- Wischen zwischen den Reitern (Handy) ---------- */
@@ -3141,12 +3281,16 @@ async function refreshData() {
   if (document.visibilityState != "visible" || $("sheet")?.classList.contains("o") || Date.now() - lastData < 15 * 60 * 1000) return;
   lastData = Date.now();
   for (const k of [...cache.keys()]) if (!/^path=(genre|(movie|tv)%2F\d+(&|$))/.test(k)) cache.delete(k);
-  for (const k in ROWS) delete ROWS[k];
+  for (const k in ROWS) if (ROWS[k].items) ROWS[k].old = true; else if (!ROWS[k].busy) delete ROWS[k];
   if (tab != "search") { SR = null; srKey = ""; }
   H.recsDirty = true;
   await loadHome();
 }
 document.addEventListener("visibilitychange", checkUpdate);
+// App geht in den Hintergrund oder wird geschlossen: Offene Änderungen sofort hochladen. Kommt sie wieder nach vorn, Änderungen von anderen Geräten holen.
+document.addEventListener("visibilitychange", () => { if (document.visibilityState == "hidden") { if (putT) putNow(true).catch(() => {}); } else if (ACC && (!synced || Date.now() - SYNCAT > 60000)) syncDown(); });
+addEventListener("pagehide", () => { if (putT) putNow(true).catch(() => {}); });
+addEventListener("online", () => { if (ACC && !synced) syncDown(); else if (putT) putSoon(); });
 setInterval(checkUpdate, 10 * 60 * 1000);
 
 /* ---------- Jahreszahlen korrigieren ---------- */
