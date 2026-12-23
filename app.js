@@ -775,6 +775,10 @@ const fCount = () => Object.keys(F0).reduce((n, k) => n + (Array.isArray(F0[k]) 
 const critOf = k => { const col = k == "movie" ? 1 : 2; return [...F.genres.map(i => GENRES[i][col]), ...F.moods.map(i => MOODS[i][col])]; };
 const nCrit = () => F.genres.length + F.moods.length;
 const critHits = m => critOf(m.k).filter(c => c.some(g => (m.g || []).includes(g))).length;
+/* Passt ein Titel zu allem? Jedes Kriterium braucht eine eigene Genre-Nummer, solange es noch eine andere zur Wahl hat.
+   Beispiel Serien: „Thriller“ heißt dort Krimi oder Mystery. Mit „Krimi“ zusammen gewählt, muss es also Krimi und Mystery sein, sonst zählte jeder Krimi doppelt. */
+const byLen = cs => [...cs].sort((a, b) => a.length - b.length);
+const critAll = m => { const used = [], has = m.g || []; return byLen(critOf(m.k)).every(c => { const free = c.find(g => has.includes(g) && !used.includes(g)); if (free != null) return used.push(free); return c.length > 0 && c.every(g => used.includes(g)); }); };
 // Mehr als eines gewählt: Titel, die zu allem passen, stehen oben; darunter die, die nur zu einem Teil passen
 const multi = () => nCrit() > 1 || F.ats.length > 1;
 const fNames = () => [...F.ats.map(a => FAT.find(t => t[0] == a)[1]), ...F.genres.map(i => GENRES[i][0]), ...F.moods.map(i => MOODS[i][0])];
@@ -825,8 +829,8 @@ function discParams(k, all) {
   if (crit.length && (all ? have.length < crit.length : !have.length)) return null;   // dieses Genre gibt es für die Art nicht
   if (k == "tv" && F.rt == "o120" || k == "movie" && (F.status || F.season)) return null;
   const p = {sort_by:"popularity.desc", "vote_count.gte":F.min ? (k == "movie" ? 300 : 150) : 40, include_adult:"false"};
-  // „und“: von jedem Kriterium eine Nummer (hat ein anderes sie schon, zählt sie mit). „oder“: alle Nummern.
-  const g = []; if (all) { for (const c of [...have].sort((a, b) => a.length - b.length)) if (!c.some(x => g.includes(x))) g.push(c[0]); } else g.push(...new Set(have.flat()));
+  // „und“: von jedem Kriterium eine eigene Nummer (siehe critAll). „oder“: alle Nummern.
+  const g = []; if (all) { for (const c of byLen(have)) { const x = c.find(x => !g.includes(x)); if (x != null) g.push(x); } } else g.push(...new Set(have.flat()));
   if (g.length) p.with_genres = g.join(all ? "," : "|");
   if (F.anime) {
     p.with_original_language = "ja"; p.without_keywords = ANIME_NO; let kw = F.ats.join(all ? "," : "|");
@@ -885,7 +889,7 @@ async function refine(r, key, local) {
   if (!multi() || srKey != key) return out;
   /* Mehrfachauswahl: oben, was zu allem passt. Mit Suchwort prüft das der Browser (Genres am Titel, Themen aus den nachgeladenen Angaben),
      sonst gilt die „und“-Abfrage; Genres zählt der Browser dort nach, weil die Abfrage bei Stimmungen nur eine von mehreren Nummern verlangen kann. */
-  const n = nCrit(), top = m => local ? critHits(m) == n && F.ats.every(a => INFO[m.id]?.kw.includes(a)) : r.all?.has(m.id) || F.ats.length < 2 && critHits(m) == n;
+  const top = m => local ? critAll(m) && F.ats.every(a => INFO[m.id]?.kw.includes(a)) : r.all?.has(m.id) || F.ats.length < 2 && critAll(m);
   const a = out.filter(top), b = out.filter(m => !top(m)).sort((x, y) => critHits(y) - critHits(x)), res = [...a, ...b];
   res.top = a.length; return res;
 }
