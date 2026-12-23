@@ -2792,7 +2792,7 @@ document.addEventListener("click", e => {
   if ("mstar" in d) { MSTAR = MSTAR === d.mstar ? "" : d.mstar; MINEN = 60; return render(); }
   if (d.rowretry) { delete ROWS[d.rowretry]; return retryFailed(); }
   if ("sretry" in d) return searchAgain();
-  if (d.scroll) { const r = b.parentNode.querySelector(".row"); r?.scrollBy({left:+d.scroll * (r.clientWidth - 16), behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); return; }
+  if (d.scroll) { const r = b.parentNode.querySelector(".row"); r?.scrollBy({left:+d.scroll * (r.clientWidth - 14), behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); return; }
   if ("undo" in d) { const u = UNDO; UNDO = null; $("toast").classList.remove("o", "act"); u?.(); return; }
   if (d.genre) { F = {...F0, kind:"movie", genre:genreIdx(d.genre)}; q = ""; SR = null; srKey = ""; return goTab("search", true); }
   if ("fopen" in d) { FOPEN = !FOPEN; render(); if (FOPEN && !PROVS) loadProvs().then(() => { if (tab == "search" && FOPEN && !sheetFn) render(); }); return; }

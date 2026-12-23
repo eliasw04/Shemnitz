@@ -578,9 +578,9 @@ select.field{min-height:44px;appearance:auto;font:inherit;font-size:16px;color:v
 }
 @media(hover:hover) and (pointer:fine) and (min-width:760px){
  /* Filmreihen: immer ganze Plakate, kein halb abgeschnittenes am Rand. --n = Plakate nebeneinander */
- .row{--n:4;--w:3;gap:16px}
- .row>.tile,.row>.skel{width:calc((100% - (var(--n) - 1)*16px)/var(--n))}
- .row>.tile.wide{width:calc((100% - (var(--w) - 1)*16px)/var(--w))}
+ .row{--n:4;--w:3;gap:18px}
+ .row>.tile,.row>.skel{width:calc((100% - (var(--n) - 1)*18px)/var(--n))}
+ .row>.tile.wide{width:calc((100% - (var(--w) - 1)*18px)/var(--w))}
  .rw::after{width:16px}
  /* Fenster schwebt in der Mitte, rundum mit Rand und runden Ecken */
  .sheet:not(.full) .pa{inset:0;margin:auto;height:fit-content;max-height:calc(100vh - 48px);border-radius:22px;clip-path:inset(0 round 22px)}
