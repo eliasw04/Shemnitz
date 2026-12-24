@@ -157,7 +157,7 @@ export default async function handler(req, res) {
   }
   // Einladungslink zu einer Abstimmungsrunde: Die Seite selbst verrät nichts über die Runde (die Daten lädt die App erst nach der Anmeldung) und bleibt aus Suchmaschinen heraus.
   if (r == "runde") {
-    if (!/^[a-f0-9]{16}$/.test(String(req.query.id || ""))) return notFound(res);
+    if (!/^([a-f0-9]{16}|[a-z0-9]{6})$/i.test(String(req.query.id || ""))) return notFound(res);
     const t = "Du bist eingeladen: Gemeinsam abstimmen", d = "Stimm mit ab, welchen Film ihr heute schaut. Verdeckt mit Ja, Vielleicht oder Nein.";
     return page(res, { title: t + " - Shemflix", desc: d, url: "/abstimmen", index: false, body: `<h1>${escH(t)}</h1><p>${escH(d)}</p>` });
   }
