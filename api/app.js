@@ -60,7 +60,11 @@ const cleanMeta = m => m && ID.test(m.id) ? { id: m.id, k: m.k == "tv" ? "tv" : 
 const ROOM_TTL = 45 * DAY, ROOM_MAX = 12, ROOM_ID = /^[a-f0-9]{16}$/;
 const RK = id => ["room:" + id, "room:" + id + ":m", "room:" + id + ":p", "room:" + id + ":v", "room:" + id + ":r"];
 const pairs = a => { const o = {}; for (let i = 0; i < (a || []).length; i += 2) o[a[i]] = a[i + 1]; return o; };
-const touch = id => RK(id).map(k => ["EXPIRE", k, ROOM_TTL]);
+// Einladungscode: 6 Zeichen ohne verwechselbare (0/O, 1/I/L, 2/Z, 5/S, 8/B), fest aus der Kennung der Runde berechnet. roomcode:<Code> → Kennung.
+const CODE_ABC = "ACDEFGHJKMNPQRTUVWXY34679", CODE_RE = new RegExp(`^[${CODE_ABC}]{6}$`);
+const codeOf = id => [...crypto.createHash("sha256").update("runde:" + id).digest().subarray(0, 6)].map(x => CODE_ABC[x % CODE_ABC.length]).join("");
+const codeKey = id => "roomcode:" + codeOf(id);
+const touch = id => [...RK(id).map(k => ["EXPIRE", k, ROOM_TTL]), ["SET", codeKey(id), id, "EX", ROOM_TTL]];
 async function roomLoad(id) {
   if (!ROOM_ID.test(String(id))) return null;
   const [k, km, kp, kv, kr] = RK(id);
@@ -91,7 +95,7 @@ function decide(r) {
 // Was ein Mitglied sehen darf: fremde Stimmen erst, wenn man selbst alles bewertet hat oder die Runde entschieden ist. Auch dann nur Summen, keine Namen.
 function roomView(r, u) {
   const mine = r.votes[u] || {}, done = r.phase == "done", complete = r.cands.length > 0 && r.cands.every(m => mine[m.id] != null);
-  return { id: r.id, n: r.n, owner: r.owner, members: r.members, phase: r.phase, kind: r.kind, cands: r.cands, prefs: r.prefs,
+  return { id: r.id, code: codeOf(r.id), n: r.n, owner: r.owner, members: r.members, phase: r.phase, kind: r.kind, cands: r.cands, prefs: r.prefs,
     votes: mine, voted: Object.fromEntries(r.members.map(m => [m, r.cands.filter(c => r.votes[m]?.[c.id] != null).length])),
     tally: done || (r.phase == "vote" && complete) ? ranked(tally(r)) : null,
     winner: r.winner || null, how: r.how || "", tied: r.tied || 0, rate: done ? r.rate : {}, t: r.t };
@@ -99,7 +103,7 @@ function roomView(r, u) {
 // Jemand verlässt die Runde (oder löscht sein Konto): seine Wünsche, Stimmen und Bewertung verschwinden. Geht die Leitung, übernimmt der nächste; ist niemand mehr da, wird die Runde gelöscht.
 async function roomDrop(r, u) {
   const [k, km, kp, kv, kr] = RK(r.id), rest = r.members.filter(m => m != u);
-  if (!rest.length) return redis(["DEL", k, km, kp, kv, kr], ["SREM", "rooms:" + u, r.id]);
+  if (!rest.length) return redis(["DEL", k, km, kp, kv, kr, codeKey(r.id)], ["SREM", "rooms:" + u, r.id]);
   const cmds = [["SREM", km, u], ["HDEL", kp, u], ["HDEL", kr, u], ["SREM", "rooms:" + u, r.id]];
   if (r.cands.length) cmds.push(["HDEL", kv, ...r.cands.map(m => u + " " + m.id)]);
   if (r.owner == u) { r.owner = rest[0]; cmds.push(["SET", k, roomCore(r), "EX", ROOM_TTL]); }
@@ -800,15 +804,24 @@ const A = {
   async newRoom(req, b) {
     const u = await who(req);
     await limit(req, "room", 30);
-    const id = crypto.randomBytes(8).toString("hex");
+    // Ist der Code zufällig schon vergeben, eine neue Kennung ziehen
+    let id; do id = crypto.randomBytes(8).toString("hex"); while ((await one("SET", codeKey(id), id, "EX", ROOM_TTL, "NX")) !== "OK");
     const r = { id, n: cleanText(b.n, 40) || "Filmabend", owner: u, phase: "prefs", kind: "movie", cands: [], winner: null, how: "", tied: 0, t: Date.now(), members: [u], prefs: {}, votes: {}, rate: {} };
     const [k, km] = RK(id);
     await redis(["SET", k, roomCore(r), "EX", ROOM_TTL], ["SADD", km, u], ["EXPIRE", km, ROOM_TTL], ["SADD", "rooms:" + u, id]);
     return { room: roomView(r, u) };
   },
-  // Runde öffnen. Wer den Link hat und angemeldet ist, kommt mit join dazu.
+  // Runde öffnen, über die Kennung oder den Einladungscode. Wer Link oder Code hat und angemeldet ist, kommt mit join dazu.
   async room(req, b) {
-    const u = await who(req), r = await roomLoad(b.id);
+    const u = await who(req);
+    let id = b.id;
+    if (b.code != null) {
+      await limit(req, "rcode", 60);   // Codes durchprobieren lohnt sich nicht
+      const c = String(b.code).toUpperCase();
+      id = CODE_RE.test(c) ? await one("GET", "roomcode:" + c) : null;
+      if (!id) throw new Fail("Zu diesem Code gibt es keine Runde. Stimmen alle Zeichen?", 404);
+    }
+    const r = await roomLoad(id);
     if (!r) throw new Fail("Diese Runde gibt es nicht (mehr).", 404);
     if (!r.members.includes(u)) {
       if (!b.join) throw new Fail("Du bist nicht in dieser Runde.", 403);
@@ -817,7 +830,7 @@ const A = {
       await redis(["SADD", RK(r.id)[1], u], ["SADD", "rooms:" + u, r.id], ...touch(r.id));
       r.members.push(u);
       await notify([r.owner], { title: r.n, body: `${u} ist jetzt dabei`, url: "/abstimmen/" + r.id, tag: "room-" + r.id });
-    }
+    } else if (b.join && b.code == null) await redis(...touch(r.id));   // Runden von früher bekommen so ihren Code
     return { room: roomView(r, u) };
   },
   // Eigene Wünsche: Stimmung, Zeit, Genres (Positionen in den Listen der App)

@@ -2079,19 +2079,29 @@ let ROOMS = null, ROOM = null, RKIND = "movie", RBUSY = "", RPT = null, RLINK = 
 const RINFO = {}, RVP = {};   // aufgeklappte Infos; Stimmen, die gerade unterwegs sind
 const pendRoom = v => { try { if (v === undefined) { const x = sessionStorage.getItem("shemflix_room"); sessionStorage.removeItem("shemflix_room"); return x; } sessionStorage.setItem("shemflix_room", v); } catch (e) {} return null; };
 async function loadRooms() { if (!ACC) return; try { const x = await srv("rooms"); ROOMS = x.rooms; RSTAT = x.stats || null; (RSTAT?.last || []).forEach(DETmeta); } catch (e) { ROOMS = ROOMS || []; } renderSoon(); }
-const roomUrl = id => location.origin + "/abstimmen/" + id;
+const RCODE = /^[ACDEFGHJKMNPQRTUVWXY34679]{6}$/;   // Einladungscode, Zeichenvorrat wie auf dem Server (CODE_ABC)
+const codeTxt = c => c.slice(0, 3) + " " + c.slice(3);
+const roomUrl = c => location.origin + "/abstimmen/" + c;   // c: Code, bei Links von früher die Kennung der Runde
+const copyTxt = async (x, ok) => { try { await navigator.clipboard.writeText(x); toast(ok); } catch (e) { toast("Kopieren ging nicht. Halte den Text gedrückt, um ihn zu markieren."); } };
 const nameOf = m => m == ACC?.name ? "Du" : esc(m);
 const roomState = r => r.phase == "prefs" ? "Wünsche werden gesammelt" : r.phase == "vote" ? "Abstimmung läuft" : r.winner ? "Ihr schaut: " + r.winner.t : "Entschieden";
 const VOTEINV = `<ol class="steps"><li><b>Sag, worauf du Lust hast:</b> Stimmung, Zeit und Genres.</li><li><b>Stimm verdeckt ab</b> mit Ja, Vielleicht oder Nein. Niemand sieht deine Stimmen.</li><li><b>Die App zeigt den Gewinner.</b> Bei Gleichstand entscheidet das Los.</li></ol>`;
-const VOTEHOW = `<ol class="steps"><li><b>Runde erstellen</b> und den Link an alle schicken.</li><li><b>Jeder sagt, worauf er Lust hat:</b> Stimmung, Zeit und Genres.</li><li><b>Verdeckt abstimmen</b> mit Ja, Vielleicht oder Nein. Ein Nein ist ein Veto.</li><li><b>Die App zeigt eure Treffer.</b> Bei Gleichstand entscheidet das Los.</li></ol>`;
+const VOTEHOW = `<ol class="steps"><li><b>Runde erstellen</b> und Code oder Link an alle schicken.</li><li><b>Jeder sagt, worauf er Lust hat:</b> Stimmung, Zeit und Genres.</li><li><b>Verdeckt abstimmen</b> mit Ja, Vielleicht oder Nein. Ein Nein ist ein Veto.</li><li><b>Die App zeigt eure Treffer.</b> Bei Gleichstand entscheidet das Los.</li></ol>`;
 function pVote() {
   const h1 = `<h1 class="sr">Gemeinsam abstimmen</h1><div class="sec"><div><h2>Gemeinsam abstimmen</h2><p>Der Film für heute Abend, ohne lange Diskussion</p></div></div>`;
-  if (!ACC) return head() + h1 + `<div class="card joinc"><h3>${pendRoomPeek() ? "Du wurdest zu einer Runde eingeladen" : "So funktioniert es"}</h3>${pendRoomPeek() ? `<p class="note" style="margin:0">Melde dich an oder erstelle ein kostenloses Konto, dann bist du sofort dabei.</p>` : ""}${pendRoomPeek() ? VOTEINV : VOTEHOW}<div><button class="btn" data-auth>${pendRoomPeek() ? "Anmelden und mitmachen" : "Kostenloses Konto erstellen"}</button></div></div>` + credit;
+  if (!ACC) {
+    const inv = pendRoomPeek(), web = inv && !STANDALONE, code = web && RCODE.test(inv);
+    // Auf dem iPhone öffnet ein Link immer den Browser, nie die App vom Home-Bildschirm. Deshalb hier der Weg zurück in die App, ohne zweite Anmeldung.
+    const app = !web ? "" : `<div class="card joinc" style="margin-bottom:14px"><h3>Du hast Shemflix schon als App?</h3><p class="note" style="margin:0">Dann brauchst du dich hier nicht anzumelden. Öffne die App, tippe auf <b>Abstimmen</b> und ${code ? "gib diesen Code ein" : "füge dort den Link ein"}:</p>${code ? `<p class="rcode" aria-label="Code ${inv.split("").join(" ")}">${codeTxt(inv)}</p>` : ""}<div><button class="btn" data-pcopy>${code ? "Code kopieren" : "Link kopieren"}</button></div></div>`;
+    return head() + h1 + app + `<div class="card joinc"><h3>${web ? "Noch keine App? Mach hier mit" : inv ? "Du wurdest zu einer Runde eingeladen" : "So funktioniert es"}</h3>${inv ? `<p class="note" style="margin:0">Melde dich an oder erstelle ein kostenloses Konto, dann bist du sofort dabei.</p>` : ""}${inv ? VOTEINV : VOTEHOW}<div><button class="btn${web ? " g" : ""}" data-auth>${inv ? "Anmelden und mitmachen" : "Kostenloses Konto erstellen"}</button></div></div>` + credit;
+  }
   const rs = ROOMS || [], open = rs.filter(r => r.phase != "done"), done = rs.filter(r => r.phase == "done");
   const item = r => `<button class="card li" data-room="${r.id}">${r.winner?.p ? poster(r.winner) : av(r.n, 40)}<div class="m"><b>${esc(r.n)}</b><span>${esc(roomState(r))} · ${r.members.length == 1 ? "nur du" : r.members.length + " dabei"}</span></div>${r.todo ? `<span class="pilltag">Du bist dran</span>` : ""}</button>`;
   return head() + h1 +
-   `<div class="card addf"><div><h3 id="nr-h">Neue Runde</h3>${rs.length ? "" : `<p class="note">Gib der Runde einen Namen, danach bekommst du einen Link zum Verschicken.</p>`}</div>
-    <form id="nrf" aria-labelledby="nr-h"><label class="search" for="nrn">${ic("vote",20)}<span class="sr">Name der Runde</span><input id="nrn" placeholder="Name, z. B. Samstagabend" autocomplete="off" maxlength="40" enterkeyhint="go"></label><button class="btn">${ic("plus",18)} Runde erstellen</button></form></div>` +
+   `<div class="card addf"><div><h3 id="nr-h">Neue Runde</h3>${rs.length ? "" : `<p class="note">Gib der Runde einen Namen, danach bekommst du einen Code und einen Link für die anderen.</p>`}</div>
+    <form id="nrf" aria-labelledby="nr-h"><label class="search" for="nrn">${ic("vote",20)}<span class="sr">Name der Runde</span><input id="nrn" placeholder="Name, z. B. Samstagabend" autocomplete="off" maxlength="40" enterkeyhint="go"></label><button class="btn">${ic("plus",18)} Runde erstellen</button></form></div>
+    <div class="card addf"><h3 id="rc-h">Mit Code beitreten</h3>
+    <form id="rcf" class="rcf" aria-labelledby="rc-h"><label class="search" for="rci"><span class="sr">Code der Runde</span><input id="rci" placeholder="z. B. K7M 4QP" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go"></label><button class="btn">Beitreten</button></form></div>` +
    (ROOMS == null ? skelList() : (open.length ? `<div class="sec"><h2>Laufende Runden</h2></div><div class="list">${open.map(item).join("")}</div>` : "") +
     (done.length ? `<div class="sec"><h2>Entschieden</h2></div><div class="list">${done.map(item).join("")}</div>` : "") + statHtml() +
     (rs.length ? "" : `<div class="sec"><h2>So funktioniert es</h2></div><div class="card">${VOTEHOW}</div>`)) + credit;
@@ -2140,6 +2150,18 @@ async function openRoom(id, fromRoute) {
   // Nachsehen, ob sich etwas getan hat: alle 5 Sekunden, nach der Entscheidung seltener (dann ändern sich nur noch Bewertungen). Im Hintergrund gar nicht.
   let n = 0; clearInterval(pollT);
   pollT = setInterval(() => { if (sheetFn != dRoom || sheetId != id) return clearInterval(pollT); if (document.hidden || (ROOM?.phase == "done" && ++n % 2)) return; load(false); }, 5000);
+}
+// Mit Code oder Link beitreten. Bleibt in der App, eine Anmeldung im Browser ist nicht nötig.
+async function joinCode(code) {
+  if (!ACC) { pendRoom(code); tab = "vote"; return render(); }
+  const {room} = await srv("room", {code, join:true});
+  ROOM = room; RLINK = false; return void openRoom(room.id);
+}
+const goRoom = x => RCODE.test(x) ? joinCode(x).catch(e => toast(e.message)) : openRoom(x);
+// Eingabe lesen: Code (auch klein oder mit Leerzeichen) oder ein eingefügter Einladungslink
+function readCode(v) {
+  const x = v.match(/abstimmen\/([a-z0-9]+)/i)?.[1] || v.replace(/[^a-z0-9]/gi, "");
+  return RCODE.test(x.toUpperCase()) ? x.toUpperCase() : /^[a-f0-9]{16}$/.test(x) ? x : "";
 }
 // Vorschläge aus den Wünschen aller bilden. Maximale Laufzeit: die strengste Angabe zählt. Keine Alters- oder Kinderfilter.
 async function roomCands(r, kind) {
@@ -2191,7 +2213,7 @@ function dRoom() {
   if (r.phase == "prefs") {
     const p = r.prefs[me] || {moods:[], genres:[], time:2}, ready = r.members.filter(m => r.prefs[m]);
     return top + `
-    <div class="card rinv"><b>Lade die anderen ein</b><p class="note" style="margin:2px 0 10px">Wer den Link öffnet und angemeldet ist, ist dabei. Bis zu 12 Personen.</p><div class="btns sm" style="margin:0"><button class="btn" data-rshare>${ic("send",18)} Link teilen</button><button class="btn g" data-rcopy>Link kopieren</button></div>${RLINK ? `<p class="rlink" aria-label="Link zur Runde">${esc(roomUrl(r.id))}</p>` : ""}</div>
+    <div class="card rinv"><b>Lade die anderen ein</b><p class="note" style="margin:2px 0 10px">In der App unter „Abstimmen“ diesen Code eingeben oder den Link öffnen. Bis zu 12 Personen.</p><p class="rcode" aria-label="Code ${r.code.split("").join(" ")}">${codeTxt(r.code)}</p><div class="btns sm" style="margin:0"><button class="btn" data-rshare>${ic("send",18)} Link teilen</button><button class="btn g" data-rcopy>Code kopieren</button></div>${RLINK ? `<p class="rlink" aria-label="Link zur Runde">${esc(roomUrl(r.code))}</p>` : ""}</div>
     <fieldset class="step"><legend><span class="stn" aria-hidden="true">1</span>Worauf hast du Lust?</legend>${chips(MOODS.map((m, i) => chip("data-rpm", i, p.moods.includes(i), m[0])).join(""))}</fieldset>
     <fieldset class="step"><legend><span class="stn" aria-hidden="true">2</span>Wie lang darf es höchstens dauern?</legend>${chips(TIMES.map((t, i) => chip("data-rpt", i, p.time == i, t[0])).join(""))}<p class="note" style="margin:4px 0 0">Für die Runde zählt die kürzeste Angabe.</p></fieldset>
     <fieldset class="step"><legend><span class="stn" aria-hidden="true">3</span>Genres (optional)</legend>${chips(GENRES.map((g, i) => chip("data-rpg", i, p.genres.includes(i), g[0])).join(""))}</fieldset>
@@ -2856,6 +2878,8 @@ function route() {
   if (dm) { if (!PAGES[tab]) tab = "start"; render(); return showDetail((dm[1] == "serie" ? "t" : "m") + dm[2], true); }
   const rm = p.match(/^\/abstimmen\/([a-f0-9]{16})$/);
   if (rm) { tab = "vote"; if (sheetFn) doClose(); else render(); return openRoom(rm[1], true); }
+  const cm = p.match(/^\/abstimmen\/([a-z0-9]{6})$/i)?.[1].toUpperCase();
+  if (cm) { tab = "vote"; history.replaceState(null, "", "/abstimmen"); if (sheetFn) doClose(); else render(); if (ACC) loadRooms(); return RCODE.test(cm) ? goRoom(cm) : toast("Dieser Einladungslink stimmt nicht."); }
   const lm = p.match(/^\/liste\/([a-z-]+)$/);
   if (lm && (LD[lm[1]] || MINE[lm[1]])) { tab = "all"; LISTK = lm[1]; }
   else tab = PATHTAB[p] || "start";
@@ -3025,11 +3049,13 @@ document.addEventListener("click", e => {
   if (d.room) return openRoom(d.room);
   if ("rstopen" in d) { RSTOPEN = !RSTOPEN; return render(); }
   if (ROOM && ("rshare" in d || "rcopy" in d)) {
-    const url = roomUrl(ROOM.id);
-    if ("rshare" in d && navigator.share) { navigator.share({title:"Shemflix", text:`Stimm mit ab: „${ROOM.n}“`, url}).catch(() => {}); return; }
+    const url = roomUrl(ROOM.code);
+    if ("rcopy" in d) return copyTxt(ROOM.code, "Code kopiert");
+    if (navigator.share) { navigator.share({title:"Shemflix", text:`Stimm mit ab: „${ROOM.n}“. Code für die App: ${codeTxt(ROOM.code)}`, url}).catch(() => {}); return; }
     (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => toast("Link kopiert. Schick ihn an die anderen.")).catch(() => { RLINK = true; refreshSheet(); });
     return;
   }
+  if ("pcopy" in d) { const inv = pendRoomPeek(), c = RCODE.test(inv); return copyTxt(c ? inv : roomUrl(inv), c ? "Code kopiert. Öffne jetzt die App." : "Link kopiert. Öffne jetzt die App."); }
   if (d.rpm) return roomPref("moods", +d.rpm);
   if (d.rpt) return roomPref("time", +d.rpt);
   if (d.rpg) return roomPref("genres", +d.rpg);
@@ -3221,6 +3247,14 @@ document.addEventListener("submit", e => {
     b.disabled = true;
     srv("newRoom", {n:$("nrn").value.trim()}).then(x => { if ($("nrn")) $("nrn").value = ""; ROOM = x.room; RLINK = false; openRoom(x.room.id); }).catch(e => toast(e.message)).finally(() => { b.disabled = false; });
   }
+  if (e.target.id == "rcf") {
+    const b = e.target.querySelector("button"), v = $("rci").value.trim(), c = readCode(v); if (b.disabled) return;
+    if (!v) return $("rci").focus();
+    if (!c) return toast("Der Code hat 6 Zeichen, zum Beispiel K7M 4QP.");
+    if (!RCODE.test(c)) { $("rci").value = ""; return openRoom(c); }
+    b.disabled = true;
+    joinCode(c).then(() => { if ($("rci")) $("rci").value = ""; }).catch(e => toast(e.message)).finally(() => { b.disabled = false; });
+  }
   if (e.target.id == "af") {
     const n = $("afn").value.trim(), b = e.target.querySelector("button"); if (!n) return $("afn").focus();
     b.disabled = true;   // solange die Anfrage unterwegs ist
@@ -3240,7 +3274,7 @@ document.addEventListener("submit", e => {
   if (e.target.id == "authf") {
     if (authBusy) return;
     const name = $("au").value.trim(), pw = $("ap").value; authBusy = true; authErr = ""; refreshSheet();
-    srv(authMode, {name, pw}).then(r => { authBusy = false; setAcc({name:r.name, token:r.token}); close(); toast(authMode == "register" ? "Willkommen bei Shemflix, " + r.name + "!" : "Angemeldet"); syncDown().then(loadSocial); loadRooms(); const inv = pendRoom(); if (inv) setTimeout(() => openRoom(inv), 250); })
+    srv(authMode, {name, pw}).then(r => { authBusy = false; setAcc({name:r.name, token:r.token}); close(); toast(authMode == "register" ? "Willkommen bei Shemflix, " + r.name + "!" : "Angemeldet"); syncDown().then(loadSocial); loadRooms(); const inv = pendRoom(); if (inv) setTimeout(() => goRoom(inv), 250); })
       .catch(e => { authBusy = false; authErr = e.message; refreshSheet(); if ($("au")) $("au").value = name; });
   }
 });
