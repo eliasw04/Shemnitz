@@ -2920,7 +2920,11 @@ document.addEventListener("click", e => {
   if ("retry" in d) return retryFailed(true);
   if (d.open) { if ("where" in d) WHERE = d.open; if (d.news) { S.nw = (S.nw || []).filter(x => x.id + "|" + x.k != d.news); save(); } return showDetail(d.open); }
   if (d.newsoff) { const old = S.nw || [], all = d.newsoff == "all"; S.nw = all ? [] : old.filter(x => x.id + "|" + x.k != d.newsoff); toast(all ? "Hinweise ausgeblendet" : "Hinweis ausgeblendet", () => { S.nw = old; upd(); }); upd(); return (document.querySelector("#app [data-newsoff]") || $("app")).focus({preventScroll:true}); }
-  if (d.w) { const id = d.w; keep(id); if (S.w[id]) { const old = S.w[id], on = S.wn?.[id]; delete S.w[id]; if (S.wn) delete S.wn[id]; toast("Nicht mehr als gesehen markiert", () => { S.w[id] = old; if (on) (S.wn = S.wn || {})[id] = on; upd(); }); } else { const wl = S.wl[id]; S.w[id] = Date.now(); delete S.wl[id]; toast("Abgehakt. Wie fandest du ihn?", () => { delete S.w[id]; if (wl) S.wl[id] = wl; upd(); }); } return upd(); }
+  if (d.w) { const id = d.w; keep(id); if (S.w[id]) {
+      // Nicht gesehen heißt auch: keine Sterne. So nimmt ein Tipp eine versehentlich vergebene Bewertung ganz zurück (Elias, 26.12.2026).
+      // „Rückgängig“ holt die alte Bewertung nur zurück, wenn inzwischen keine neue vergeben wurde.
+      const old = S.w[id], on = S.wn?.[id], r = S.r[id], rt = S.rt?.[id]; delete S.w[id]; if (S.wn) delete S.wn[id]; delete S.r[id]; if (S.rt) delete S.rt[id]; if (r != null) H.recsDirty = true;
+      toast(r != null ? "Nicht mehr als gesehen markiert, Sterne entfernt" : "Nicht mehr als gesehen markiert", () => { S.w[id] = old; if (on) (S.wn = S.wn || {})[id] = on; if (r != null && S.r[id] == null) { S.r[id] = r; if (rt) (S.rt = S.rt || {})[id] = rt; H.recsDirty = true; } upd(); }); } else { const wl = S.wl[id]; S.w[id] = Date.now(); delete S.wl[id]; toast("Abgehakt. Wie fandest du ihn?", () => { delete S.w[id]; if (wl) S.wl[id] = wl; upd(); }); } return upd(); }
   if (d.fav) { const id = d.fav, tv = kindOf(id) == "tv"; keep(id); const l = favList(kindOf(id), true), i = l.items.indexOf(id); H.recsDirty = true;
     if (i > -1) { l.items.splice(i, 1); toast(tv ? "Keine Lieblingsserie mehr" : "Kein Lieblingsfilm mehr", () => { if (!l.items.includes(id)) l.items.splice(i, 0, id); H.recsDirty = true; upd(); }); } else { l.items.unshift(id); toast(tv ? "Zu deinen Lieblingsserien hinzugefügt" : "Zu deinen Lieblingsfilmen hinzugefügt"); }
     return upd(); }
