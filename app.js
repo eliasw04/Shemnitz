@@ -631,7 +631,7 @@ const I = {
  clap:'<path d="M4 10h16v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 10l-.6-3.2a1 1 0 0 1 .8-1.2l13.6-2.5a1 1 0 0 1 1.2.8L19.6 7z"/><path d="M8.5 5l2.2 3.2M13.4 4.1l2.2 3.2"/>', search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
  list:'<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
  chat:'<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
- check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>', plus:'<path d="M12 5v14M5 12h14"/>', minus:'<path d="M5 12h14"/>',
+ check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>', seen:'<path d="M6.6 12.4l3.8 3.8 7.2-7.8"/>', plus:'<path d="M12 5v14M5 12h14"/>', minus:'<path d="M5 12h14"/>',
  eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
  book:'<path d="M6 3h12v18l-6-4-6 4z"/>', send:'<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>',
  arrup:'<path d="M12 19V5M6 11l6-6 6 6"/>', arrdn:'<path d="M12 5v14M6 13l6 6 6-6"/>',
@@ -661,11 +661,11 @@ function art(m) {
 // Poster in passender Größe: kleine Karten bekommen kleine Bilder (srcset), Platz ist über das Seitenverhältnis reserviert.
 const img = (m, sizes = "(min-width:760px) 160px, 132px") => m.p ? `<img src="${IMG}w342${esc(m.p)}" srcset="${IMG}w154${esc(m.p)} 154w, ${IMG}w185${esc(m.p)} 185w, ${IMG}w342${esc(m.p)} 342w, ${IMG}w500${esc(m.p)} 500w" sizes="${sizes}" alt="" width="342" height="513" loading="lazy" decoding="async">` : art(m);
 const kindName = m => m.k == "tv" ? "Serie" : "Film";
-const poster = (m, badge, sizes) => `<div class="poster${m.p ? " img" : ""}" aria-hidden="true">${img(m, sizes)}${S.w[m.id] ? `<span class="chk">${ic("check",14)}</span>` : ""}${badge ? `<span class="bad">${badge}</span>` : ""}${OSCN[m.id] ? oscBadge(OSCN[m.id]) : ""}<div style="position:relative"><div class="pt">${esc(m.t)}</div><div class="py">${esc(m.y)} · ${kindName(m)}</div></div></div>`;
+const poster = (m, badge, sizes) => `<div class="poster${m.p ? " img" : ""}" aria-hidden="true">${img(m, sizes)}${S.w[m.id] ? `<span class="chk">${ic("seen")}</span>` : ""}${badge ? `<span class="bad">${badge}</span>` : ""}${OSCN[m.id] ? oscBadge(OSCN[m.id]) : ""}<div style="position:relative"><div class="pt">${esc(m.t)}</div><div class="py">${esc(m.y)} · ${kindName(m)}</div></div></div>`;
 const stars = r => `<span class="stars" role="img" aria-label="${String(r).replace(".", ",")} von 5 Sternen">★★★★★<i style="width:${r / 5 * 100}%">★★★★★</i></span>`;
 // Filmkarte: echter Link (Direktlink, neuer Tab), Titel nur einmal für Screenreader, Bewertung als Text.
 const scoreTxt = v => `<span aria-hidden="true">★ </span><span class="sr">TMDB-Bewertung </span>${fmtV(v)}<span class="sr"> von 10 Punkten</span>`;
-const tile = (m, why) => m ? `<a class="tile" href="${hrefOf(m)}" data-open="${m.id}">${poster(m, S.r[m.id] ? S.r[m.id] + "★" : "")}<span class="t">${esc(m.t)}</span><span class="tm">${esc([m.y, kindName(m)].filter(Boolean).join(" · "))}${m.v && m.vc !== 0 && released(m) ? " · " + scoreTxt(m.v) : ""}${m.d && upcoming(m) ? ` · <span class="soon">${fmtDate(m.d) || "Demnächst"}</span>` : ""}</span>${S.r[m.id] || S.w[m.id] ? `<span class="sr">${S.r[m.id] ? `Deine Bewertung: ${String(S.r[m.id]).replace(".", ",")} von 5 Sternen.` : ""}${S.w[m.id] ? " Gesehen." : ""}</span>` : ""}${OSCN[m.id] ? `<span class="sr"> Oscar-Gewinner.</span>` : ""}${why ? `<span class="why">${why}</span>` : ""}</a>` : "";
+const tile = (m, why) => m ? `<a class="tile" href="${hrefOf(m)}" data-open="${m.id}">${poster(m, S.r[m.id] ? fmtS(S.r[m.id]) + "★" : "")}<span class="t">${esc(m.t)}</span><span class="tm">${esc([m.y, kindName(m)].filter(Boolean).join(" · "))}${m.v && m.vc !== 0 && released(m) ? " · " + scoreTxt(m.v) : ""}${m.d && upcoming(m) ? ` · <span class="soon">${fmtDate(m.d) || "Demnächst"}</span>` : ""}</span>${S.r[m.id] || S.w[m.id] ? `<span class="sr">${S.r[m.id] ? `Deine Bewertung: ${String(S.r[m.id]).replace(".", ",")} von 5 Sternen.` : ""}${S.w[m.id] ? " Gesehen." : ""}</span>` : ""}${OSCN[m.id] ? `<span class="sr"> Oscar-Gewinner.</span>` : ""}${why ? `<span class="why">${why}</span>` : ""}</a>` : "";
 const skel = n => `<div class="row" aria-busy="true"><span class="sr">Lädt …</span>${'<div class="skel" aria-hidden="true"></div>'.repeat(n)}</div>`;
 const ago = d => d == 0 ? "heute" : d == 1 ? "gestern" : `vor ${d} Tagen`;
 const THN = {auto:"Automatisch (wie dein Gerät)", light:"Hell", dark:"Dunkel"};
