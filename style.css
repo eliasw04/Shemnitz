@@ -30,8 +30,8 @@ header.top{display:flex;align-items:center;justify-content:space-between;padding
 .poster .py{font-size:11px;opacity:.8;margin-top:4px}
 .poster svg{position:absolute;inset:0;width:100%;height:100%}
 .poster .bad{position:absolute;top:8px;right:8px;background:rgba(0,0,0,.55);border-radius:99px;padding:2px 7px;font-size:11px;font-weight:600}
-/* Zeichen „gesehen“ auf dem Plakat. Der Haken braucht position:static, sonst greift die Regel „.poster svg“ (für das gezeichnete Plakat) und schiebt ihn in die Ecke. */
-.poster .chk{position:absolute;top:7px;left:7px;width:24px;height:24px;border-radius:50%;background:var(--acc2);color:var(--onacc2);display:grid;place-items:center;box-shadow:0 0 0 1.5px rgba(255,255,255,.9),0 2px 6px rgba(0,0,0,.4)}
+/* Zeichen „gesehen“ auf dem Plakat: heller Punkt mit olivem Haken, in heller und dunkler Ansicht gleich (Elias' Wahl, 26.12.2026). Der Haken braucht position:static, sonst greift die Regel „.poster svg“ (für das gezeichnete Plakat) und schiebt ihn in die Ecke. */
+.poster .chk{position:absolute;top:7px;left:7px;width:24px;height:24px;border-radius:50%;background:#f6f1e9;color:#4f563a;display:grid;place-items:center;box-shadow:0 2px 6px rgba(0,0,0,.45)}
 .poster .chk .ic{position:static;width:15px;height:15px;stroke-width:2.7}
 .li .poster .chk,.fc .poster .chk{top:3px;left:3px;width:17px;height:17px}.li .poster .chk .ic,.fc .poster .chk .ic{width:11px;height:11px;stroke-width:3}
 .hero{position:relative;border-radius:20px;overflow:hidden;min-height:340px;display:grid;grid-template-columns:minmax(0,1fr);align-items:end;color:#fff}
