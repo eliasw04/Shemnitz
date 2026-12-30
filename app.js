@@ -510,7 +510,7 @@ async function loadHome() {
 // Nach einem Aussetzer der Verbindung: alles noch einmal versuchen, was vorhin nicht geladen werden konnte. Ein Tipp auf „Erneut versuchen“
 // holt damit alle ausgefallenen Reihen der Startseite zurück, nicht nur die eine. Meldet das Gerät „wieder online“, passiert es von selbst.
 function retryFailed(home) {
-  PR.wait = 0;
+  PR.wait = 0; PVTRY.clear();
   for (const k in ROWS) if (ROWS[k].err) delete ROWS[k];
   const A = tab == "all" && ALL[LISTK]; if (A && A.err && !A.busy) loadAll(LISTK, true);
   if (sheetFn && sheetId && DET[sheetId]?._err && !DET[sheetId]._404) { const id = sheetId; delete DET[id]; refreshSheet(); loadDetail(id); }
@@ -750,7 +750,7 @@ const prGood = m => prFit(m) && m.v >= 6.2 && m.vc >= (m.k == "tv" ? 80 : 150);
 function prInit() {
   const key = prDayN() + "|" + (ACC?.name || "") + "|" + (S.subs || []).join(",");
   if (PR.key == key) return;
-  Object.assign(PR, {key, rows:[], i:0, want:0, done:false, wait:0, gen:new Set(), ppl:new Set(), fav:new Set(favAll()), used:new Set((H.recs || []).slice(0, 12).map(r => r.m.id))});
+  Object.assign(PR, {key, rows:[], i:0, want:0, done:false, wait:0, gen:new Set(), ppl:new Set(), fav:new Set(favAll()), used:new Set((H.recs || []).slice(0, 13).map(r => r.m.id))});
   PR.specs = prPlan();
   if (!PR.specs.length) PR.done = true;
 }
@@ -875,7 +875,7 @@ async function prRun() {
       const sp = PR.specs[PR.i++];
       let row = null;
       try { row = await PRGET[sp.k](sp, key); }
-      catch (e) { if (PR.key != key) break; sp.f = (sp.f || 0) + 1; if (sp.f < 3) { PR.i--; PR.wait = Date.now() + 8000; break; } }
+      catch (e) { if (PR.key != key) break; const off = navigator.onLine === false; if (!off) sp.f = (sp.f || 0) + 1; if (off || sp.f < 3) { PR.i--; PR.wait = Date.now() + 8000; break; } }   // ohne Netz zählt der Versuch nicht
       if (PR.key != key) break;
       if (row && row.items.length >= (row.min || 5)) { row.items = row.items.slice(0, 20); for (const m of row.items) { PR.used.add(m.id); DETmeta(m); } PR.rows.push(row); renderSoon(); }
     }
@@ -893,15 +893,30 @@ function prWant(n) {
 }
 // Marken auf der Startseite: Kommt eine in die Nähe des sichtbaren Bereichs, lädt die App bis zu der Reihe, die dort stehen soll.
 const PRIO = "IntersectionObserver" in window ? new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) prWant(+e.target.dataset.prs); }, {rootMargin:"700px 0px"}) : null;
+// Abo-Zeichen am Plakat: Für Titel in den Reihen, die wirklich ins Bild kommen, fragt die App einmal nach, wo sie laufen (dieselbe Abfrage wie bei „Wo ansehen“).
+// So fehlt das Zeichen nicht bei Titeln, die nur noch niemand geöffnet hat. Ohne eigene Abos fragt sie nichts.
+const PVQ = [], PVTRY = new Set();
+let PVN = 0;
+const pvNeed = id => !!id && !PV[id] && SUBAT[id] == null && !PVTRY.has(id);
+function pvPump() {
+  while (PVN < 4 && PVQ.length) {
+    const id = PVQ.shift();
+    PVN++;
+    api(kindOf(id) + "/" + numOf(id) + "/watch/providers").then(d => { PV[id] = pvOf(d.results?.DE); if (subAt(id)) renderSoon(); }, () => {}).then(() => { PVN--; pvPump(); });
+  }
+}
+const PVIO = "IntersectionObserver" in window ? new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { PVIO.unobserve(e.target); const id = e.target.dataset.open; if (pvNeed(id)) { PVTRY.add(id); PVQ.push(id); } } pvPump(); }, {rootMargin:"200px 0px"}) : null;
 function prWatch() {
+  if (PVIO) { PVIO.disconnect(); for (const id of PVQ.splice(0)) PVTRY.delete(id); if (!sheetFn && S.subs?.length) for (const e of document.querySelectorAll("#app .row:not(.nopv) > .tile[data-open]")) if (pvNeed(e.dataset.open)) PVIO.observe(e); }
   if (!PRIO) return;
   PRIO.disconnect();
   if (tab == "start" && !sheetFn) for (const e of document.querySelectorAll("#app .prsent")) PRIO.observe(e);   // hinter einem offenen Fenster lädt nichts nach
 }
 const prSkel = n => n > 0 ? `<div class="prsk" aria-hidden="true">${(`<div class="sec"><span class="sk skh"></span></div><div class="row">${'<div class="skel"></div>'.repeat(6)}</div>`).repeat(n)}</div>` : "";
 const prMark = n => { if (!PRIO) setTimeout(() => prWant(n), 0); return `<div class="prsent" data-prs="${n}"></div>`; };
+let PRHIDE = new Set();   // was „Für dich“ und der große Titel darüber gerade zeigen: steht nicht noch einmal in einer Reihe darunter
 function prRowHtml(r) {
-  const items = r.items.filter(m => !recSkip(m.id));
+  const items = r.items.filter(m => !recSkip(m.id) && !PRHIDE.has(m.id));
   if (items.length < 3) return "";
   return `<section class="prs" aria-labelledby="h-${r.key}"><div class="sec"><div><h2 id="h-${r.key}">${esc(r.t)}</h2>${r.sub ? `<p>${esc(r.sub)}</p>` : ""}</div></div>${rowWrap(r.key, r.t, items.map(m => tile(m, r.why?.[m.id] ? esc(r.why[m.id]) : "")).join(""), r.cls)}</section>`;
 }
@@ -930,6 +945,7 @@ function pStart() {
   if (!pers) loadRow("angesagt");
   const hero = recs?.find(r => r.m.b)?.m || ROWS.angesagt?.items?.find(m => m.b) || recs?.[0]?.m || ROWS.angesagt?.items?.[0];
   const skip = new Set(hero ? [hero.id] : []);
+  PRHIDE = new Set(pers ? [...skip, ...(recsRow || []).filter(r => !skip.has(r.m.id)).slice(0, 12).map(r => r.m.id)] : []);
   const fr = FEED?.filter(it => it.r >= 4) || [], rvs = ACC ? (FEED || []).filter(it => (it.x || it.l) && !hid(it.f, it.id)) : [];
   const cont = watching().filter(([id]) => !S.st?.[id]);
   const pill = seen ? `<span class="pill">${ic("eye",16)} ${seen} gesehen</span>` : "", h1 = `<h1 class="sr">Shemflix: Filme und Serien gemeinsam entdecken</h1>`;
