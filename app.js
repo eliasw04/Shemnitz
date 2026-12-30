@@ -797,7 +797,9 @@ const PRGET = {
     const id = sp.id, k = kindOf(id), g = taste(), d = await api(...detQ(id));
     let a = list(d.recommendations || {}, k);
     if (a.length >= 20) a = a.concat(await api(k + "/" + numOf(id) + "/recommendations", {page:2}).then(x => list(x, k), () => []));
-    a = uniq(a).filter(prGood).sort((x, y) => prFame(y) - prFame(x));
+    // Rangfolge: gut bewertet und bekannt, dazu bis zu zweieinhalb Punkte für die Reihenfolge von TMDB (vorn steht, was dem Ausgangstitel am nächsten ist)
+    a = uniq(a); const pos = new Map(a.map((m, i) => [m.id, i])), sc = m => prFame(m) + 2.5 * (1 - pos.get(m.id) / 40);
+    a = a.filter(prGood).sort((x, y) => sc(y) - sc(x));
     // Genre: eines des Ausgangstitels, zu dem genug Vorschläge passen. „Drama“ nur, wenn es nichts Genaueres gibt, sonst lieber eines, das heute noch keine Reihe trägt.
     const pick = (d.genres || []).map(x => x.id).filter(x => GN[x]).map(x => ({x, n:a.filter(m => m.g.includes(x)).length})).filter(c => c.n >= 6)
       .sort((p, q) => (p.x == 18) - (q.x == 18) || PR.gen.has(p.x) - PR.gen.has(q.x) || (g[q.x] || 0) - (g[p.x] || 0))[0];
