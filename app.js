@@ -219,6 +219,8 @@ async function fuzzyHits(q) {
 }
 const kindOf = id => id[0] == "t" ? "tv" : "movie";
 const numOf = id => id.slice(1);
+// Alles zu einem Titel in einer Anfrage. Die Titelseite und die persönlichen Reihen auf Start fragen genau gleich, damit die Antwort nur einmal geladen wird.
+const detQ = id => [kindOf(id) + "/" + numOf(id), {append_to_response:"watch/providers,external_ids,videos,credits,recommendations," + (kindOf(id) == "tv" ? "content_ratings" : "release_dates"), include_video_language:"de,en"}];
 function norm(r, kind) {
   const k = kind || r.media_type;
   if (k != "movie" && k != "tv") return null;
@@ -503,10 +505,20 @@ async function loadHome() {
   if (PERS()) { try { H.recs = await loadRecs(); } catch (e) { H.recs = null; H.err = "Deine Empfehlungen konnten gerade nicht geladen werden."; } }
   render();
   loadSocial();
+  provsAgain();   // Logos der eigenen Abos für das Zeichen am Plakat
+}
+// Fällt der Abruf der Anbieter-Liste aus, steht dort eine leere Liste. Wer Abos gewählt hat, braucht sie aber für die Abo-Reihen und das Zeichen am Plakat:
+// dann noch einmal holen, statt den Ausfall für den Rest des Besuchs zu behalten.
+let PROVT = false;
+function provsAgain() {
+  if (PROVT || !S.subs?.length || PROVS?.length) return;
+  PROVT = true; PROVS = null;
+  loadProvs().then(() => { PROVT = false; renderSoon(); });
 }
 // Nach einem Aussetzer der Verbindung: alles noch einmal versuchen, was vorhin nicht geladen werden konnte. Ein Tipp auf „Erneut versuchen“
 // holt damit alle ausgefallenen Reihen der Startseite zurück, nicht nur die eine. Meldet das Gerät „wieder online“, passiert es von selbst.
 function retryFailed(home) {
+  PR.wait = 0; PVTRY.clear(); provsAgain();
   for (const k in ROWS) if (ROWS[k].err) delete ROWS[k];
   const A = tab == "all" && ALL[LISTK]; if (A && A.err && !A.busy) loadAll(LISTK, true);
   if (sheetFn && sheetId && DET[sheetId]?._err && !DET[sheetId]._404) { const id = sheetId; delete DET[id]; refreshSheet(); loadDetail(id); }
@@ -671,11 +683,16 @@ function art(m) {
 // Poster in passender Größe: kleine Karten bekommen kleine Bilder (srcset), Platz ist über das Seitenverhältnis reserviert.
 const img = (m, sizes = "(min-width:760px) 160px, 132px") => m.p ? `<img src="${IMG}w342${esc(m.p)}" srcset="${IMG}w154${esc(m.p)} 154w, ${IMG}w185${esc(m.p)} 185w, ${IMG}w342${esc(m.p)} 342w, ${IMG}w500${esc(m.p)} 500w" sizes="${sizes}" alt="" width="342" height="513" loading="lazy" decoding="async">` : art(m);
 const kindName = m => m.k == "tv" ? "Serie" : "Film";
-const poster = (m, badge, sizes) => `<div class="poster${m.p ? " img" : ""}" aria-hidden="true">${img(m, sizes)}${S.w[m.id] ? `<span class="chk">${ic("seen")}</span>` : ""}${badge ? `<span class="bad">${badge}</span>` : ""}${OSCN[m.id] ? oscBadge(OSCN[m.id]) : ""}<div style="position:relative"><div class="pt">${esc(m.t)}</div><div class="py">${esc(m.y)} · ${kindName(m)}</div></div></div>`;
+// Läuft der Titel laut JustWatch in einem der eigenen Abos, steht dessen Logo klein unten rechts auf dem Plakat (in den Reihen von Start, Filme und Serien).
+// Bekannt ist das von geöffneten Titeln, aus den Reihen „Bei … für dich“ und für jedes Plakat, das ins Bild kommt (siehe prWatch).
+const subAt = id => { if (!S.subs?.length || !PROVS) return null; const p = SUBAT[id] ?? PV[id]?.find(p => S.subs.includes(p.id))?.id; return p && S.subs.includes(p) ? PROVS.find(x => x.provider_id == p) || null : null; };
+let SUBSIGN = false;   // nur beim Zeichnen von Start, Filme und Serien an: Alle anderen Seiten bleiben, wie sie sind
+const subBadge = m => { const p = SUBSIGN && subAt(m.id); return p?.logo_path ? `<span class="pvs"><img src="${IMG}w92${esc(p.logo_path)}" alt="" width="22" height="22" loading="lazy" decoding="async"></span>` : ""; };
+const poster = (m, badge, sizes) => `<div class="poster${m.p ? " img" : ""}" aria-hidden="true">${img(m, sizes)}${S.w[m.id] ? `<span class="chk">${ic("seen")}</span>` : ""}${badge ? `<span class="bad">${badge}</span>` : ""}${OSCN[m.id] ? oscBadge(OSCN[m.id]) : ""}${subBadge(m)}<div style="position:relative"><div class="pt">${esc(m.t)}</div><div class="py">${esc(m.y)} · ${kindName(m)}</div></div></div>`;
 const stars = r => `<span class="stars" role="img" aria-label="${String(r).replace(".", ",")} von 5 Sternen">★★★★★<i style="width:${r / 5 * 100}%">★★★★★</i></span>`;
 // Filmkarte: echter Link (Direktlink, neuer Tab), Titel nur einmal für Screenreader, Bewertung als Text.
 const scoreTxt = v => `<span aria-hidden="true">★ </span><span class="sr">TMDB-Bewertung </span>${fmtV(v)}<span class="sr"> von 10 Punkten</span>`;
-const tile = (m, why) => m ? `<a class="tile" href="${hrefOf(m)}" data-open="${m.id}">${poster(m, S.r[m.id] ? fmtS(S.r[m.id]) + "★" : "")}<span class="t">${esc(m.t)}</span><span class="tm">${esc([m.y, kindName(m)].filter(Boolean).join(" · "))}${m.v && m.vc !== 0 && released(m) ? " · " + scoreTxt(m.v) : ""}${m.d && upcoming(m) ? ` · <span class="soon">${fmtDate(m.d) || "Demnächst"}</span>` : ""}</span>${S.r[m.id] || S.w[m.id] ? `<span class="sr">${S.r[m.id] ? `Deine Bewertung: ${String(S.r[m.id]).replace(".", ",")} von 5 Sternen.` : ""}${S.w[m.id] ? " Gesehen." : ""}</span>` : ""}${OSCN[m.id] ? `<span class="sr"> Oscar-Gewinner.</span>` : ""}${why ? `<span class="why">${why}</span>` : ""}</a>` : "";
+const tile = (m, why) => m ? `<a class="tile" href="${hrefOf(m)}" data-open="${m.id}">${poster(m, S.r[m.id] ? fmtS(S.r[m.id]) + "★" : "")}<span class="t">${esc(m.t)}</span><span class="tm">${esc([m.y, kindName(m)].filter(Boolean).join(" · "))}${m.v && m.vc !== 0 && released(m) ? " · " + scoreTxt(m.v) : ""}${m.d && upcoming(m) ? ` · <span class="soon">${fmtDate(m.d) || "Demnächst"}</span>` : ""}</span>${S.r[m.id] || S.w[m.id] ? `<span class="sr">${S.r[m.id] ? `Deine Bewertung: ${String(S.r[m.id]).replace(".", ",")} von 5 Sternen.` : ""}${S.w[m.id] ? " Gesehen." : ""}</span>` : ""}${OSCN[m.id] ? `<span class="sr"> Oscar-Gewinner.</span>` : ""}${SUBSIGN && subAt(m.id) ? `<span class="sr"> Läuft in deinem Abo bei ${esc(subAt(m.id).provider_name)}.</span>` : ""}${why ? `<span class="why">${why}</span>` : ""}</a>` : "";
 const skel = n => `<div class="row" aria-busy="true"><span class="sr">Lädt …</span>${'<div class="skel" aria-hidden="true"></div>'.repeat(n)}</div>`;
 const ago = d => d == 0 ? "heute" : d == 1 ? "gestern" : `vor ${d} Tagen`;
 const THN = {auto:"Automatisch (wie dein Gerät)", light:"Hell", dark:"Dunkel"};
@@ -716,6 +733,252 @@ function dHome() {
   </div>`;
 }
 
+/* ---------- Persönliche Reihen auf Start („Thriller, weil dir … gefallen hat“) ----------
+   Jede Reihe hat einen eigenen Anlass: ein Genre zu einem Liebling oder hoch bewerteten Titel, mehr von dessen Regie, mit dessen Besetzung,
+   das eigene Jahrzehnt, kurze Filme, die eigenen Abos, was Freunde mögen. Alles kommt aus den eigenen Bewertungen und aus TMDB, ohne KI.
+   Gesehenes und Bewertetes fehlt, kein Titel steht in zwei Reihen, und was „Für dich“ schon zeigt, wird nicht wiederholt.
+   Die Reihen laden erst, wenn man in ihre Nähe scrollt. Von welchen Titeln sie ausgehen, wechselt jeden Tag.
+   PR.specs ist der Plan für heute, PR.rows sind die fertigen Reihen. Eine Reihe mit zu wenig Titeln erscheint gar nicht. */
+const PRMAX = 16;
+const PR = {key:"", specs:[], rows:[], i:0, ask:[false, false, false], shut:[false, false, false], res:[false, false, false], tw:0, busy:false, done:false, wait:0, used:new Set(), gen:new Set(), ppl:new Set(), fav:new Set(), dirQ:[], castQ:[]};
+const SUBAT = {};   // Titel → Anbieter aus den eigenen Abos, bei dem er laut JustWatch läuft (aus den Reihen „Bei … für dich“)
+const prOn = () => PERS() && !!H.recs && !H.err;
+const prDayN = () => { const d = new Date(); return Math.floor((d.getTime() - d.getTimezoneOffset() * 6e4) / 864e5); };   // Tag nach Ortszeit
+const rot = (a, n) => a.length ? a.slice(n % a.length).concat(a.slice(0, n % a.length)) : a;
+const decName = y => (y >= 2000 ? y : y % 100) + "er";
+const prFame = m => m.v + Math.log10((m.vc || 0) + 1);   // gut bewertet und bekannt
+// Sortiert eine Auswahl: gut bewertet und bekannt zuerst, dazu bis zu zwei Punkte dafür, wie gut die Genres zum eigenen Geschmack passen
+function prRank(a) {
+  const g = taste(), gs = m => (m.g || []).reduce((s, x) => s + Math.max(0, g[x] || 0), 0), mx = Math.max(1, ...a.map(gs)), sc = new Map(a.map(m => [m.id, prFame(m) + 2 * gs(m) / mx]));
+  return a.sort((x, y) => sc.get(y.id) - sc.get(x.id));
+}
+// Kommt für eine Reihe in Frage: mit Plakat, schon erschienen, weder gesehen noch bewertet noch ausgeblendet, kein Liebling und in keiner Reihe darüber
+const prFit = m => !!m && !!m.p && released(m) && !recSkip(m.id) && !S.r[m.id] && !PR.fav.has(m.id) && !PR.used.has(m.id);
+// Dazu eine Untergrenze, damit keine Reihe mit kaum bekannten oder schwach bewerteten Titeln aufgefüllt wird
+const prGood = m => prFit(m) && m.v >= 6.2 && m.vc >= (m.k == "tv" ? 80 : 150);
+function prInit() {
+  const key = prDayN() + "|" + (ACC?.name || "") + "|" + (S.subs || []).join(",");
+  if (PR.key == key) return;
+  Object.assign(PR, {key, rows:[], i:0, ask:[false, false, false], shut:[false, false, false], res:[false, false, false], tw:0, done:false, wait:0, gen:new Set(), ppl:new Set(), fav:new Set(favAll()), used:new Set((H.recs || []).slice(0, 13).map(r => r.m.id))});
+  PR.specs = prPlan();
+  if (!PR.specs.length) PR.done = true;
+}
+// Das Jahrzehnt, aus dem die meisten Titel mit 4 Sternen oder mehr stammen (mindestens drei)
+function prDecade() {
+  const n = {};
+  for (const [id, r] of Object.entries(S.r)) { const y = +S.meta[id]?.y; if (r >= 4 && y) { const o = n[Math.floor(y / 10) * 10] ||= {n:0, mv:0}; o.n++; if (kindOf(id) == "movie") o.mv++; } }
+  const best = Object.entries(n).filter(e => e[1].n >= 3).sort((a, b) => b[1].n - a[1].n || a[0] - b[0])[0];
+  return best ? [{k:"dec", y:+best[0], n:best[1].n, kind:best[1].mv * 2 >= best[1].n ? "movie" : "tv"}] : [];
+}
+// Plan für heute. Ausgangstitel sind die Lieblinge und alles mit 4,5 oder 5 Sternen (bei wenigen auch 4 Sterne).
+function prPlan() {
+  const day = prDayN(), favs = favAll().filter(id => S.meta[id]);
+  const byR = min => Object.entries(S.r).filter(([id, r]) => r >= min && S.meta[id] && !favs.includes(id)).sort((a, b) => b[1] - a[1] || (S.rt?.[b[0]] || 0) - (S.rt?.[a[0]] || 0)).map(e => e[0]);
+  let top = byR(4.5);
+  if (favs.length + top.length < 6) top = byR(4);
+  // Lieblinge und hoch Bewertetes wechseln sich ab; beide Listen beginnen jeden Tag einen Titel später
+  const fq = rot(favs, day), tq = rot(top.slice(0, 14), day), anch = [];
+  while (fq.length || tq.length) { if (fq.length) anch.push(fq.shift()); if (tq.length) anch.push(tq.shift()); }
+  anch.length = Math.min(anch.length, 18);
+  // Regie und Besetzung gehen vom Ende der Liste aus, damit ihr Anlass ein anderer ist als bei den Genre-Reihen daneben
+  PR.dirQ = [...anch].reverse(); PR.castQ = rot(PR.dirQ, 1);
+  const q = {like:anch.map(id => ({k:"like", id})), dir:anch.length ? [{k:"dir"}, {k:"dir"}] : [], cast:anch.length ? [{k:"cast"}, {k:"cast"}] : [],
+    sub:rot([...(S.subs || [])].sort((a, b) => a - b), day).slice(0, 2).map(p => ({k:"sub", p})), dec:prDecade(), short:favGenres().length ? [{k:"short"}] : [], fr:ACC ? [{k:"fr"}] : []};
+  const out = [];
+  for (const k of ["like", "like", "sub", "dir", "like", "cast", "like", "dec", "like", "short", "sub", "like", "fr", "dir", "like", "cast"]) { const s = q[k].shift(); if (s) out.push(s); }
+  return out.concat(q.like).slice(0, 26);
+}
+// Reihe „Mehr von …“ (Regie, Idee) oder „Mit …“ (Besetzung) zu einer Person aus einem Ausgangstitel
+async function prPerson(p, id, mode) {
+  PR.ppl.add(p.id);
+  const cc = (await api("person/" + p.id, {append_to_response:"combined_credits"})).combined_credits || {};
+  // Besetzung: keine Auftritte als sie selbst, keine Sprechrollen in Zeichentrick, keine Dokus, Talk- und Realityshows, bei Serien keine Gastrollen, bei Filmen nur die vorderen Rollen
+  const raw = mode == "dir" ? (cc.crew || []).filter(c => c.job == "Director" || c.job == "Creator")
+    : (cc.cast || []).filter(c => !/\b(self|himself|herself)\b/i.test(c.character || "") && !(c.genre_ids || []).some(x => [16, 99, 10763, 10764, 10767].includes(x)) && (c.media_type != "tv" || (c.episode_count || 0) >= 3) && (c.media_type != "movie" || c.order == null || c.order <= 7));
+  const items = uniq(raw.map(r => norm(r)).filter(Boolean)).filter(m => prFit(m) && m.v >= 6 && m.vc >= 100 && m.id != id).sort((a, b) => prFame(b) - prFame(a));
+  const t = "„" + cut(S.meta[id].t, 40) + "“";
+  return items.length < 5 ? null : {key:"pr-" + mode + "-" + p.id, items, t:(mode == "dir" ? "Mehr von " : "Mit ") + p.name,
+    sub:mode == "dir" ? (kindOf(id) == "tv" ? "Idee zu " : "Regie bei ") + t : "Spielt in " + t + " mit"};
+}
+const PRGET = {
+  // „Thriller, weil dir … gefallen hat“: was TMDB zum Ausgangstitel empfiehlt, auf eines seiner Genres eingegrenzt
+  async like(sp) {
+    const id = sp.id, k = kindOf(id), g = taste(), d = await api(...detQ(id));
+    let a = list(d.recommendations || {}, k);
+    if (a.length >= 20) a = a.concat(await api(k + "/" + numOf(id) + "/recommendations", {page:2}).then(x => list(x, k), () => []));
+    // Rangfolge: gut bewertet und bekannt, dazu bis zu zweieinhalb Punkte für die Reihenfolge von TMDB (vorn steht, was dem Ausgangstitel am nächsten ist)
+    a = uniq(a); const pos = new Map(a.map((m, i) => [m.id, i])), sc = m => prFame(m) + 2.5 * (1 - pos.get(m.id) / 40);
+    a = a.filter(prGood).sort((x, y) => sc(y) - sc(x));
+    // Genre: eines des Ausgangstitels, zu dem genug Vorschläge passen. „Drama“ nur, wenn es nichts Genaueres gibt, sonst lieber eines, das heute noch keine Reihe trägt.
+    const pick = (d.genres || []).map(x => x.id).filter(x => GN[x]).map(x => ({x, n:a.filter(m => m.g.includes(x)).length})).filter(c => c.n >= 6)
+      .sort((p, q) => (p.x == 18) - (q.x == 18) || PR.gen.has(p.x) - PR.gen.has(q.x) || (g[q.x] || 0) - (g[p.x] || 0))[0];
+    if (pick) { a = a.filter(m => m.g.includes(pick.x)); PR.gen.add(pick.x); }
+    const t = "„" + cut(S.meta[id].t, 40) + "“";
+    return {key:"pr-like-" + id, items:a, t:(pick ? GN[pick.x] + ", weil" : "Weil") + " dir " + t + " gefallen hat",
+      sub:PR.fav.has(id) ? (k == "tv" ? "Eine deiner Lieblingsserien" : "Einer deiner Lieblingsfilme") : S.r[id] ? "Von dir mit " + fmtS(S.r[id]) + " Sternen bewertet" : ""};
+  },
+  async dir(sp, key) {
+    for (let n = 0; n < 3 && PR.dirQ.length && PR.key == key; n++) {
+      const id = PR.dirQ.shift(), d = await api(...detQ(id));
+      const p = (kindOf(id) == "tv" ? d.created_by || [] : (d.credits?.crew || []).filter(c => c.job == "Director")).find(p => !S.hp?.[p.id] && !PR.ppl.has(p.id));
+      const row = p && await prPerson(p, id, "dir"); if (row) return row;
+    }
+    return null;
+  },
+  async cast(sp, key) {
+    for (let n = 0; n < 3 && PR.castQ.length && PR.key == key; n++) {
+      const id = PR.castQ.shift();
+      if (kindOf(id) == "tv") continue;   // bei Serien nennt TMDB die Besetzung der neuesten Staffel, das passt oft nicht zu dem, was man an der Serie mochte
+      const d = await api(...detQ(id));
+      if ((d.genres || []).some(x => x.id == 16)) continue;   // bei Zeichentrick sind es Sprecherinnen und Sprecher
+      const p = (d.credits?.cast || []).slice(0, 3).find(p => !S.hp?.[p.id] && !PR.ppl.has(p.id));
+      const row = p && await prPerson(p, id, "cast"); if (row) return row;
+    }
+    return null;
+  },
+  async dec(sp) {
+    const k = sp.kind, f = k == "tv" ? "first_air_date" : "primary_release_date", top = favGenres();
+    const get = p => api("discover/" + k, {[f + ".gte"]:sp.y + "-01-01", [f + ".lte"]:(sp.y + 9) + "-12-31", ...(top.length ? {with_genres:top.join("|")} : {}), sort_by:"vote_average.desc", "vote_count.gte":k == "tv" ? 300 : 1500, ...(p > 1 ? {page:p} : {})}).then(d => list(d, k));
+    const items = prRank(uniq((await Promise.all([get(1), get(2)])).flat()).filter(prFit));
+    return {key:"pr-dec-" + sp.y, items, t:"Die " + decName(sp.y) + " für dich", sub:`Du hast ${sp.n} Titel aus diesem Jahrzehnt mit 4 Sternen oder mehr bewertet`};
+  },
+  async short() {
+    const top = favGenres();
+    const get = p => api("discover/movie", {"with_runtime.gte":60, "with_runtime.lte":99, with_genres:top.join("|"), "vote_average.gte":7, "vote_count.gte":800, sort_by:"vote_count.desc", ...(p > 1 ? {page:p} : {})}).then(d => list(d, "movie"));
+    const cand = prRank(uniq((await Promise.all([get(1), get(2)])).flat()).filter(prFit)).slice(0, 18), why = {};
+    // Die Suche bei TMDB nimmt es mit der Laufzeit nicht genau. Deshalb zählt die Laufzeit, die auch auf der Titelseite steht; sie steht unter jedem Plakat.
+    const rt = await Promise.all(cand.map(m => api("movie/" + numOf(m.id)).then(d => d.runtime || 0, () => 0)));
+    const items = cand.filter((m, i) => rt[i] >= 40 && rt[i] < 100 && (why[m.id] = rt[i] + " Min"));
+    return {key:"pr-short", items, t:"Kurz und gut: unter 100 Minuten", sub:"Filme nach deinem Geschmack für einen kurzen Abend", why};
+  },
+  // „Bei Netflix für dich“: was laut JustWatch in einem der eigenen Abos läuft und zu den Lieblingsgenres passt
+  async sub(sp) {
+    await loadProvs();
+    if (!PROVS?.length) { PROVS = null; throw new Error("Anbieter-Liste fehlt"); }   // Abruf ausgefallen: später noch einmal versuchen, nicht als „gibt es nicht“ abhaken
+    const pv = PROVS.find(x => x.provider_id == sp.p); if (!pv) return null;
+    const top = favGenres();
+    const q = {with_watch_providers:[sp.p, ...Object.keys(PV_ALIAS).filter(k => PV_ALIAS[k] == sp.p)].join("|"), watch_region:"DE", with_watch_monetization_types:"flatrate|free|ads", sort_by:"vote_average.desc", ...(top.length ? {with_genres:top.join("|")} : {})};
+    const got = await Promise.all([api("discover/movie", {...q, "vote_count.gte":1000}).then(d => list(d, "movie")), api("discover/tv", {...q, "vote_count.gte":400}).then(d => list(d, "tv"))]);
+    for (const m of got.flat()) SUBAT[m.id] = sp.p;
+    // Filme und Serien im Wechsel, jeweils die passendsten zuerst
+    const [mv, tv] = got.map(a => prRank(uniq(a).filter(prFit))), items = [];
+    for (let i = 0; i < Math.max(mv.length, tv.length); i++) { if (mv[i]) items.push(mv[i]); if (tv[i]) items.push(tv[i]); }
+    return {key:"pr-sub-" + sp.p, items, t:"Bei " + pv.provider_name + " für dich", sub:"In deinem Abo enthalten, laut JustWatch", cls:"nopv"};
+  },
+  // Was Freunde mit 4 Sternen oder mehr bewertet haben und man selbst noch nicht kennt
+  async fr() {
+    for (let i = 0; ACC && FEED == null && i < 20; i++) await new Promise(ok => setTimeout(ok, 250));   // die Daten der Freunde kommen kurz nach dem Start
+    const by = new Map();
+    for (const it of FEED || []) { if (!(it.r >= 4)) continue; const m = meta(it.id) || it.m; if (!m) continue; const o = by.get(m.id) || by.set(m.id, {m:{b:"", s:"", g:[], ...m}, f:[], r:0}).get(m.id); if (!o.f.includes(it.f)) o.f.push(it.f); o.r = Math.max(o.r, it.r); }
+    const rows = [...by.values()].filter(o => prFit(o.m)).sort((a, b) => b.f.length - a.f.length || b.r - a.r), why = {};
+    for (const o of rows) why[o.m.id] = o.f.length > 1 ? o.f[0] + " und " + (o.f.length - 1) + (o.f.length == 2 ? " weiterer" : " weitere") : o.f[0] + " · " + fmtS(o.r) + "★";
+    return {key:"pr-fr", items:rows.map(o => o.m), t:"Von Freunden geliebt, für dich neu", sub:"Von deinen Freunden mit 4 Sternen oder mehr bewertet", why, min:4};
+  },
+};
+// Die Reihen stehen an vier Plätzen: drei kleine zwischen den bestehenden Abschnitten (je zwei Reihen) und der Rest ganz unten.
+// Ein Platz bekommt nur Reihen, wenn er beim Näherkommen noch nicht über dem sichtbaren Bereich liegt. Wer schneller wischt, als geladen wird,
+// findet diese Reihen weiter unten: So schiebt sich nie etwas über dem Bild ein, und die Seite springt nicht.
+const prAt = i => PR.rows.filter(r => r.sl == i);
+// Zu spät für einen Platz: Er liegt schon über dem Bild oder in dessen oberem Teil (dort würde eine neue Reihe wegschieben, was man gerade ansieht). Ganz oben auf der Seite baut sie sich noch auf, da stört es nicht.
+const prLate = top => top < (scrollY < 40 ? 0 : innerHeight * .6);
+const prNext = () => { for (let i = 0; i < 3; i++) if (PR.ask[i] && !PR.shut[i] && prAt(i).length < 2) return i; return prAt(3).length < PR.tw ? 3 : -1; };
+// Lädt Reihen nach Plan, solange ein Platz welche braucht. Fällt die Verbindung aus, bleibt die Reihe im Plan und wird später noch einmal versucht.
+async function prRun() {
+  if (PR.busy) return;
+  PR.busy = true;
+  const key = PR.key;
+  renderSoon();   // Platzhalter zeigen
+  try {
+    let at;
+    while (PR.key == key && PR.rows.length < PRMAX && PR.i < PR.specs.length && (at = prNext()) >= 0) {
+      const sp = PR.specs[PR.i++];
+      let row = null;
+      try { row = await PRGET[sp.k](sp, key); }
+      catch (e) { if (PR.key != key) break; const off = navigator.onLine === false; if (!off) sp.f = (sp.f || 0) + 1; if (off || sp.f < 3) { PR.i--; PR.wait = Date.now() + 8000; break; } }   // ohne Netz zählt der Versuch nicht
+      if (PR.key != key) break;
+      if (row) row.items = row.items.filter(prShown);   // was gerade ohnehin nicht gezeigt würde, zählt nicht mit: Sonst gälte ein Platz als gefüllt, an dem nichts steht
+      if (row && row.items.length >= (row.min || 5)) { row.items = row.items.slice(0, 20); row.sl = at < 3 && PR.shut[at] ? 3 : at; for (const m of row.items) { PR.used.add(m.id); DETmeta(m); } PR.rows.push(row); renderSoon(); }
+    }
+  } finally {
+    PR.busy = false;
+    if (PR.key == key && (PR.i >= PR.specs.length || PR.rows.length >= PRMAX)) PR.done = true;
+    renderSoon();
+  }
+}
+// Eine Marke kommt in die Nähe des sichtbaren Bereichs: Ihr Platz möchte Reihen. Ist es dafür schon zu spät, bleibt er leer.
+function prSeen(i, late) {
+  if (!prOn()) return;
+  prInit();
+  if (i < 3) { if (PR.shut[i] || prAt(i).length >= 2) return; if (!PR.ask[i]) { if (late) { PR.shut[i] = true; return; } PR.ask[i] = true; renderSoon(); } }   // gleich zeichnen: Der Platzhalter hält den Platz frei, auch wenn der Lader noch mit den Reihen davor beschäftigt ist
+  else PR.tw = Math.max(PR.tw, prAt(3).length + 3);
+  if (!PR.done && !PR.busy && Date.now() >= PR.wait && prNext() >= 0) prRun();
+}
+const PRIO = "IntersectionObserver" in window ? new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) prSeen(+e.target.dataset.prs, prLate(e.boundingClientRect.top)); }, {rootMargin:"700px 0px"}) : null;
+// Abo-Zeichen am Plakat: Für Titel in den Reihen, die wirklich ins Bild kommen, fragt die App einmal nach, wo sie laufen (dieselbe Abfrage wie bei „Wo ansehen“).
+// So fehlt das Zeichen nicht bei Titeln, die nur noch niemand geöffnet hat. Ohne eigene Abos fragt sie nichts.
+const PVQ = [], PVTRY = new Set();
+let PVN = 0;
+const pvNeed = id => !!id && !PV[id] && SUBAT[id] == null && !PVTRY.has(id);
+function pvPump() {
+  while (PVN < 4 && PVQ.length) {
+    const id = PVQ.shift();
+    PVN++;
+    api(kindOf(id) + "/" + numOf(id) + "/watch/providers").then(d => { PV[id] = pvOf(d.results?.DE); if (subAt(id)) renderSoon(); }, () => {}).then(() => { PVN--; pvPump(); });
+  }
+}
+const PVIO = "IntersectionObserver" in window ? new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { PVIO.unobserve(e.target); const id = e.target.dataset.open; if (pvNeed(id)) { PVTRY.add(id); PVQ.push(id); } } pvPump(); }, {rootMargin:"200px 0px"}) : null;
+function prWatch() {
+  if (PVIO) { PVIO.disconnect(); for (const id of PVQ.splice(0)) PVTRY.delete(id); if (!sheetFn && S.subs?.length && (tab == "start" || tab == "movies" || tab == "series")) for (const e of document.querySelectorAll("#app .row:not(.nopv) > .tile[data-open]")) if (pvNeed(e.dataset.open)) PVIO.observe(e); }
+  if (!PRIO) return;
+  PRIO.disconnect();
+  if (tab == "start" && !sheetFn) for (const e of document.querySelectorAll("#app .prsent")) PRIO.observe(e);   // hinter einem offenen Fenster lädt nichts nach
+}
+// Platzhalter aus denselben Bausteinen wie eine echte Reihe und mit der Überschrift, die voraussichtlich kommt (unsichtbar, nur für die Zeilenzahl):
+// So ist er so hoch wie die Reihe, die ihn ersetzt, und darunter verrutscht beim Austausch nichts.
+let PRSKI = 0;   // welche Reihe aus dem Plan der nächste Platzhalter vertritt
+const prGuess = sp => !sp ? ["", ""] : sp.k == "like" ? [`Thriller, weil dir „${S.meta[sp.id]?.t || ""}“ gefallen hat`, "Einer deiner Lieblingsfilme"] : sp.k == "dir" ? ["Mehr von Vorname Nachname", "Regie"] : sp.k == "cast" ? ["Mit Vorname Nachname", "Spielt mit"]
+  : sp.k == "sub" ? ["Bei Netflix für dich", "In deinem Abo enthalten, laut JustWatch"] : sp.k == "dec" ? [`Die ${sp.y}er für dich`, `Du hast ${sp.n} Titel aus diesem Jahrzehnt mit 4 Sternen oder mehr bewertet`]
+  : sp.k == "short" ? ["Kurz und gut: unter 100 Minuten", "Filme nach deinem Geschmack für einen kurzen Abend"] : ["Von Freunden geliebt, für dich neu", "Titel, die deine Freunde hoch bewertet haben"];
+function prSkel(n) {
+  let h = "";
+  for (let i = 0; i < n; i++) {
+    const sp = PR.specs[PRSKI++], [t, sub] = prGuess(sp), why = sp && (sp.k == "short" || sp.k == "fr");
+    h += `<div class="sec"><div><h2>${esc(t) || "&nbsp;"}</h2><p>${esc(sub) || "&nbsp;"}</p></div></div><div class="row">${`<div class="tile"><div class="poster sk"></div><span class="t">&nbsp;<br>&nbsp;</span><span class="tm">&nbsp;</span>${why ? `<span class="why">&nbsp;</span>` : ""}</div>`.repeat(6)}</div>`;
+  }
+  return h ? `<div class="prsk" aria-hidden="true">${h}</div>` : "";
+}
+const prMark = i => { if (!PRIO) setTimeout(() => prSeen(i, false), 0); return `<div class="prsent" data-prs="${i}"></div>`; };
+let PRHIDE = new Set();   // was „Für dich“ und der große Titel darüber gerade zeigen: steht nicht noch einmal in einer Reihe darunter
+const prShown = m => !recSkip(m.id) && !PRHIDE.has(m.id);
+function prRowHtml(r) {
+  const items = r.items.filter(prShown);
+  if (items.length < 3) return "";
+  return `<section class="prs" aria-labelledby="h-${r.key}"><div class="sec"><div><h2 id="h-${r.key}">${esc(r.t)}</h2>${r.sub ? `<p>${esc(r.sub)}</p>` : ""}</div></div>${rowWrap(r.key, r.t, items.map(m => tile(m, r.why?.[m.id] ? esc(r.why[m.id]) : "")).join(""), r.cls)}</section>`;
+}
+// Platz i zwischen den bestehenden Abschnitten. Fehlen noch Reihen, steht dort eine Marke und, sobald sie laden, ein Platzhalter in gleicher Höhe.
+function prSlot(i) {
+  if (!prOn()) return "";
+  prInit();
+  let rows = prAt(i);
+  // Bevor hier zum ersten Mal etwas erscheint: Ist der Platz inzwischen nach oben aus dem Bild gewandert, bleibt er leer und seine Reihen stehen ganz unten.
+  if (!PR.res[i] && !PR.shut[i] && (rows.length || (PR.busy && PR.ask[i]))) {
+    const e = tab == "start" ? document.querySelector(`#app .prsent[data-prs="${i}"]`) : null;
+    if (e && prLate(e.getBoundingClientRect().top)) { PR.shut[i] = true; for (const r of rows) r.sl = 3; rows = []; } else PR.res[i] = true;
+  }
+  const h = rows.map(prRowHtml).join("");
+  if (PR.done || PR.shut[i] || rows.length >= 2) return h;
+  return h + prSkel(PR.busy && PR.ask[i] ? 2 - rows.length : 0) + prMark(i);
+}
+// Alle weiteren Reihen ganz unten: je drei auf einmal, sobald man dort ankommt. Nach je vier persönlichen Reihen steht eine allgemeine dazwischen.
+function prTail() {
+  if (!prOn()) return "";
+  prInit();
+  const G = ["top-filme", "beliebte-serien", "top-serien", "laeuft-gerade"], rows = prAt(3);
+  let h = "", n = 0;
+  rows.forEach((r, i) => { h += prRowHtml(r); if ((i + 1) % 4 == 0 && G[n]) h += rowSec(G[n++]); });
+  if (PR.done) return h + (PR.rows.length ? `<p class="note prend">Das waren deine Reihen für heute. Mit jeder Bewertung werden sie treffender.</p>` : "");
+  return h + prSkel(PR.busy ? Math.min(PR.tw - rows.length, 3) : 0) + prMark(3);
+}
 
 function pStart() {
   const seen = Object.keys(S.w).length, nR = Object.keys(S.r).length, pers = PERS();
@@ -723,6 +986,8 @@ function pStart() {
   if (!pers) loadRow("angesagt");
   const hero = recs?.find(r => r.m.b)?.m || ROWS.angesagt?.items?.find(m => m.b) || recs?.[0]?.m || ROWS.angesagt?.items?.[0];
   const skip = new Set(hero ? [hero.id] : []);
+  PRSKI = PR.i - (PR.busy ? 1 : 0);
+  PRHIDE = new Set(pers ? [...skip, ...(recsRow || []).filter(r => !skip.has(r.m.id)).slice(0, 12).map(r => r.m.id)] : []);
   const fr = FEED?.filter(it => it.r >= 4) || [], rvs = ACC ? (FEED || []).filter(it => (it.x || it.l) && !hid(it.f, it.id)) : [];
   const cont = watching().filter(([id]) => !S.st?.[id]);
   const pill = seen ? `<span class="pill">${ic("eye",16)} ${seen} gesehen</span>` : "", h1 = `<h1 class="sr">Shemflix: Filme und Serien gemeinsam entdecken</h1>`;
@@ -734,9 +999,10 @@ function pStart() {
   const contH = (cont.length ? `<section aria-labelledby="h-weiter"><div class="sec"><div><h2 id="h-weiter">Weiterschauen</h2><p>Serien, bei denen du mittendrin bist</p></div></div>${rowWrap("weiter", "Weiterschauen", cont.slice(0, 12).map(([id, e]) => tile(S.meta[id], e.e == 0 ? `Weiter mit Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`)).join(""))}</section>` : "");
   const persH = (pers ? (H.err ? errBox(H.err, "data-retry") : rowSec("fuer-dich", {items:recsRow?.map(r => Object.assign({}, r.m, {why:r.why})), wait:!!RECK, skip, pre:reckChips(), empty:recEmpty(), sub:`Aus deinen ${nR} Bewertungen${nF ? ` und ${nF} ${nF == 1 ? "Liebling" : "Lieblingen"}` : ""}${S.subs?.length && S.onlySubs ? ", deine Abos zuerst" : ""}`}))
      : rowSec("top-filme", {t:"Beliebte Empfehlungen", sub:nR ? `Persönliche Tipps ab 5 Bewertungen, dir fehlen noch ${5 - nR}` : "Bewerte 5 Titel, dann bekommst du persönliche Empfehlungen", skip}));
-  const midH = aiSection() +
-   oscarRow(skip) +
-   rowSec("angesagt", {why:(m, i) => "Platz " + (i + 1), skip}) +
+  // Persönliche Reihen stehen in kleinen Gruppen zwischen den bestehenden Abschnitten, der Rest folgt ganz unten und lädt beim Scrollen nach.
+  const midH = prSlot(0) + aiSection() +
+   oscarRow(skip) + prSlot(1) +
+   rowSec("angesagt", {why:(m, i) => "Platz " + (i + 1), skip}) + prSlot(2) +
    rowSec("demnaechst");
   const frH = `<section aria-labelledby="h-fr"><div class="sec"><h2 id="h-fr">Deine Freunde lieben gerade</h2></div>` + (!ACC ? joinCard() : FEED == null ? skel(4) : fr.length ? rowWrap("fr", "Deine Freunde lieben gerade", fr.map(it => tile(meta(it.id) || it.m, `${esc(it.f)} · ${String(it.r).replace(".", ",")}★${it.t ? " · " + agoT(it.t) : ""}`)).join("")) : `<p class="empty">Noch nichts da. Füge unter „Freunde“ deine Leute hinzu.</p>`) + `</section>`;
   const rvsH = (rvs.length ? `<section aria-labelledby="h-frv"><div class="sec"><h2 id="h-frv">Neue Kritiken von Freunden</h2></div><div class="list">${rvs.slice(0, RVALL ? 20 : 3).map(rvCard).join("")}</div>${rvs.length > 3 && !RVALL ? `<p style="margin:10px 0 0"><button class="chip" data-rvall>Mehr Kritiken anzeigen</button></p>` : ""}</section>` : "");
@@ -747,12 +1013,12 @@ function pStart() {
     const frW = !ACC ? `<section class="joinw" id="s-join" aria-label="Was ein kostenloses Konto bringt">${joinCard()}</section>`
       : fr.length > 4 ? `<section aria-labelledby="h-fr"><div class="sec"><h2 id="h-fr">Mehr von deinen Freunden</h2></div>${rowWrap("fr", "Mehr von deinen Freunden", fr.slice(4).map(it => tile(meta(it.id) || it.m, `${esc(it.f)} · ${String(it.r).replace(".", ",")}★${it.t ? " · " + agoT(it.t) : ""}`)).join(""))}</section>` : "";
     const contW = cont.length ? `<section aria-labelledby="h-weiter"><div class="sec"><div><h2 id="h-weiter">Weiterschauen</h2><p>Serien, bei denen du mittendrin bist</p></div></div><div class="wgrid">${cont.slice(0, 6).map(([id, e]) => contCard(id, e)).join("")}</div></section>` : "";
-    return head(pill) + h1 + `<div class="st1">${heroH}<div class="stside">${ctaH}${frC}</div></div>` + newsH + contW + persH + midH + frW + rvsH + rowSec("serien-trend") + homeBanner();
+    return head(pill) + h1 + `<div class="st1">${heroH}<div class="stside">${ctaH}${frC}</div></div>` + newsH + contW + persH + midH + frW + rvsH + rowSec("serien-trend") + prTail() + homeBanner();
   }
   return head(pill) +
    h1 +
    `<a class="search sbtn" href="/suche" data-tab="search">${ic("search",20)}<span>Film, Serie oder Person suchen</span></a>` +
-   heroH + ctaH + newsH + contH + persH + midH + frH + rvsH + rowSec("serien-trend") + homeBanner();
+   heroH + ctaH + newsH + contH + persH + midH + frH + rvsH + rowSec("serien-trend") + prTail() + homeBanner();
 }
 // Karte unter „Weiterschauen“ (große Bildschirme): Plakat, Stand, Fortschritt und ein Knopf für die nächste Folge
 const contCard = (id, e) => { const m = S.meta[id], pct = e.tot ? Math.min(100, e.n / e.tot * 100) : null;
@@ -1191,7 +1457,7 @@ async function loadDetail(id) {
   if (DET[id] && !DET[id]._err) { if (sheetId == id) titleMeta(id); return; }
   const k = kindOf(id), n = numOf(id);
   try {
-    let d = await api(k + "/" + n, {append_to_response:"watch/providers,external_ids,videos,credits,recommendations," + (k == "tv" ? "content_ratings" : "release_dates"), include_video_language:"de,en"});
+    let d = await api(...detQ(id));
     if (!d.overview) { const en = await api(k + "/" + n, {language:"en-US"}).catch(() => null); if (en?.overview) d = {...d, overview:en.overview, _en:true}; }
     DET[id] = d;
     const m = norm(d, k); m.s = d.overview; DETmeta(m); if (S.meta[id] || S.w[id] || S.wl[id]) remember(m);
@@ -2931,7 +3197,9 @@ function renderPage() {
   PAGEKEY = key;
   const fsel = rows && $("app").contains(document.activeElement) ? selOf(document.activeElement) : null;   // Tastatur-Fokus merken
   $("app").classList.toggle("two", twoPane());
-  paint($("app"), PAGES[tab]() + foot(), !rows);
+  SUBSIGN = tab == "start" || tab == "movies" || tab == "series";
+  let page; try { page = PAGES[tab](); } finally { SUBSIGN = false; }
+  paint($("app"), page + foot(), !rows);
   if (fsel && !sheetFn && !$("app").contains(document.activeElement)) { try { $("app").querySelector(fsel)?.focus({preventScroll:true}); } catch (e) {} }
   if (rows?.some(Boolean)) { const now = $("app").querySelectorAll(".row,.chips"); if (now.length == rows.length) now.forEach((r, i) => { if (rows[i]) r.scrollLeft = rows[i]; }); }
   if (keep && $("q") && $("q") != keep) { $("q").replaceWith(keep); if (f) keep.focus({preventScroll:true}); }
@@ -2943,6 +3211,7 @@ function renderPage() {
   if (f && $("q") && document.activeElement != $("q")) { const e = $("q"); e.focus({preventScroll:true}); e.setSelectionRange(e.value.length, e.value.length); }
   if (!sheetFn) { const T = tab == "all" ? [((LD[LISTK] || MINE[LISTK])?.t || "Liste") + " - Shemflix", LD[LISTK]?.sub] : TITLES[tab] || TITLES.start; setMeta(T[0], T[1]); }
   if (scrollY != y) scrollTo(0, y);
+  prWatch();
   if (AFTER && !DONOR) AFTER();
 }
 const refreshSheet = () => { if (sheetFn == dChat && CHAT && $("chatbody")) { if (!!$("chside") != (MQX.matches && !CHAT.dm && sheetKind() == "md")) { $("pane").innerHTML = dChat(); return; } paint($("chatbody"), chatBody(CHAT)); if ($("chside")) paint($("chside"), ginfoBody()); const h = $("chhead"), n = chatHead(CHAT); if (h && h.dataset.v != n) { const fo = h.contains(document.activeElement) ? selOf(document.activeElement) : null; h.innerHTML = n; h.dataset.v = n; if (fo) h.querySelector(fo)?.focus({preventScroll:true}); } return; } if (sheetFn) { const p = $("pane"), t = p.scrollTop, a = document.activeElement, sel = p.contains(a) ? selOf(a) : null, ty = sel && /^(TEXTAREA|INPUT)$/.test(a.tagName) && typeof a.selectionStart == "number" ? [a.value, a.selectionStart, a.selectionEnd] : null; paint(p, sheetFn()); p.scrollTop = t; const h = p.querySelector("h1,h2")?.textContent.trim(); if (h) p.setAttribute("aria-label", h);
