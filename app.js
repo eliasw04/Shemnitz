@@ -737,10 +737,16 @@ const prOn = () => PERS() && !!H.recs && !H.err;
 const prDayN = () => { const d = new Date(); return Math.floor((d.getTime() - d.getTimezoneOffset() * 6e4) / 864e5); };   // Tag nach Ortszeit
 const rot = (a, n) => a.length ? a.slice(n % a.length).concat(a.slice(0, n % a.length)) : a;
 const decName = y => (y >= 2000 ? y : y % 100) + "er";
-const prScore = (m, g) => (m.g || []).reduce((a, x) => a + (g[x] || 0), 0) * 1.2 + m.v;
-const prFame = m => m.v + Math.log10((m.vc || 0) + 1);
+const prFame = m => m.v + Math.log10((m.vc || 0) + 1);   // gut bewertet und bekannt
+// Sortiert eine Auswahl: gut bewertet und bekannt zuerst, dazu bis zu zwei Punkte dafür, wie gut die Genres zum eigenen Geschmack passen
+function prRank(a) {
+  const g = taste(), gs = m => (m.g || []).reduce((s, x) => s + Math.max(0, g[x] || 0), 0), mx = Math.max(1, ...a.map(gs)), sc = new Map(a.map(m => [m.id, prFame(m) + 2 * gs(m) / mx]));
+  return a.sort((x, y) => sc.get(y.id) - sc.get(x.id));
+}
 // Kommt für eine Reihe in Frage: mit Plakat, schon erschienen, weder gesehen noch bewertet noch ausgeblendet, kein Liebling und in keiner Reihe darüber
 const prFit = m => !!m && !!m.p && released(m) && !recSkip(m.id) && !S.r[m.id] && !PR.fav.has(m.id) && !PR.used.has(m.id);
+// Dazu eine Untergrenze, damit keine Reihe mit kaum bekannten oder schwach bewerteten Titeln aufgefüllt wird
+const prGood = m => prFit(m) && m.v >= 6.2 && m.vc >= (m.k == "tv" ? 80 : 150);
 function prInit() {
   const key = prDayN() + "|" + (ACC?.name || "") + "|" + (S.subs || []).join(",");
   if (PR.key == key) return;
@@ -755,13 +761,16 @@ function prDecade() {
   const best = Object.entries(n).filter(e => e[1].n >= 3).sort((a, b) => b[1].n - a[1].n || a[0] - b[0])[0];
   return best ? [{k:"dec", y:+best[0], n:best[1].n, kind:best[1].mv * 2 >= best[1].n ? "movie" : "tv"}] : [];
 }
-// Plan für heute. Ausgangstitel sind die Lieblinge und alles mit 4,5 oder 5 Sternen (bei wenigen auch 4 Sterne); jeden Tag beginnt die Liste einen Titel später.
+// Plan für heute. Ausgangstitel sind die Lieblinge und alles mit 4,5 oder 5 Sternen (bei wenigen auch 4 Sterne).
 function prPlan() {
   const day = prDayN(), favs = favAll().filter(id => S.meta[id]);
   const byR = min => Object.entries(S.r).filter(([id, r]) => r >= min && S.meta[id] && !favs.includes(id)).sort((a, b) => b[1] - a[1] || (S.rt?.[b[0]] || 0) - (S.rt?.[a[0]] || 0)).map(e => e[0]);
-  let anch = [...favs, ...byR(4.5)];
-  if (anch.length < 6) anch = [...new Set([...anch, ...byR(4)])];
-  anch = rot(anch.slice(0, 18), day);
+  let top = byR(4.5);
+  if (favs.length + top.length < 6) top = byR(4);
+  // Lieblinge und hoch Bewertetes wechseln sich ab; beide Listen beginnen jeden Tag einen Titel später
+  const fq = rot(favs, day), tq = rot(top.slice(0, 14), day), anch = [];
+  while (fq.length || tq.length) { if (fq.length) anch.push(fq.shift()); if (tq.length) anch.push(tq.shift()); }
+  anch.length = Math.min(anch.length, 18);
   // Regie und Besetzung gehen vom Ende der Liste aus, damit ihr Anlass ein anderer ist als bei den Genre-Reihen daneben
   PR.dirQ = [...anch].reverse(); PR.castQ = rot(PR.dirQ, 1);
   const q = {like:anch.map(id => ({k:"like", id})), dir:anch.length ? [{k:"dir"}, {k:"dir"}] : [], cast:anch.length ? [{k:"cast"}, {k:"cast"}] : [],
@@ -774,10 +783,10 @@ function prPlan() {
 async function prPerson(p, id, mode) {
   PR.ppl.add(p.id);
   const cc = (await api("person/" + p.id, {append_to_response:"combined_credits"})).combined_credits || {};
-  // Besetzung: keine Auftritte als sie selbst, keine Dokus, Talk- und Realityshows, bei Serien keine Gastrollen, bei Filmen nur die vorderen Rollen
+  // Besetzung: keine Auftritte als sie selbst, keine Sprechrollen in Zeichentrick, keine Dokus, Talk- und Realityshows, bei Serien keine Gastrollen, bei Filmen nur die vorderen Rollen
   const raw = mode == "dir" ? (cc.crew || []).filter(c => c.job == "Director" || c.job == "Creator")
-    : (cc.cast || []).filter(c => !/\b(self|himself|herself)\b/i.test(c.character || "") && !(c.genre_ids || []).some(x => [99, 10763, 10764, 10767].includes(x)) && (c.media_type != "tv" || (c.episode_count || 0) >= 3) && (c.media_type != "movie" || c.order == null || c.order <= 7));
-  const items = uniq(raw.map(r => norm(r)).filter(Boolean)).filter(m => prFit(m) && m.vc >= 60 && m.id != id).sort((a, b) => prFame(b) - prFame(a));
+    : (cc.cast || []).filter(c => !/\b(self|himself|herself)\b/i.test(c.character || "") && !(c.genre_ids || []).some(x => [16, 99, 10763, 10764, 10767].includes(x)) && (c.media_type != "tv" || (c.episode_count || 0) >= 3) && (c.media_type != "movie" || c.order == null || c.order <= 7));
+  const items = uniq(raw.map(r => norm(r)).filter(Boolean)).filter(m => prFit(m) && m.v >= 6 && m.vc >= 100 && m.id != id).sort((a, b) => prFame(b) - prFame(a));
   const t = "„" + cut(S.meta[id].t, 40) + "“";
   return items.length < 5 ? null : {key:"pr-" + mode + "-" + p.id, items, t:(mode == "dir" ? "Mehr von " : "Mit ") + p.name,
     sub:mode == "dir" ? (kindOf(id) == "tv" ? "Idee zu " : "Regie bei ") + t : "Spielt in " + t + " mit"};
@@ -788,10 +797,10 @@ const PRGET = {
     const id = sp.id, k = kindOf(id), g = taste(), d = await api(...detQ(id));
     let a = list(d.recommendations || {}, k);
     if (a.length >= 20) a = a.concat(await api(k + "/" + numOf(id) + "/recommendations", {page:2}).then(x => list(x, k), () => []));
-    a = uniq(a).filter(m => prFit(m) && m.vc >= 40).sort((x, y) => prScore(y, g) - prScore(x, g));
-    // Genre: eines des Ausgangstitels, zu dem genug Vorschläge passen. Lieber eines, das heute noch keine Reihe trägt, und „Drama“ nur, wenn es nichts Genaueres gibt.
+    a = uniq(a).filter(prGood).sort((x, y) => prFame(y) - prFame(x));
+    // Genre: eines des Ausgangstitels, zu dem genug Vorschläge passen. „Drama“ nur, wenn es nichts Genaueres gibt, sonst lieber eines, das heute noch keine Reihe trägt.
     const pick = (d.genres || []).map(x => x.id).filter(x => GN[x]).map(x => ({x, n:a.filter(m => m.g.includes(x)).length})).filter(c => c.n >= 6)
-      .sort((p, q) => PR.gen.has(p.x) - PR.gen.has(q.x) || (p.x == 18) - (q.x == 18) || (g[q.x] || 0) - (g[p.x] || 0))[0];
+      .sort((p, q) => (p.x == 18) - (q.x == 18) || PR.gen.has(p.x) - PR.gen.has(q.x) || (g[q.x] || 0) - (g[p.x] || 0))[0];
     if (pick) { a = a.filter(m => m.g.includes(pick.x)); PR.gen.add(pick.x); }
     const t = "„" + cut(S.meta[id].t, 40) + "“";
     return {key:"pr-like-" + id, items:a, t:(pick ? GN[pick.x] + ", weil" : "Weil") + " dir " + t + " gefallen hat",
@@ -807,7 +816,9 @@ const PRGET = {
   },
   async cast(sp, key) {
     for (let n = 0; n < 3 && PR.castQ.length && PR.key == key; n++) {
-      const id = PR.castQ.shift(), d = await api(...detQ(id));
+      const id = PR.castQ.shift();
+      if (kindOf(id) == "tv") continue;   // bei Serien nennt TMDB die Besetzung der neuesten Staffel, das passt oft nicht zu dem, was man an der Serie mochte
+      const d = await api(...detQ(id));
       if ((d.genres || []).some(x => x.id == 16)) continue;   // bei Zeichentrick sind es Sprecherinnen und Sprecher
       const p = (d.credits?.cast || []).slice(0, 3).find(p => !S.hp?.[p.id] && !PR.ppl.has(p.id));
       const row = p && await prPerson(p, id, "cast"); if (row) return row;
@@ -815,26 +826,32 @@ const PRGET = {
     return null;
   },
   async dec(sp) {
-    const k = sp.kind, f = k == "tv" ? "first_air_date" : "primary_release_date", top = favGenres(), g = taste();
+    const k = sp.kind, f = k == "tv" ? "first_air_date" : "primary_release_date", top = favGenres();
     const get = p => api("discover/" + k, {[f + ".gte"]:sp.y + "-01-01", [f + ".lte"]:(sp.y + 9) + "-12-31", ...(top.length ? {with_genres:top.join("|")} : {}), sort_by:"vote_average.desc", "vote_count.gte":k == "tv" ? 300 : 1500, ...(p > 1 ? {page:p} : {})}).then(d => list(d, k));
-    const items = uniq((await Promise.all([get(1), get(2)])).flat()).filter(prFit).sort((x, y) => prScore(y, g) - prScore(x, g));
+    const items = prRank(uniq((await Promise.all([get(1), get(2)])).flat()).filter(prFit));
     return {key:"pr-dec-" + sp.y, items, t:"Die " + decName(sp.y) + " für dich", sub:`Du hast ${sp.n} Titel aus diesem Jahrzehnt mit 4 Sternen oder mehr bewertet`};
   },
   async short() {
-    const top = favGenres(), g = taste();
-    const get = p => api("discover/movie", {"with_runtime.gte":60, "with_runtime.lte":99, with_genres:top.join("|"), "vote_average.gte":7, "vote_count.gte":800, sort_by:"popularity.desc", ...(p > 1 ? {page:p} : {})}).then(d => list(d, "movie"));
-    const items = uniq((await Promise.all([get(1), get(2)])).flat()).filter(prFit).sort((x, y) => prScore(y, g) - prScore(x, g));
-    return {key:"pr-short", items, t:"Kurz und gut: unter 100 Minuten", sub:"Filme nach deinem Geschmack für einen kurzen Abend"};
+    const top = favGenres();
+    const get = p => api("discover/movie", {"with_runtime.gte":60, "with_runtime.lte":99, with_genres:top.join("|"), "vote_average.gte":7, "vote_count.gte":800, sort_by:"vote_count.desc", ...(p > 1 ? {page:p} : {})}).then(d => list(d, "movie"));
+    const cand = prRank(uniq((await Promise.all([get(1), get(2)])).flat()).filter(prFit)).slice(0, 18), why = {};
+    // Die Suche bei TMDB nimmt es mit der Laufzeit nicht genau. Deshalb zählt die Laufzeit, die auch auf der Titelseite steht; sie steht unter jedem Plakat.
+    const rt = await Promise.all(cand.map(m => api("movie/" + numOf(m.id)).then(d => d.runtime || 0, () => 0)));
+    const items = cand.filter((m, i) => rt[i] >= 40 && rt[i] < 100 && (why[m.id] = rt[i] + " Min"));
+    return {key:"pr-short", items, t:"Kurz und gut: unter 100 Minuten", sub:"Filme nach deinem Geschmack für einen kurzen Abend", why};
   },
   // „Bei Netflix für dich“: was laut JustWatch in einem der eigenen Abos läuft und zu den Lieblingsgenres passt
   async sub(sp) {
     await loadProvs();
     const pv = PROVS?.find(x => x.provider_id == sp.p); if (!pv) return null;
-    const top = favGenres(), g = taste();
-    const q = {with_watch_providers:[sp.p, ...Object.keys(PV_ALIAS).filter(k => PV_ALIAS[k] == sp.p)].join("|"), watch_region:"DE", with_watch_monetization_types:"flatrate|free|ads", sort_by:"popularity.desc", "vote_average.gte":6.8, ...(top.length ? {with_genres:top.join("|")} : {})};
-    const all = (await Promise.all([api("discover/movie", {...q, "vote_count.gte":300}).then(d => list(d, "movie")), api("discover/tv", {...q, "vote_count.gte":150}).then(d => list(d, "tv"))])).flat();
-    for (const m of all) SUBAT[m.id] = sp.p;
-    return {key:"pr-sub-" + sp.p, items:uniq(all).filter(prFit).sort((x, y) => prScore(y, g) - prScore(x, g)), t:"Bei " + pv.provider_name + " für dich", sub:"In deinem Abo enthalten, laut JustWatch", cls:"nopv"};
+    const top = favGenres();
+    const q = {with_watch_providers:[sp.p, ...Object.keys(PV_ALIAS).filter(k => PV_ALIAS[k] == sp.p)].join("|"), watch_region:"DE", with_watch_monetization_types:"flatrate|free|ads", sort_by:"vote_average.desc", ...(top.length ? {with_genres:top.join("|")} : {})};
+    const got = await Promise.all([api("discover/movie", {...q, "vote_count.gte":1000}).then(d => list(d, "movie")), api("discover/tv", {...q, "vote_count.gte":400}).then(d => list(d, "tv"))]);
+    for (const m of got.flat()) SUBAT[m.id] = sp.p;
+    // Filme und Serien im Wechsel, jeweils die passendsten zuerst
+    const [mv, tv] = got.map(a => prRank(uniq(a).filter(prFit))), items = [];
+    for (let i = 0; i < Math.max(mv.length, tv.length); i++) { if (mv[i]) items.push(mv[i]); if (tv[i]) items.push(tv[i]); }
+    return {key:"pr-sub-" + sp.p, items, t:"Bei " + pv.provider_name + " für dich", sub:"In deinem Abo enthalten, laut JustWatch", cls:"nopv"};
   },
   // Was Freunde mit 4 Sternen oder mehr bewertet haben und man selbst noch nicht kennt
   async fr() {
