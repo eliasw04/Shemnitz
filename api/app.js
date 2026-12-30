@@ -2,6 +2,7 @@
 import crypto from "node:crypto";
 import { redis, one, getJSON, Fail, who, hasRedis, storageNames } from "./_lib.js";
 import { kiStats, cleanLimits } from "./_ki.js";
+import { statAdd, statGet } from "./_stat.js";
 import { vapid, notify } from "./_push.js";
 
 const hash = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString("hex");
@@ -682,6 +683,19 @@ const A = {
     if (b.remove && NAME.test(r.owner) && TG.test(r.tg)) cmds.push(r.cid ? ["HDEL", "so:" + r.owner, `c ${r.tg} ${r.cid}`] : ["SADD", "modhide", r.owner + " " + r.tg]);
     await redis(...cmds);
     return { ok: true };
+  },
+  /* ---------- Anonyme Auswertung der Empfehlungen ---------- */
+  // Nimmt Zähler aus der App entgegen. Bewusst ohne Anmeldung und ohne who(): Der Server soll nicht wissen, von wem die Zahlen kommen.
+  async stat(req, b) {
+    await limit(req, "stat", 240);   // Schutz vor Unsinn: Wer die Adresse mit Meldungen flutet, wird eine Viertelstunde nicht mehr gezählt
+    await statAdd(b.ev);
+    return { ok: true };
+  },
+  // Summen der letzten 90 Tage (nur Admin)
+  async recStats(req) {
+    const u = await who(req);
+    if (!isAdmin(u)) throw new Fail("Nicht erlaubt", 403);
+    return statGet();
   },
   /* ---------- KI-Kosten (nur Admin) ---------- */
   // Tokens und geschätzte Kosten der letzten 30 Tage, dazu die Tageslimits

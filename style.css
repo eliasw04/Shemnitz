@@ -549,6 +549,7 @@ select.field{min-height:44px;appearance:auto;font:inherit;font-size:16px;color:v
 .dnum>div{display:flex;flex-direction:column;gap:4px;min-width:0}.dnum dd{order:-1;margin:0;font:900 30px/1 Archivo,sans-serif;color:var(--acc2);white-space:nowrap}.dnum dt{color:var(--mute);font-size:13px;line-height:1.3}
 /* KI-Kosten (Admin) */
 .dnum.kin{grid-template-columns:repeat(auto-fit,minmax(92px,1fr))}.dnum.kin dd{font-size:22px}
+.dnum.q4{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .kiw{overflow-x:auto}
 .kit{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
 .kit th,.kit td{padding:9px 0 9px 12px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top;white-space:nowrap}

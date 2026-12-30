@@ -141,10 +141,78 @@ const privOn = () => !!(ACC && S.priv);
 // Merker für die Startseite: Wer persönliche Empfehlungen hat (ab 5 Bewertungen), sieht ein eigenes Titelbild. Dann lädt die Seite das allgemeine nicht vor.
 const persFlag = () => { try { Object.keys(S.r || {}).length >= 5 ? localStorage.setItem("shemflix_pers", "1") : localStorage.removeItem("shemflix_pers"); } catch (e) {} };
 persFlag();
+/* ---------- Anonyme Auswertung der Empfehlungen ----------
+   Gezählt wird nur, wie oft eine Art von Empfehlung gezeigt (z), geöffnet (o), gemerkt (m) und als gesehen markiert (g) wurde:
+   Summen je Tag, ohne Namen, ohne Gerätekennung, ohne die Titel selbst. Aus welcher Empfehlung ein Titel geöffnet wurde,
+   merkt sich nur dieses Gerät (shemflix_src), damit ein später gemerkter oder gesehener Titel mitgezählt werden kann. */
+const STOFF = navigator.doNotTrack == "1" || navigator.globalPrivacyControl === true;   // der Browser bittet darum, nichts zu zählen
+const STHOLD = 120000;   // „gemerkt“ und „gesehen“ zählen erst, wenn sie zwei Minuten Bestand haben (Vertipper, die zurückgenommen werden, zählen nicht)
+const STKNOWN = 1200000;   // „gesehen“ zählt nur, wenn frühestens 20 Minuten nach dem Öffnen abgehakt wird: Wer sofort abhakt, kannte den Titel schon
+const STGEN = new Set(["angesagt", "demnaechst", "serien-trend", "top-filme", "beliebte-serien", "top-serien", "laeuft-gerade"]);   // allgemeine Reihen, nur zum Vergleich
+const stRow = key => !key ? "" : key == "fuer-dich" ? "fuerdich" : key == "top-filme" && !PERS() ? "beliebt" : key == "ki" ? "tipps" : key == "oscar-gewinner" ? "oscar"
+  : /^pr-like-/.test(key) ? "genre" : /^pr-dir-/.test(key) ? "regie" : /^pr-cast-/.test(key) ? "besetzung" : /^pr-dec-/.test(key) ? "jahrzehnt" : key == "pr-short" ? "kurz"
+  : /^pr-sub-/.test(key) ? "abo" : key == "pr-fr" || key == "fr" ? "freunde" : STGEN.has(key) ? "allgemein" : "";
+// Aus welcher Empfehlung stammt das angetippte Element? Es zählen nur die Startseite und die Vorschläge von „Finde in 30 Sekunden“.
+const stSrc = el => el.closest("#tnres") ? "finder" : tab != "start" || !el.closest("#app") ? "" : el.closest("section.hero") ? (PERS() ? "fuerdich" : "allgemein")
+  : el.closest("section.frc") ? "freunde" : stRow((el.closest(".row")?.id || "").slice(4));
+let STQ = {}, STT = null, STM = null, STC = null;
+function stAdd(src, ev) { if (STOFF || !src) return; STQ[src + "|" + ev] = (STQ[src + "|" + ev] || 0) + 1; if (!STT) STT = setTimeout(stSend, 5000); }
+// Gesammelt abschicken. Bewusst ohne Anmeldung: Der Server soll nicht wissen, von wem die Zahlen kommen. Geht es schief, fehlen sie eben.
+function stSend() {
+  clearTimeout(STT); STT = null;
+  const ev = STQ; STQ = {}; if (!Object.keys(ev).length) return;
+  try { fetch("/api/app", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action:"stat", ev}), keepalive:true}).catch(() => {}); } catch (e) {}
+}
+// Merkzettel auf diesem Gerät: {Titel: [Quelle, geöffnet um, „gemerkt“ ist erledigt, gemerkt seit, gesehen seit]}. Einträge verfallen nach 60 Tagen.
+function stMap() {
+  if (!STM) {
+    try { STM = JSON.parse(localStorage.getItem("shemflix_src")) || {}; } catch (e) { STM = {}; }
+    if (typeof STM != "object" || Array.isArray(STM)) STM = {};
+    const now = Date.now(); for (const id in STM) if (!Array.isArray(STM[id]) || !(now - STM[id][1] <= 60 * 864e5)) delete STM[id];
+  }
+  return STM;
+}
+function stKeep() {
+  try {
+    const ks = Object.keys(STM);
+    if (ks.length > 300) for (const id of ks.sort((a, b) => STM[a][1] - STM[b][1]).slice(0, ks.length - 300)) delete STM[id];
+    ks.length ? localStorage.setItem("shemflix_src", JSON.stringify(STM)) : localStorage.removeItem("shemflix_src");
+  } catch (e) {}
+}
+// Festhalten, aus welcher Empfehlung ein Titel stammt (die erste gilt). Schon Gesehenes zählt später nicht als „gesehen“, schon Gemerktes nicht als „gemerkt“.
+function stMark(id, src) { if (STOFF || !src || !id || S.w[id]) return; const M = stMap(); if (M[id]) return; M[id] = [src, Date.now(), S.wl[id] ? 1 : 0, 0, 0]; stKeep(); }
+// Nach jeder Änderung am eigenen Stand: Wurde ein empfohlener Titel inzwischen gemerkt oder gesehen?
+function stCheck() {
+  if (STOFF) return;
+  const M = stMap(), now = Date.now(); let ch = false, wait = false;
+  for (const id in M) {
+    const e = M[id];
+    if (S.w[id]) { if (!e[4]) { e[4] = now; ch = wait = true; } else if (now - e[4] >= STHOLD) { if (e[4] - e[1] >= STKNOWN) stAdd(e[0], "g"); delete M[id]; ch = true; continue; } else wait = true; }
+    else if (e[4]) { e[4] = 0; ch = true; }
+    if (e[2]) continue;
+    if (S.wl[id]) { if (!e[3]) { e[3] = now; ch = wait = true; } else if (now - e[3] >= STHOLD) { stAdd(e[0], "m"); e[2] = 1; ch = true; } else wait = true; }
+    else if (e[3]) { e[3] = 0; ch = true; }
+  }
+  if (ch) stKeep();
+  clearTimeout(STC); STC = wait ? setTimeout(stCheck, STHOLD + 2000) : null;
+}
+function stOpen(el, id) { const src = stSrc(el); if (!src) return; stAdd(src, "o"); stMark(id, src); }
+// „Gezeigt“: Eine Reihe mit Empfehlungen (oder der große Titel oben, die Karte der Freunde) war bei diesem Besuch mindestens zur Hälfte im Bild. Jede zählt je Besuch einmal.
+const STSEEN = new Set(), STEL = new WeakMap();
+const STIO = "IntersectionObserver" in window ? new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { STIO.unobserve(e.target); const [key, src] = STEL.get(e.target) || []; if (key && !STSEEN.has(key)) { STSEEN.add(key); stAdd(src, "z"); } } }, {threshold:.5}) : null;
+function stWatch() {
+  if (!STIO || STOFF) return;
+  STIO.disconnect();
+  if (tab != "start" || sheetFn) return;
+  const els = [...document.querySelectorAll("#app .row[id^='row-']")].map(r => [r, r.id.slice(4), stRow(r.id.slice(4))]);
+  els.push([document.querySelector("#app section.hero"), "+hero", PERS() ? "fuerdich" : "allgemein"], [document.querySelector("#app section.frc"), "+frc", "freunde"]);
+  for (const [r, key, src] of els) if (r && src && !STSEEN.has(key) && r.querySelector("[data-open]")) { STEL.set(r, [key, src]); STIO.observe(r); }
+}
 const save = () => {
   keepBase();
   try { localStorage.setItem("kinoabend2", JSON.stringify(S)); } catch (e) {}
   persFlag();
+  stCheck();
   if (ACC && synced) { clearTimeout(putT); putT = setTimeout(putSoon, 800); }
 };
 
@@ -2051,7 +2119,7 @@ const dAccount = () => `<div class="db" style="padding-top:22px"><button class="
   <button class="btn g" data-subs>Meine Abos</button>
   ${STANDALONE ? "" : `<button class="btn g" data-home>Als App auf den Home-Bildschirm</button>`}
   ${BLOCKS.length ? `<button class="btn g" data-blocks>Blockierte Personen (${BLOCKS.length})</button>` : ""}
-  ${ADMIN ? `<button class="btn g" data-reports>Meldungen ansehen</button><button class="btn g" data-ki>KI-Kosten ansehen</button>` : ""}
+  ${ADMIN ? `<button class="btn g" data-reports>Meldungen ansehen</button><button class="btn g" data-ki>KI-Kosten ansehen</button><button class="btn g" data-rst>Empfehlungen auswerten</button>` : ""}
   <button class="btn g" data-logout>Abmelden</button>
   <button class="dangerl" data-delacc>Konto löschen</button></div>`;
 const xBtn = () => `<button class="x" data-close aria-label="Schließen" style="background:var(--card2);color:var(--ink)">${ic("x",20)}</button>`;
@@ -2107,6 +2175,31 @@ function dReport() {
 const dReports = () => `<div class="db" style="padding-top:22px">${xBtn()}<h2 style="font-size:24px">Meldungen</h2>
   ${REPL == null ? `<p class="empty">Lädt …</p>` : REPL.length ? `<div class="list">${REPL.map(r => `<div class="card" style="display:grid;gap:8px"><div><b>${esc(r.by)}</b> meldet ${r.kind == "kommentar" ? "einen Kommentar" : r.kind == "liste" ? "eine Liste" : "eine Kritik"} von <b>${esc(r.about)}</b><div class="note">${esc(WHYS.find(w => w[0] == r.why)?.[1] || r.why)} · ${agoT(r.t)}${r.tg[0] != "L" && meta(r.tg) ? " · " + esc(meta(r.tg).t) : ""}</div></div><p class="rvq" style="margin:0">„${esc(r.text)}“</p><div class="btns"><button class="btn g" data-repdone="${esc(r.id)}">Nichts tun</button><button class="btn g" data-repdone="${esc(r.id)}" data-rm="1">${r.kind == "kommentar" ? "Kommentar löschen" : "Für alle ausblenden"}</button></div></div>`).join("")}</div>` : `<p class="empty">Keine offenen Meldungen.</p>`}
   <button class="btn g" data-acc>Zurück zum Konto</button></div>`;
+/* ---------- Auswertung der Empfehlungen (nur Admin) ---------- */
+// Der Server hält nur Summen je Tag (90 Tage): wie oft welche Art von Empfehlung gezeigt, geöffnet, gemerkt und gesehen wurde. Keine Namen, keine Titel.
+let RST = null, RSTN = 30;
+const RSTL = {fuerdich:"Für dich", beliebt:"Beliebte Empfehlungen", tipps:"Tipps für dich", finder:"Finde in 30 Sekunden", oscar:"Oscar-Gewinner", genre:"Genre zu einem Liebling", regie:"Mehr von (Regie)",
+  besetzung:"Mit (Besetzung)", jahrzehnt:"Jahrzehnt für dich", kurz:"Kurz und gut", abo:"Bei deinem Abo", freunde:"Von Freunden", allgemein:"Allgemeine Reihen"};
+const RSTS = {beliebt:"ohne eigene Bewertungen", tipps:"von der KI", allgemein:"Angesagt und Co., zum Vergleich"};
+const loadRst = () => srv("recStats").then(r => { RST = r; }).catch(e => { RST = {err:e.message}; }).finally(() => { if (sheetFn == dRst) refreshSheet(); });
+function dRst() {
+  const top = `<div class="db" style="padding-top:22px">${xBtn()}<h2 style="font-size:24px">Auswertung der Empfehlungen</h2>`, back = `<button class="btn g" data-acc>Zurück zum Konto</button></div>`;
+  if (!RST) return top + `<p class="empty">Lädt …</p>` + back;
+  if (RST.err) return top + `<div class="card errb" role="alert"><span>${esc(RST.err)}</span><button class="btn g" data-rst>${ic("refresh",18)} Erneut versuchen</button></div>` + back;
+  const from = new Date(Date.now() - (RSTN - 1) * 864e5).toISOString().slice(0, 10), sum = {};
+  for (const x of RST.days) if (x.d >= from) for (const k in x.n) sum[k] = (sum[k] || 0) + x.n[k];
+  const rows = Object.keys(RSTL).map(s => ({s, z:sum[s + "|z"] || 0, o:sum[s + "|o"] || 0, m:sum[s + "|m"] || 0, g:sum[s + "|g"] || 0})).filter(r => r.z || r.o || r.m || r.g);
+  const all = rows.filter(r => r.s != "allgemein").reduce((a, r) => { a.z += r.z; a.o += r.o; a.m += r.m; a.g += r.g; return a; }, {z:0, o:0, m:0, g:0});
+  // Quote erst ab 20 gezeigten Reihen: Darunter sagt sie nichts
+  const rate = r => r.z >= 20 ? `<span>${(r.o / r.z * 100).toLocaleString("de-DE", {maximumFractionDigits:0})} Öffnungen je 100 gezeigte</span>` : "";
+  const first = RST.days.length ? RST.days[RST.days.length - 1].d : "";
+  return top + `<p class="note" style="margin:0">Gezählt wird ohne Namen und ohne Titel, nur als Summe je Tag. Die Zahlen werden nach ${RST.tage || 90} Tagen gelöscht. Bei wenigen Nutzern sind sie klein und schwanken stark.</p>
+  <div class="chips" role="group" aria-label="Zeitraum" style="padding:0">${[7, 30, 90].map(n => `<button class="chip${RSTN == n ? " a" : ""}" data-rstn="${n}" aria-pressed="${RSTN == n}">${n} Tage</button>`).join("")}</div>
+  ${rows.length ? `<div class="card dst"><dl class="dnum kin q4">${[["Gezeigt", all.z], ["Geöffnet", all.o], ["Gemerkt", all.m], ["Gesehen", all.g]].map(([t, n]) => `<div><dt>${t}</dt><dd>${fmtN(n)}</dd></div>`).join("")}</dl></div>
+  <div><h3>Nach Art der Empfehlung</h3><div class="kiw"><table class="kit"><thead><tr><th scope="col">Empfehlung</th><th scope="col">Gezeigt</th><th scope="col">Geöffnet</th><th scope="col">Gemerkt</th><th scope="col">Gesehen</th></tr></thead><tbody>${rows.map(r => `<tr><th scope="row">${esc(RSTL[r.s])}${RSTS[r.s] ? `<span>${esc(RSTS[r.s])}</span>` : ""}${rate(r)}</th><td>${fmtN(r.z)}</td><td>${fmtN(r.o)}</td><td>${fmtN(r.m)}</td><td>${fmtN(r.g)}</td></tr>`).join("")}</tbody></table></div>
+  <p class="note"><b>Gezeigt:</b> Die Reihe oder der große Titel oben war bei einem Besuch im Bild. <b>Geöffnet:</b> Ein Titel daraus wurde angetippt. <b>Gemerkt:</b> Ein solcher Titel kam danach auf die Merkliste. <b>Gesehen:</b> Er wurde später als gesehen markiert, frühestens 20 Minuten nach dem Öffnen. Wer sofort abhakt, kannte ihn schon, das zählt nicht. Eine Quote steht erst ab 20 gezeigten Reihen dabei. Die Summe oben lässt die allgemeinen Reihen weg.${first ? ` Älteste Zahlen: ${esc(new Date(first + "T12:00:00Z").toLocaleDateString("de-DE", {day:"2-digit", month:"2-digit", year:"numeric", timeZone:"UTC"}))}.` : ""}</p></div>`
+  : `<p class="empty">In diesem Zeitraum gibt es noch keine Zahlen.</p>`}` + back;
+}
 /* ---------- KI-Kosten (nur Admin) ---------- */
 // Der Server zählt bei jedem KI-Abruf die Tokens mit (90 Tage). Hier stehen daraus geschätzte Kosten und die Tageslimits.
 let KI = null, KIL = {}, KIBUSY = false;
@@ -2402,7 +2495,7 @@ async function rollTonight() {
     for (let i = top.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [top[i], top[j]] = [top[j], top[i]]; }
     const pick = top.slice(0, 3).sort((a, b) => b.score - a.score), rest = r.filter(x => !pick.includes(x));
     const fin = x => { REC[x.m.id] = {why:x.why, ctx:x.ctx, seeds:x.seeds, friends:x.friends, sub:x.on || null}; return Object.assign(x.m, {why:x.why, on:x.on || null}); };
-    TN.res = pick.map(fin); TN.pool = rest.map(fin);
+    TN.res = pick.map(fin); TN.pool = rest.map(fin); if (TN.res.length) stAdd("finder", "z");
     [...TN.res, ...TN.pool].forEach(DETmeta);
   } catch (e) { TN.res = []; TN.note = "Gerade konnte nichts geladen werden."; }
   TN.busy = false; refreshSheet();
@@ -3211,7 +3304,7 @@ function renderPage() {
   if (f && $("q") && document.activeElement != $("q")) { const e = $("q"); e.focus({preventScroll:true}); e.setSelectionRange(e.value.length, e.value.length); }
   if (!sheetFn) { const T = tab == "all" ? [((LD[LISTK] || MINE[LISTK])?.t || "Liste") + " - Shemflix", LD[LISTK]?.sub] : TITLES[tab] || TITLES.start; setMeta(T[0], T[1]); }
   if (scrollY != y) scrollTo(0, y);
-  prWatch();
+  prWatch(); stWatch();
   if (AFTER && !DONOR) AFTER();
 }
 const refreshSheet = () => { if (sheetFn == dChat && CHAT && $("chatbody")) { if (!!$("chside") != (MQX.matches && !CHAT.dm && sheetKind() == "md")) { $("pane").innerHTML = dChat(); return; } paint($("chatbody"), chatBody(CHAT)); if ($("chside")) paint($("chside"), ginfoBody()); const h = $("chhead"), n = chatHead(CHAT); if (h && h.dataset.v != n) { const fo = h.contains(document.activeElement) ? selOf(document.activeElement) : null; h.innerHTML = n; h.dataset.v = n; if (fo) h.querySelector(fo)?.focus({preventScroll:true}); } return; } if (sheetFn) { const p = $("pane"), t = p.scrollTop, a = document.activeElement, sel = p.contains(a) ? selOf(a) : null, ty = sel && /^(TEXTAREA|INPUT)$/.test(a.tagName) && typeof a.selectionStart == "number" ? [a.value, a.selectionStart, a.selectionEnd] : null; paint(p, sheetFn()); p.scrollTop = t; const h = p.querySelector("h1,h2")?.textContent.trim(); if (h) p.setAttribute("aria-label", h);
@@ -3374,7 +3467,7 @@ document.addEventListener("click", e => {
   if ("freset" in d) { F = {...F0}; SR = null; srKey = ""; render(); syncSearchUrl(); return document.querySelector("[data-fopen]")?.focus({preventScroll:true}); }
   if ("fshare" in d) return shareSearch();
   if ("retry" in d) return retryFailed(true);
-  if (d.open) { if ("where" in d) WHERE = d.open; if (d.news) { S.nw = (S.nw || []).filter(x => x.id + "|" + x.k != d.news); save(); } return showDetail(d.open); }
+  if (d.open) { stOpen(b, d.open); if ("where" in d) WHERE = d.open; if (d.news) { S.nw = (S.nw || []).filter(x => x.id + "|" + x.k != d.news); save(); } return showDetail(d.open); }
   if (d.newsoff) { const old = S.nw || [], all = d.newsoff == "all"; S.nw = all ? [] : old.filter(x => x.id + "|" + x.k != d.newsoff); toast(all ? "Hinweise ausgeblendet" : "Hinweis ausgeblendet", () => { S.nw = old; upd(); }); upd(); return (document.querySelector("#app [data-newsoff]") || $("app")).focus({preventScroll:true}); }
   if (d.w) { const id = d.w; keep(id); if (S.w[id]) {
       // Nicht gesehen heißt auch: keine Sterne. So nimmt ein Tipp eine versehentlich vergebene Bewertung ganz zurück (Elias, 26.12.2026).
@@ -3390,7 +3483,7 @@ document.addEventListener("click", e => {
   if (d.rvok) { clearTimeout(rvT); save(); RVOK = d.rvok; b.classList.add("ok"); if (/^(rvx|rvl)$/.test(document.activeElement?.id || "")) document.activeElement.blur(); return toast("Rezension gespeichert"); }
   if (d.rvlong) { RVL = RVL == d.rvlong ? null : d.rvlong; refreshSheet(); if (RVL) $("rvl")?.focus(); return; }
   if (d.spoil) { SPO[d.spoil] = 1; return sheetFn ? refreshSheet() : render(); }   // Kritiken stehen auch auf der Startseite, dort gibt es kein Fenster zum Neuzeichnen
-  if (d.wl) { const id = d.wl; keep(id); if (S.wl[id]) { const old = S.wl[id]; delete S.wl[id]; toast("Von der Merkliste entfernt", () => { S.wl[id] = old; upd(); }); } else { S.wl[id] = Date.now(); toast("Auf deiner Merkliste", () => { delete S.wl[id]; upd(); }); } return upd(); }
+  if (d.wl) { const id = d.wl; keep(id); if (!S.wl[id]) stMark(id, stSrc(b)); if (S.wl[id]) { const old = S.wl[id]; delete S.wl[id]; toast("Von der Merkliste entfernt", () => { S.wl[id] = old; upd(); }); } else { S.wl[id] = Date.now(); toast("Auf deiner Merkliste", () => { delete S.wl[id]; upd(); }); } return upd(); }
   if (d.rate) { keep(d.rate); const n = +d.n, c = S.r[d.rate]; S.r[d.rate] = c == n ? n - .5 : n; (S.rt = S.rt || {})[d.rate] = Date.now(); if (!S.w[d.rate]) S.w[d.rate] = Date.now(); H.recsDirty = true; return upd(); }
   if (d.tl) { const f = d.f; keep(f); const l = S.lists.find(l => l.id == d.tl), i = l.items.indexOf(f); if (i > -1) { l.items.splice(i, 1); toast("Aus „" + l.n + "“ entfernt", () => { if (!l.items.includes(f)) l.items.splice(i, 0, f); upd(); }); } else { l.items.push(f); toast("Zu „" + l.n + "“ hinzugefügt"); } if (favKind(l)) H.recsDirty = true; return upd(); }
   if (d.share) { keep(d.share); const m = meta(d.share); srv("send", {id:d.c, film:m}).then(r => { CHAT = r.chat; toast("Gesendet"); openChat(d.c); loadSocial(); }).catch(e => toast(e.message)); return; }
@@ -3610,6 +3703,8 @@ document.addEventListener("click", e => {
     }).catch(e => { b.disabled = false; toast(e.message); });
     return;
   }
+  if ("rst" in d) { RST = null; if (sheetFn == dRst) refreshSheet(); else open(dRst); loadRst(); return; }
+  if (d.rstn) { RSTN = +d.rstn || 30; return refreshSheet(); }
   if ("ki" in d) { KI = null; KIL = {}; if (sheetFn == dKi) refreshSheet(); else open(dKi); loadKi(); return; }
   if ("kisave" in d) {
     if (KIBUSY || !KI?.limits) return;
@@ -3962,6 +4057,10 @@ document.addEventListener("visibilitychange", checkUpdate);
 // App geht in den Hintergrund oder wird geschlossen: Offene Änderungen sofort hochladen. Kommt sie wieder nach vorn, Änderungen von anderen Geräten holen.
 document.addEventListener("visibilitychange", () => { if (document.visibilityState == "hidden") { if (putT) putNow(true).catch(() => {}); } else if (ACC && (!synced || Date.now() - SYNCAT > 60000)) syncDown(); });
 addEventListener("pagehide", () => { if (putT) putNow(true).catch(() => {}); });
+// Die anonymen Zähler der Auswertung gehen mit, bevor die App in den Hintergrund rückt
+document.addEventListener("visibilitychange", () => { if (document.visibilityState == "hidden") stSend(); });
+addEventListener("pagehide", stSend);
+setTimeout(stCheck, 4000);
 addEventListener("online", () => { if (ACC && !synced) syncDown(); else if (putT) putSoon(); });
 setInterval(checkUpdate, 10 * 60 * 1000);
 
