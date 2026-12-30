@@ -675,15 +675,16 @@ function art(m) {
 // Poster in passender Größe: kleine Karten bekommen kleine Bilder (srcset), Platz ist über das Seitenverhältnis reserviert.
 const img = (m, sizes = "(min-width:760px) 160px, 132px") => m.p ? `<img src="${IMG}w342${esc(m.p)}" srcset="${IMG}w154${esc(m.p)} 154w, ${IMG}w185${esc(m.p)} 185w, ${IMG}w342${esc(m.p)} 342w, ${IMG}w500${esc(m.p)} 500w" sizes="${sizes}" alt="" width="342" height="513" loading="lazy" decoding="async">` : art(m);
 const kindName = m => m.k == "tv" ? "Serie" : "Film";
-// Läuft der Titel laut JustWatch in einem der eigenen Abos, steht dessen Logo klein unten rechts auf dem Plakat. Das wissen wir nur,
-// wo es schon geladen ist: bei geöffneten Titeln, bei den Reihen „Bei … für dich“ und bei Empfehlungen mit „Meine Abos bevorzugen“.
+// Läuft der Titel laut JustWatch in einem der eigenen Abos, steht dessen Logo klein unten rechts auf dem Plakat (in den Reihen von Start, Filme und Serien).
+// Bekannt ist das von geöffneten Titeln, aus den Reihen „Bei … für dich“ und für jedes Plakat, das ins Bild kommt (siehe prWatch).
 const subAt = id => { if (!S.subs?.length || !PROVS) return null; const p = SUBAT[id] ?? PV[id]?.find(p => S.subs.includes(p.id))?.id; return p && S.subs.includes(p) ? PROVS.find(x => x.provider_id == p) || null : null; };
-const subBadge = m => { const p = subAt(m.id); return p?.logo_path ? `<span class="pvs"><img src="${IMG}w92${esc(p.logo_path)}" alt="" width="22" height="22" loading="lazy" decoding="async"></span>` : ""; };
+let SUBSIGN = false;   // nur beim Zeichnen von Start, Filme und Serien an: Alle anderen Seiten bleiben, wie sie sind
+const subBadge = m => { const p = SUBSIGN && subAt(m.id); return p?.logo_path ? `<span class="pvs"><img src="${IMG}w92${esc(p.logo_path)}" alt="" width="22" height="22" loading="lazy" decoding="async"></span>` : ""; };
 const poster = (m, badge, sizes) => `<div class="poster${m.p ? " img" : ""}" aria-hidden="true">${img(m, sizes)}${S.w[m.id] ? `<span class="chk">${ic("seen")}</span>` : ""}${badge ? `<span class="bad">${badge}</span>` : ""}${OSCN[m.id] ? oscBadge(OSCN[m.id]) : ""}${subBadge(m)}<div style="position:relative"><div class="pt">${esc(m.t)}</div><div class="py">${esc(m.y)} · ${kindName(m)}</div></div></div>`;
 const stars = r => `<span class="stars" role="img" aria-label="${String(r).replace(".", ",")} von 5 Sternen">★★★★★<i style="width:${r / 5 * 100}%">★★★★★</i></span>`;
 // Filmkarte: echter Link (Direktlink, neuer Tab), Titel nur einmal für Screenreader, Bewertung als Text.
 const scoreTxt = v => `<span aria-hidden="true">★ </span><span class="sr">TMDB-Bewertung </span>${fmtV(v)}<span class="sr"> von 10 Punkten</span>`;
-const tile = (m, why) => m ? `<a class="tile" href="${hrefOf(m)}" data-open="${m.id}">${poster(m, S.r[m.id] ? fmtS(S.r[m.id]) + "★" : "")}<span class="t">${esc(m.t)}</span><span class="tm">${esc([m.y, kindName(m)].filter(Boolean).join(" · "))}${m.v && m.vc !== 0 && released(m) ? " · " + scoreTxt(m.v) : ""}${m.d && upcoming(m) ? ` · <span class="soon">${fmtDate(m.d) || "Demnächst"}</span>` : ""}</span>${S.r[m.id] || S.w[m.id] ? `<span class="sr">${S.r[m.id] ? `Deine Bewertung: ${String(S.r[m.id]).replace(".", ",")} von 5 Sternen.` : ""}${S.w[m.id] ? " Gesehen." : ""}</span>` : ""}${OSCN[m.id] ? `<span class="sr"> Oscar-Gewinner.</span>` : ""}${subAt(m.id) ? `<span class="sr"> Läuft in deinem Abo bei ${esc(subAt(m.id).provider_name)}.</span>` : ""}${why ? `<span class="why">${why}</span>` : ""}</a>` : "";
+const tile = (m, why) => m ? `<a class="tile" href="${hrefOf(m)}" data-open="${m.id}">${poster(m, S.r[m.id] ? fmtS(S.r[m.id]) + "★" : "")}<span class="t">${esc(m.t)}</span><span class="tm">${esc([m.y, kindName(m)].filter(Boolean).join(" · "))}${m.v && m.vc !== 0 && released(m) ? " · " + scoreTxt(m.v) : ""}${m.d && upcoming(m) ? ` · <span class="soon">${fmtDate(m.d) || "Demnächst"}</span>` : ""}</span>${S.r[m.id] || S.w[m.id] ? `<span class="sr">${S.r[m.id] ? `Deine Bewertung: ${String(S.r[m.id]).replace(".", ",")} von 5 Sternen.` : ""}${S.w[m.id] ? " Gesehen." : ""}</span>` : ""}${OSCN[m.id] ? `<span class="sr"> Oscar-Gewinner.</span>` : ""}${SUBSIGN && subAt(m.id) ? `<span class="sr"> Läuft in deinem Abo bei ${esc(subAt(m.id).provider_name)}.</span>` : ""}${why ? `<span class="why">${why}</span>` : ""}</a>` : "";
 const skel = n => `<div class="row" aria-busy="true"><span class="sr">Lädt …</span>${'<div class="skel" aria-hidden="true"></div>'.repeat(n)}</div>`;
 const ago = d => d == 0 ? "heute" : d == 1 ? "gestern" : `vor ${d} Tagen`;
 const THN = {auto:"Automatisch (wie dein Gerät)", light:"Hell", dark:"Dunkel"};
@@ -731,7 +732,7 @@ function dHome() {
    Die Reihen laden erst, wenn man in ihre Nähe scrollt. Von welchen Titeln sie ausgehen, wechselt jeden Tag.
    PR.specs ist der Plan für heute, PR.rows sind die fertigen Reihen. Eine Reihe mit zu wenig Titeln erscheint gar nicht. */
 const PRMAX = 16;
-const PR = {key:"", specs:[], rows:[], i:0, want:0, busy:false, done:false, wait:0, used:new Set(), gen:new Set(), ppl:new Set(), fav:new Set(), dirQ:[], castQ:[]};
+const PR = {key:"", specs:[], rows:[], i:0, ask:[false, false, false], shut:[false, false, false], res:[false, false, false], tw:0, busy:false, done:false, wait:0, used:new Set(), gen:new Set(), ppl:new Set(), fav:new Set(), dirQ:[], castQ:[]};
 const SUBAT = {};   // Titel → Anbieter aus den eigenen Abos, bei dem er laut JustWatch läuft (aus den Reihen „Bei … für dich“)
 const prOn = () => PERS() && !!H.recs && !H.err;
 const prDayN = () => { const d = new Date(); return Math.floor((d.getTime() - d.getTimezoneOffset() * 6e4) / 864e5); };   // Tag nach Ortszeit
@@ -750,7 +751,7 @@ const prGood = m => prFit(m) && m.v >= 6.2 && m.vc >= (m.k == "tv" ? 80 : 150);
 function prInit() {
   const key = prDayN() + "|" + (ACC?.name || "") + "|" + (S.subs || []).join(",");
   if (PR.key == key) return;
-  Object.assign(PR, {key, rows:[], i:0, want:0, done:false, wait:0, gen:new Set(), ppl:new Set(), fav:new Set(favAll()), used:new Set((H.recs || []).slice(0, 13).map(r => r.m.id))});
+  Object.assign(PR, {key, rows:[], i:0, ask:[false, false, false], shut:[false, false, false], res:[false, false, false], tw:0, done:false, wait:0, gen:new Set(), ppl:new Set(), fav:new Set(favAll()), used:new Set((H.recs || []).slice(0, 13).map(r => r.m.id))});
   PR.specs = prPlan();
   if (!PR.specs.length) PR.done = true;
 }
@@ -865,19 +866,28 @@ const PRGET = {
     return {key:"pr-fr", items:rows.map(o => o.m), t:"Von Freunden geliebt, für dich neu", sub:"Von deinen Freunden mit 4 Sternen oder mehr bewertet", why, min:4};
   },
 };
-// Lädt Reihen nach Plan, bis so viele da sind wie verlangt. Fällt die Verbindung aus, bleibt die Reihe im Plan und wird später noch einmal versucht.
+// Die Reihen stehen an vier Plätzen: drei kleine zwischen den bestehenden Abschnitten (je zwei Reihen) und der Rest ganz unten.
+// Ein Platz bekommt nur Reihen, wenn er beim Näherkommen noch nicht über dem sichtbaren Bereich liegt. Wer schneller wischt, als geladen wird,
+// findet diese Reihen weiter unten: So schiebt sich nie etwas über dem Bild ein, und die Seite springt nicht.
+const prAt = i => PR.rows.filter(r => r.sl == i);
+// Zu spät für einen Platz: Er liegt schon über dem Bild oder in dessen oberem Teil (dort würde eine neue Reihe wegschieben, was man gerade ansieht). Ganz oben auf der Seite baut sie sich noch auf, da stört es nicht.
+const prLate = top => top < (scrollY < 40 ? 0 : innerHeight * .6);
+const prNext = () => { for (let i = 0; i < 3; i++) if (PR.ask[i] && !PR.shut[i] && prAt(i).length < 2) return i; return prAt(3).length < PR.tw ? 3 : -1; };
+// Lädt Reihen nach Plan, solange ein Platz welche braucht. Fällt die Verbindung aus, bleibt die Reihe im Plan und wird später noch einmal versucht.
 async function prRun() {
   if (PR.busy) return;
   PR.busy = true;
   const key = PR.key;
+  renderSoon();   // Platzhalter zeigen
   try {
-    while (PR.key == key && PR.rows.length < Math.min(PR.want, PRMAX) && PR.i < PR.specs.length) {
+    let at;
+    while (PR.key == key && PR.rows.length < PRMAX && PR.i < PR.specs.length && (at = prNext()) >= 0) {
       const sp = PR.specs[PR.i++];
       let row = null;
       try { row = await PRGET[sp.k](sp, key); }
       catch (e) { if (PR.key != key) break; const off = navigator.onLine === false; if (!off) sp.f = (sp.f || 0) + 1; if (off || sp.f < 3) { PR.i--; PR.wait = Date.now() + 8000; break; } }   // ohne Netz zählt der Versuch nicht
       if (PR.key != key) break;
-      if (row && row.items.length >= (row.min || 5)) { row.items = row.items.slice(0, 20); for (const m of row.items) { PR.used.add(m.id); DETmeta(m); } PR.rows.push(row); renderSoon(); }
+      if (row && row.items.length >= (row.min || 5)) { row.items = row.items.slice(0, 20); row.sl = at < 3 && PR.shut[at] ? 3 : at; for (const m of row.items) { PR.used.add(m.id); DETmeta(m); } PR.rows.push(row); renderSoon(); }
     }
   } finally {
     PR.busy = false;
@@ -885,14 +895,15 @@ async function prRun() {
     renderSoon();
   }
 }
-function prWant(n) {
+// Eine Marke kommt in die Nähe des sichtbaren Bereichs: Ihr Platz möchte Reihen. Ist es dafür schon zu spät, bleibt er leer.
+function prSeen(i, late) {
   if (!prOn()) return;
   prInit();
-  if (n > PR.want) PR.want = n;
-  if (!PR.done && !PR.busy && PR.rows.length < PR.want && Date.now() >= PR.wait) prRun();
+  if (i < 3) { if (PR.shut[i] || prAt(i).length >= 2) return; if (late && !PR.ask[i]) { PR.shut[i] = true; return; } PR.ask[i] = true; }
+  else PR.tw = Math.max(PR.tw, prAt(3).length + 3);
+  if (!PR.done && !PR.busy && Date.now() >= PR.wait && prNext() >= 0) prRun();
 }
-// Marken auf der Startseite: Kommt eine in die Nähe des sichtbaren Bereichs, lädt die App bis zu der Reihe, die dort stehen soll.
-const PRIO = "IntersectionObserver" in window ? new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) prWant(+e.target.dataset.prs); }, {rootMargin:"700px 0px"}) : null;
+const PRIO = "IntersectionObserver" in window ? new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) prSeen(+e.target.dataset.prs, prLate(e.boundingClientRect.top)); }, {rootMargin:"700px 0px"}) : null;
 // Abo-Zeichen am Plakat: Für Titel in den Reihen, die wirklich ins Bild kommen, fragt die App einmal nach, wo sie laufen (dieselbe Abfrage wie bei „Wo ansehen“).
 // So fehlt das Zeichen nicht bei Titeln, die nur noch niemand geöffnet hat. Ohne eigene Abos fragt sie nichts.
 const PVQ = [], PVTRY = new Set();
@@ -907,36 +918,55 @@ function pvPump() {
 }
 const PVIO = "IntersectionObserver" in window ? new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { PVIO.unobserve(e.target); const id = e.target.dataset.open; if (pvNeed(id)) { PVTRY.add(id); PVQ.push(id); } } pvPump(); }, {rootMargin:"200px 0px"}) : null;
 function prWatch() {
-  if (PVIO) { PVIO.disconnect(); for (const id of PVQ.splice(0)) PVTRY.delete(id); if (!sheetFn && S.subs?.length) for (const e of document.querySelectorAll("#app .row:not(.nopv) > .tile[data-open]")) if (pvNeed(e.dataset.open)) PVIO.observe(e); }
+  if (PVIO) { PVIO.disconnect(); for (const id of PVQ.splice(0)) PVTRY.delete(id); if (!sheetFn && S.subs?.length && (tab == "start" || tab == "movies" || tab == "series")) for (const e of document.querySelectorAll("#app .row:not(.nopv) > .tile[data-open]")) if (pvNeed(e.dataset.open)) PVIO.observe(e); }
   if (!PRIO) return;
   PRIO.disconnect();
   if (tab == "start" && !sheetFn) for (const e of document.querySelectorAll("#app .prsent")) PRIO.observe(e);   // hinter einem offenen Fenster lädt nichts nach
 }
-const prSkel = n => n > 0 ? `<div class="prsk" aria-hidden="true">${(`<div class="sec"><span class="sk skh"></span></div><div class="row">${'<div class="skel"></div>'.repeat(6)}</div>`).repeat(n)}</div>` : "";
-const prMark = n => { if (!PRIO) setTimeout(() => prWant(n), 0); return `<div class="prsent" data-prs="${n}"></div>`; };
+// Platzhalter aus denselben Bausteinen wie eine echte Reihe und mit der Überschrift, die voraussichtlich kommt (unsichtbar, nur für die Zeilenzahl):
+// So ist er so hoch wie die Reihe, die ihn ersetzt, und darunter verrutscht beim Austausch nichts.
+let PRSKI = 0;   // welche Reihe aus dem Plan der nächste Platzhalter vertritt
+const prGuess = sp => !sp ? ["", ""] : sp.k == "like" ? [`Thriller, weil dir „${S.meta[sp.id]?.t || ""}“ gefallen hat`, "Einer deiner Lieblingsfilme"] : sp.k == "dir" ? ["Mehr von Vorname Nachname", "Regie"] : sp.k == "cast" ? ["Mit Vorname Nachname", "Spielt mit"]
+  : sp.k == "sub" ? ["Bei Netflix für dich", "In deinem Abo enthalten, laut JustWatch"] : sp.k == "dec" ? [`Die ${sp.y}er für dich`, `Du hast ${sp.n} Titel aus diesem Jahrzehnt mit 4 Sternen oder mehr bewertet`]
+  : sp.k == "short" ? ["Kurz und gut: unter 100 Minuten", "Filme nach deinem Geschmack für einen kurzen Abend"] : ["Von Freunden geliebt, für dich neu", "Titel, die deine Freunde hoch bewertet haben"];
+function prSkel(n) {
+  let h = "";
+  for (let i = 0; i < n; i++) {
+    const sp = PR.specs[PRSKI++], [t, sub] = prGuess(sp), why = sp && (sp.k == "short" || sp.k == "fr");
+    h += `<div class="sec"><div><h2>${esc(t) || "&nbsp;"}</h2><p>${esc(sub) || "&nbsp;"}</p></div></div><div class="row">${`<div class="tile"><div class="poster sk"></div><span class="t">&nbsp;<br>&nbsp;</span><span class="tm">&nbsp;</span>${why ? `<span class="why">&nbsp;</span>` : ""}</div>`.repeat(6)}</div>`;
+  }
+  return h ? `<div class="prsk" aria-hidden="true">${h}</div>` : "";
+}
+const prMark = i => { if (!PRIO) setTimeout(() => prSeen(i, false), 0); return `<div class="prsent" data-prs="${i}"></div>`; };
 let PRHIDE = new Set();   // was „Für dich“ und der große Titel darüber gerade zeigen: steht nicht noch einmal in einer Reihe darunter
 function prRowHtml(r) {
   const items = r.items.filter(m => !recSkip(m.id) && !PRHIDE.has(m.id));
   if (items.length < 3) return "";
   return `<section class="prs" aria-labelledby="h-${r.key}"><div class="sec"><div><h2 id="h-${r.key}">${esc(r.t)}</h2>${r.sub ? `<p>${esc(r.sub)}</p>` : ""}</div></div>${rowWrap(r.key, r.t, items.map(m => tile(m, r.why?.[m.id] ? esc(r.why[m.id]) : "")).join(""), r.cls)}</section>`;
 }
-// Reihen a bis b (ohne b). Fehlen noch welche, steht dort eine Marke und, sobald sie laden, ein Platzhalter in gleicher Höhe.
-function prSlot(a, b) {
+// Platz i zwischen den bestehenden Abschnitten. Fehlen noch Reihen, steht dort eine Marke und, sobald sie laden, ein Platzhalter in gleicher Höhe.
+function prSlot(i) {
   if (!prOn()) return "";
   prInit();
-  const h = PR.rows.slice(a, b).map(prRowHtml).join("");
-  if (PR.done || PR.rows.length >= b) return h;
-  return h + prSkel(PR.busy ? Math.min(b, PR.want) - Math.max(a, PR.rows.length) : 0) + prMark(b);
+  let rows = prAt(i);
+  // Bevor hier zum ersten Mal etwas erscheint: Ist der Platz inzwischen nach oben aus dem Bild gewandert, bleibt er leer und seine Reihen stehen ganz unten.
+  if (!PR.res[i] && !PR.shut[i] && (rows.length || (PR.busy && PR.ask[i]))) {
+    const e = tab == "start" ? document.querySelector(`#app .prsent[data-prs="${i}"]`) : null;
+    if (e && prLate(e.getBoundingClientRect().top)) { PR.shut[i] = true; for (const r of rows) r.sl = 3; rows = []; } else PR.res[i] = true;
+  }
+  const h = rows.map(prRowHtml).join("");
+  if (PR.done || PR.shut[i] || rows.length >= 2) return h;
+  return h + prSkel(PR.busy && PR.ask[i] ? 2 - rows.length : 0) + prMark(i);
 }
 // Alle weiteren Reihen ganz unten: je drei auf einmal, sobald man dort ankommt. Nach je vier persönlichen Reihen steht eine allgemeine dazwischen.
-function prTail(a) {
+function prTail() {
   if (!prOn()) return "";
   prInit();
-  const G = ["top-filme", "beliebte-serien", "top-serien", "laeuft-gerade"], rows = PR.rows.slice(a);
+  const G = ["top-filme", "beliebte-serien", "top-serien", "laeuft-gerade"], rows = prAt(3);
   let h = "", n = 0;
   rows.forEach((r, i) => { h += prRowHtml(r); if ((i + 1) % 4 == 0 && G[n]) h += rowSec(G[n++]); });
-  if (PR.done) return h + (rows.length ? `<p class="note prend">Das waren deine Reihen für heute. Mit jeder Bewertung werden sie treffender.</p>` : "");
-  return PR.rows.length < a ? prMark(a + 3) : h + prSkel(PR.busy ? Math.min(PR.rows.length + 3, PR.want) - PR.rows.length : 0) + prMark(PR.rows.length + 3);
+  if (PR.done) return h + (PR.rows.length ? `<p class="note prend">Das waren deine Reihen für heute. Mit jeder Bewertung werden sie treffender.</p>` : "");
+  return h + prSkel(PR.busy ? Math.min(PR.tw - rows.length, 3) : 0) + prMark(3);
 }
 
 function pStart() {
@@ -945,6 +975,7 @@ function pStart() {
   if (!pers) loadRow("angesagt");
   const hero = recs?.find(r => r.m.b)?.m || ROWS.angesagt?.items?.find(m => m.b) || recs?.[0]?.m || ROWS.angesagt?.items?.[0];
   const skip = new Set(hero ? [hero.id] : []);
+  PRSKI = PR.i - (PR.busy ? 1 : 0);
   PRHIDE = new Set(pers ? [...skip, ...(recsRow || []).filter(r => !skip.has(r.m.id)).slice(0, 12).map(r => r.m.id)] : []);
   const fr = FEED?.filter(it => it.r >= 4) || [], rvs = ACC ? (FEED || []).filter(it => (it.x || it.l) && !hid(it.f, it.id)) : [];
   const cont = watching().filter(([id]) => !S.st?.[id]);
@@ -958,9 +989,9 @@ function pStart() {
   const persH = (pers ? (H.err ? errBox(H.err, "data-retry") : rowSec("fuer-dich", {items:recsRow?.map(r => Object.assign({}, r.m, {why:r.why})), wait:!!RECK, skip, pre:reckChips(), empty:recEmpty(), sub:`Aus deinen ${nR} Bewertungen${nF ? ` und ${nF} ${nF == 1 ? "Liebling" : "Lieblingen"}` : ""}${S.subs?.length && S.onlySubs ? ", deine Abos zuerst" : ""}`}))
      : rowSec("top-filme", {t:"Beliebte Empfehlungen", sub:nR ? `Persönliche Tipps ab 5 Bewertungen, dir fehlen noch ${5 - nR}` : "Bewerte 5 Titel, dann bekommst du persönliche Empfehlungen", skip}));
   // Persönliche Reihen stehen in kleinen Gruppen zwischen den bestehenden Abschnitten, der Rest folgt ganz unten und lädt beim Scrollen nach.
-  const midH = prSlot(0, 2) + aiSection() +
-   oscarRow(skip) + prSlot(2, 4) +
-   rowSec("angesagt", {why:(m, i) => "Platz " + (i + 1), skip}) + prSlot(4, 6) +
+  const midH = prSlot(0) + aiSection() +
+   oscarRow(skip) + prSlot(1) +
+   rowSec("angesagt", {why:(m, i) => "Platz " + (i + 1), skip}) + prSlot(2) +
    rowSec("demnaechst");
   const frH = `<section aria-labelledby="h-fr"><div class="sec"><h2 id="h-fr">Deine Freunde lieben gerade</h2></div>` + (!ACC ? joinCard() : FEED == null ? skel(4) : fr.length ? rowWrap("fr", "Deine Freunde lieben gerade", fr.map(it => tile(meta(it.id) || it.m, `${esc(it.f)} · ${String(it.r).replace(".", ",")}★${it.t ? " · " + agoT(it.t) : ""}`)).join("")) : `<p class="empty">Noch nichts da. Füge unter „Freunde“ deine Leute hinzu.</p>`) + `</section>`;
   const rvsH = (rvs.length ? `<section aria-labelledby="h-frv"><div class="sec"><h2 id="h-frv">Neue Kritiken von Freunden</h2></div><div class="list">${rvs.slice(0, RVALL ? 20 : 3).map(rvCard).join("")}</div>${rvs.length > 3 && !RVALL ? `<p style="margin:10px 0 0"><button class="chip" data-rvall>Mehr Kritiken anzeigen</button></p>` : ""}</section>` : "");
@@ -971,12 +1002,12 @@ function pStart() {
     const frW = !ACC ? `<section class="joinw" id="s-join" aria-label="Was ein kostenloses Konto bringt">${joinCard()}</section>`
       : fr.length > 4 ? `<section aria-labelledby="h-fr"><div class="sec"><h2 id="h-fr">Mehr von deinen Freunden</h2></div>${rowWrap("fr", "Mehr von deinen Freunden", fr.slice(4).map(it => tile(meta(it.id) || it.m, `${esc(it.f)} · ${String(it.r).replace(".", ",")}★${it.t ? " · " + agoT(it.t) : ""}`)).join(""))}</section>` : "";
     const contW = cont.length ? `<section aria-labelledby="h-weiter"><div class="sec"><div><h2 id="h-weiter">Weiterschauen</h2><p>Serien, bei denen du mittendrin bist</p></div></div><div class="wgrid">${cont.slice(0, 6).map(([id, e]) => contCard(id, e)).join("")}</div></section>` : "";
-    return head(pill) + h1 + `<div class="st1">${heroH}<div class="stside">${ctaH}${frC}</div></div>` + newsH + contW + persH + midH + frW + rvsH + rowSec("serien-trend") + prTail(6) + homeBanner();
+    return head(pill) + h1 + `<div class="st1">${heroH}<div class="stside">${ctaH}${frC}</div></div>` + newsH + contW + persH + midH + frW + rvsH + rowSec("serien-trend") + prTail() + homeBanner();
   }
   return head(pill) +
    h1 +
    `<a class="search sbtn" href="/suche" data-tab="search">${ic("search",20)}<span>Film, Serie oder Person suchen</span></a>` +
-   heroH + ctaH + newsH + contH + persH + midH + frH + rvsH + rowSec("serien-trend") + prTail(6) + homeBanner();
+   heroH + ctaH + newsH + contH + persH + midH + frH + rvsH + rowSec("serien-trend") + prTail() + homeBanner();
 }
 // Karte unter „Weiterschauen“ (große Bildschirme): Plakat, Stand, Fortschritt und ein Knopf für die nächste Folge
 const contCard = (id, e) => { const m = S.meta[id], pct = e.tot ? Math.min(100, e.n / e.tot * 100) : null;
@@ -3155,7 +3186,9 @@ function renderPage() {
   PAGEKEY = key;
   const fsel = rows && $("app").contains(document.activeElement) ? selOf(document.activeElement) : null;   // Tastatur-Fokus merken
   $("app").classList.toggle("two", twoPane());
-  paint($("app"), PAGES[tab]() + foot(), !rows);
+  SUBSIGN = tab == "start" || tab == "movies" || tab == "series";
+  let page; try { page = PAGES[tab](); } finally { SUBSIGN = false; }
+  paint($("app"), page + foot(), !rows);
   if (fsel && !sheetFn && !$("app").contains(document.activeElement)) { try { $("app").querySelector(fsel)?.focus({preventScroll:true}); } catch (e) {} }
   if (rows?.some(Boolean)) { const now = $("app").querySelectorAll(".row,.chips"); if (now.length == rows.length) now.forEach((r, i) => { if (rows[i]) r.scrollLeft = rows[i]; }); }
   if (keep && $("q") && $("q") != keep) { $("q").replaceWith(keep); if (f) keep.focus({preventScroll:true}); }

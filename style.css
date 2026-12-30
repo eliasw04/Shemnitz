@@ -334,7 +334,9 @@ main{touch-action:pan-y pinch-zoom}.row,.chips{touch-action:pan-x pan-y pinch-zo
 .poster:not(.img) .osc,.li .poster .osc,.fc .poster .osc,.dh .poster .osc{display:none}
 /* Persönliche Reihen auf Start: Marke, an der weitere Reihen laden, Platzhalter in Reihenhöhe, Schlusszeile */
 .prsent{height:1px;margin-top:-1px;pointer-events:none}
-.prsk .skh{display:block;width:min(240px,62%);height:24px;border-radius:8px}
+.prsk{pointer-events:none;user-select:none}.prsk h2,.prsk .sec p{color:transparent}.prsk h2{position:relative}
+.prsk h2::before{content:"";position:absolute;left:0;top:.12em;width:min(240px,62vw);height:1em;border-radius:8px;background:var(--card2);animation:skp 1.4s ease-in-out infinite}
+.prsk .poster{box-shadow:none}
 .prend{text-align:center;margin:26px 0 0}
 /* Zeichen „läuft in deinem Abo“: Logo des Anbieters unten rechts auf dem Plakat. In den Reihen „Bei … für dich“ entfällt es, dort sagt es die Überschrift. */
 .poster .pvs{display:none;position:absolute;right:7px;bottom:7px;z-index:1;width:22px;height:22px;border-radius:6px;overflow:hidden;box-shadow:0 0 0 1.5px rgba(255,255,255,.85),0 2px 6px rgba(0,0,0,.45)}
