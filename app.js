@@ -505,12 +505,20 @@ async function loadHome() {
   if (PERS()) { try { H.recs = await loadRecs(); } catch (e) { H.recs = null; H.err = "Deine Empfehlungen konnten gerade nicht geladen werden."; } }
   render();
   loadSocial();
-  if (S.subs?.length && !PROVS) loadProvs().then(renderSoon);   // Logos der eigenen Abos für das Zeichen am Plakat
+  provsAgain();   // Logos der eigenen Abos für das Zeichen am Plakat
+}
+// Fällt der Abruf der Anbieter-Liste aus, steht dort eine leere Liste. Wer Abos gewählt hat, braucht sie aber für die Abo-Reihen und das Zeichen am Plakat:
+// dann noch einmal holen, statt den Ausfall für den Rest des Besuchs zu behalten.
+let PROVT = false;
+function provsAgain() {
+  if (PROVT || !S.subs?.length || PROVS?.length) return;
+  PROVT = true; PROVS = null;
+  loadProvs().then(() => { PROVT = false; renderSoon(); });
 }
 // Nach einem Aussetzer der Verbindung: alles noch einmal versuchen, was vorhin nicht geladen werden konnte. Ein Tipp auf „Erneut versuchen“
 // holt damit alle ausgefallenen Reihen der Startseite zurück, nicht nur die eine. Meldet das Gerät „wieder online“, passiert es von selbst.
 function retryFailed(home) {
-  PR.wait = 0; PVTRY.clear();
+  PR.wait = 0; PVTRY.clear(); provsAgain();
   for (const k in ROWS) if (ROWS[k].err) delete ROWS[k];
   const A = tab == "all" && ALL[LISTK]; if (A && A.err && !A.busy) loadAll(LISTK, true);
   if (sheetFn && sheetId && DET[sheetId]?._err && !DET[sheetId]._404) { const id = sheetId; delete DET[id]; refreshSheet(); loadDetail(id); }
@@ -846,7 +854,8 @@ const PRGET = {
   // „Bei Netflix für dich“: was laut JustWatch in einem der eigenen Abos läuft und zu den Lieblingsgenres passt
   async sub(sp) {
     await loadProvs();
-    const pv = PROVS?.find(x => x.provider_id == sp.p); if (!pv) return null;
+    if (!PROVS?.length) { PROVS = null; throw new Error("Anbieter-Liste fehlt"); }   // Abruf ausgefallen: später noch einmal versuchen, nicht als „gibt es nicht“ abhaken
+    const pv = PROVS.find(x => x.provider_id == sp.p); if (!pv) return null;
     const top = favGenres();
     const q = {with_watch_providers:[sp.p, ...Object.keys(PV_ALIAS).filter(k => PV_ALIAS[k] == sp.p)].join("|"), watch_region:"DE", with_watch_monetization_types:"flatrate|free|ads", sort_by:"vote_average.desc", ...(top.length ? {with_genres:top.join("|")} : {})};
     const got = await Promise.all([api("discover/movie", {...q, "vote_count.gte":1000}).then(d => list(d, "movie")), api("discover/tv", {...q, "vote_count.gte":400}).then(d => list(d, "tv"))]);
