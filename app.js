@@ -743,8 +743,11 @@ function pStart() {
   if (W) {
     // PC und iPad quer: großer Titel, daneben „Finde in 30 Sekunden“ und was Freunden zuletzt gefiel; „Weiterschauen“ als Karten
     const frC = `<section class="card frc" aria-labelledby="h-frc"><h2 id="h-frc">Deine Freunde lieben gerade</h2>${!ACC ? `<p class="note">Mit einem Konto siehst du hier, was deinen Freunden zuletzt gefallen hat.</p><div><button class="btn g" data-auth>Kostenloses Konto erstellen</button></div>` : FEED == null ? `<p class="note">Lädt …</p>` : fr.length ? `<div class="list">${fr.slice(0, 4).map(it => { const m = meta(it.id) || it.m; return `<button class="li frci" data-open="${esc(m.id)}"><span class="frp">${poster(m)}</span><span class="m"><b>${esc(m.t)}</b><span>${esc(it.f)} · ${String(it.r).replace(".", ",")}★${it.t ? " · " + agoT(it.t) : ""}</span></span></button>`; }).join("")}</div>` : `<p class="note">Noch nichts da. Füge unter „Freunde“ deine Leute hinzu.</p>`}</section>`;
+    // Die Karte oben zeigt schon die ersten vier. Weiter unten steht deshalb nur, was darüber hinausgeht, und für Gäste die Übersicht, was ein Konto bringt (ohne dieselbe Überschrift ein zweites Mal).
+    const frW = !ACC ? `<section class="joinw" id="s-join" aria-label="Was ein kostenloses Konto bringt">${joinCard()}</section>`
+      : fr.length > 4 ? `<section aria-labelledby="h-fr"><div class="sec"><h2 id="h-fr">Mehr von deinen Freunden</h2></div>${rowWrap("fr", "Mehr von deinen Freunden", fr.slice(4).map(it => tile(meta(it.id) || it.m, `${esc(it.f)} · ${String(it.r).replace(".", ",")}★${it.t ? " · " + agoT(it.t) : ""}`)).join(""))}</section>` : "";
     const contW = cont.length ? `<section aria-labelledby="h-weiter"><div class="sec"><div><h2 id="h-weiter">Weiterschauen</h2><p>Serien, bei denen du mittendrin bist</p></div></div><div class="wgrid">${cont.slice(0, 6).map(([id, e]) => contCard(id, e)).join("")}</div></section>` : "";
-    return head(pill) + h1 + `<div class="st1">${heroH}<div class="stside">${ctaH}${frC}</div></div>` + newsH + contW + persH + midH + (!ACC || fr.length > 4 ? frH : "") + rvsH + rowSec("serien-trend") + homeBanner();
+    return head(pill) + h1 + `<div class="st1">${heroH}<div class="stside">${ctaH}${frC}</div></div>` + newsH + contW + persH + midH + frW + rvsH + rowSec("serien-trend") + homeBanner();
   }
   return head(pill) +
    h1 +

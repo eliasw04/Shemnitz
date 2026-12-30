@@ -699,6 +699,7 @@ select.field{min-height:44px;appearance:auto;font:inherit;font-size:16px;color:v
  .frc .list{gap:2px}.frci{padding:6px;border-radius:12px}.frci:hover{background:var(--card2)}
  .frp{flex:none;width:40px}.frci .poster{width:100%;padding:4px;border-radius:7px}
  .frci .m b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .joinw{margin-top:32px}
  /* Weiterschauen als Karten mit Fortschritt */
  .wgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
  .wcard{display:flex;align-items:center;gap:8px;padding:10px 10px 10px 12px}
