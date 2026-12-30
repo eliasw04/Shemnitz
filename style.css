@@ -31,7 +31,8 @@ header.top{display:flex;align-items:center;justify-content:space-between;padding
 .poster svg{position:absolute;inset:0;width:100%;height:100%}
 .poster .bad{position:absolute;top:8px;right:8px;background:rgba(0,0,0,.55);border-radius:99px;padding:2px 7px;font-size:11px;font-weight:600}
 /* Zeichen „gesehen“ auf dem Plakat: oliv wie der Knopf „Gesehen“, heller Rand, etwas kleiner als im ersten Entwurf (Elias' Wahl, 26.12.2026). Der Haken braucht position:static, sonst greift die Regel „.poster svg“ (für das gezeichnete Plakat) und schiebt ihn in die Ecke. */
-.poster .chk{position:absolute;top:7px;left:7px;width:21px;height:21px;border-radius:50%;background:var(--acc2);color:var(--onacc2);display:grid;place-items:center;box-shadow:0 0 0 1.5px rgba(255,255,255,.9),0 2px 6px rgba(0,0,0,.4)}
+/* Der Haken sitzt auf dem Plakat, nicht auf der Seite: deshalb immer dasselbe Olivgrün mit hellem Haken, auch im dunklen Design (dort war er blass und wirkte farblos) */
+.poster .chk{position:absolute;top:7px;left:7px;width:21px;height:21px;border-radius:50%;background:#5f6648;color:#f4eee5;display:grid;place-items:center;box-shadow:0 0 0 1.5px rgba(255,255,255,.9),0 2px 6px rgba(0,0,0,.4)}
 .poster .chk .ic{position:static;width:13px;height:13px;stroke-width:2.9}
 .li .poster .chk,.fc .poster .chk{top:3px;left:3px;width:15px;height:15px}.li .poster .chk .ic,.fc .poster .chk .ic{width:10px;height:10px;stroke-width:3.1}
 .hero{position:relative;border-radius:20px;overflow:hidden;min-height:340px;display:grid;grid-template-columns:minmax(0,1fr);align-items:end;color:#fff}
@@ -785,6 +786,13 @@ select.field{min-height:44px;appearance:auto;font:inherit;font-size:16px;color:v
 @media(hover:hover) and (pointer:fine) and (min-width:1440px){.libm .row{--n:5}.tbl .row{--n:5}}
 @media(hover:hover) and (pointer:fine) and (min-width:1600px){main .row{--n:7;--w:5}.libm .row{--n:6}.tbl .row{--n:6}}
 @media(hover:hover) and (pointer:fine) and (min-width:1860px){main .row{--n:8}.libm .row{--n:7}}
+/* „Tipps für dich“ am PC: gleich viele und gleich große Plakate wie in den anderen Reihen (vorher vier übergroße), alle Plakate oben bündig.
+   Die Begründung steht darunter auf höchstens sieben Zeilen, ganz steht sie auf der Titelseite („Tipp der KI“). */
+@media(hover:hover) and (pointer:fine) and (min-width:1024px){
+ main #row-ki{--w:var(--n)}
+ main #row-ki>.tile.wide{display:flex;flex-direction:column;justify-content:flex-start}
+ main #row-ki .why{display:-webkit-box;-webkit-line-clamp:7;-webkit-box-orient:vertical;overflow:hidden}
+}
 
 /* ---------- ab PC: Leiste ausgeschrieben ---------- */
 @media(min-width:1280px){
