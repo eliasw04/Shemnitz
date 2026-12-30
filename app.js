@@ -749,7 +749,8 @@ function art(m) {
   return `<svg viewBox="0 0 100 150" preserveAspectRatio="xMidYMid slice"><rect width="100" height="150" fill="hsl(${hue} 35% 18%)"/><circle cx="${30 + h % 40}" cy="${40 + h % 30}" r="${24 + h % 12}" fill="hsl(${(hue + 30) % 360} 70% 55%)" opacity=".85"/><rect width="100" height="150" fill="url(#shade)"/></svg>`;
 }
 // Poster in passender Größe: kleine Karten bekommen kleine Bilder (srcset), Platz ist über das Seitenverhältnis reserviert.
-const img = (m, sizes = "(min-width:760px) 160px, 132px") => m.p ? `<img src="${IMG}w342${esc(m.p)}" srcset="${IMG}w154${esc(m.p)} 154w, ${IMG}w185${esc(m.p)} 185w, ${IMG}w342${esc(m.p)} 342w, ${IMG}w500${esc(m.p)} 500w" sizes="${sizes}" alt="" width="342" height="513" loading="lazy" decoding="async">` : art(m);
+// Plakat in passender Auflösung: „auto“ nimmt die Breite, in der das Bild wirklich gezeigt wird (Chrome, Edge, Firefox). Safari kennt „auto“ noch nicht und nimmt die Angabe dahinter.
+const img = (m, sizes = "(min-width:760px) 160px, 132px") => m.p ? `<img src="${IMG}w342${esc(m.p)}" srcset="${IMG}w154${esc(m.p)} 154w, ${IMG}w185${esc(m.p)} 185w, ${IMG}w342${esc(m.p)} 342w, ${IMG}w500${esc(m.p)} 500w" sizes="auto, ${sizes}" alt="" width="342" height="513" loading="lazy" decoding="async">` : art(m);
 const kindName = m => m.k == "tv" ? "Serie" : "Film";
 // Läuft der Titel laut JustWatch in einem der eigenen Abos, steht dessen Logo klein unten rechts auf dem Plakat (in den Reihen von Start, Filme und Serien).
 // Bekannt ist das von geöffneten Titeln, aus den Reihen „Bei … für dich“ und für jedes Plakat, das ins Bild kommt (siehe prWatch).
@@ -3143,7 +3144,7 @@ function aiSection() {
   const d = AIR.data;
   return `<div class="sec"><h2>Tipps für dich</h2>${d?.items?.length ? `<button class="chip" data-ai="fresh">Neue Tipps</button>` : ""}</div>` +
    (AIR.busy ? `<div class="card"><b>Die KI schaut sich deinen Geschmack an …</b><p class="note" style="margin:4px 0 0">Das dauert etwa 20 bis 40 Sekunden.</p></div>${skel(4)}`
-   : d?.items?.length ? `${d.intro ? `<p class="aiintro">${esc(d.intro)}</p>` : ""}${rowWrap("ki", "Tipps für dich", d.items.filter(x => !recSkip(x.m.id)).map(x => `<button class="tile wide" data-open="${esc(x.m.id)}">${poster(x.m)}<div class="t">${esc(x.m.t)}</div><div class="why">${esc(x.why)}</div></button>`).join(""))}`
+   : d?.items?.length ? `${d.intro ? `<p class="aiintro">${esc(d.intro)}</p>` : ""}${rowWrap("ki", "Tipps für dich", d.items.filter(x => !recSkip(x.m.id)).map(x => `<button class="tile wide" data-open="${esc(x.m.id)}">${poster(x.m, "", "(min-width:760px) 230px, 200px")}<div class="t">${esc(x.m.t)}</div><div class="why">${esc(x.why)}</div></button>`).join(""))}`
    : `<div class="card" style="display:grid;gap:10px"><span class="note">Eine KI schaut sich an, was du gesehen und bewertet hast, und schlägt dir passende Filme und Serien mit persönlicher Begründung vor.${Object.keys(S.r).length < 3 ? " Tipp: Bewerte vorher ein paar Titel." : ""}</span>${AIR.err ? `<span style="color:var(--acc)">${esc(AIR.err)}</span>` : ""}<div><button class="btn" data-ai="go">Tipps holen</button></div></div>`);
 }
 
