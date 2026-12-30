@@ -887,6 +887,7 @@ async function prRun() {
       try { row = await PRGET[sp.k](sp, key); }
       catch (e) { if (PR.key != key) break; const off = navigator.onLine === false; if (!off) sp.f = (sp.f || 0) + 1; if (off || sp.f < 3) { PR.i--; PR.wait = Date.now() + 8000; break; } }   // ohne Netz zählt der Versuch nicht
       if (PR.key != key) break;
+      if (row) row.items = row.items.filter(prShown);   // was gerade ohnehin nicht gezeigt würde, zählt nicht mit: Sonst gälte ein Platz als gefüllt, an dem nichts steht
       if (row && row.items.length >= (row.min || 5)) { row.items = row.items.slice(0, 20); row.sl = at < 3 && PR.shut[at] ? 3 : at; for (const m of row.items) { PR.used.add(m.id); DETmeta(m); } PR.rows.push(row); renderSoon(); }
     }
   } finally {
@@ -939,8 +940,9 @@ function prSkel(n) {
 }
 const prMark = i => { if (!PRIO) setTimeout(() => prSeen(i, false), 0); return `<div class="prsent" data-prs="${i}"></div>`; };
 let PRHIDE = new Set();   // was „Für dich“ und der große Titel darüber gerade zeigen: steht nicht noch einmal in einer Reihe darunter
+const prShown = m => !recSkip(m.id) && !PRHIDE.has(m.id);
 function prRowHtml(r) {
-  const items = r.items.filter(m => !recSkip(m.id) && !PRHIDE.has(m.id));
+  const items = r.items.filter(prShown);
   if (items.length < 3) return "";
   return `<section class="prs" aria-labelledby="h-${r.key}"><div class="sec"><div><h2 id="h-${r.key}">${esc(r.t)}</h2>${r.sub ? `<p>${esc(r.sub)}</p>` : ""}</div></div>${rowWrap(r.key, r.t, items.map(m => tile(m, r.why?.[m.id] ? esc(r.why[m.id]) : "")).join(""), r.cls)}</section>`;
 }
