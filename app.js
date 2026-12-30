@@ -899,7 +899,7 @@ async function prRun() {
 function prSeen(i, late) {
   if (!prOn()) return;
   prInit();
-  if (i < 3) { if (PR.shut[i] || prAt(i).length >= 2) return; if (late && !PR.ask[i]) { PR.shut[i] = true; return; } PR.ask[i] = true; }
+  if (i < 3) { if (PR.shut[i] || prAt(i).length >= 2) return; if (!PR.ask[i]) { if (late) { PR.shut[i] = true; return; } PR.ask[i] = true; renderSoon(); } }   // gleich zeichnen: Der Platzhalter hält den Platz frei, auch wenn der Lader noch mit den Reihen davor beschäftigt ist
   else PR.tw = Math.max(PR.tw, prAt(3).length + 3);
   if (!PR.done && !PR.busy && Date.now() >= PR.wait && prNext() >= 0) prRun();
 }
