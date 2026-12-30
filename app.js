@@ -187,7 +187,7 @@ function stCheck() {
   const M = stMap(), now = Date.now(); let ch = false, wait = false;
   for (const id in M) {
     const e = M[id];
-    if (S.w[id]) { if (!e[4]) { e[4] = now; ch = wait = true; } else if (now - e[4] >= STHOLD) { if (e[4] - e[1] >= STKNOWN) stAdd(e[0], "g"); delete M[id]; ch = true; continue; } else wait = true; }
+    if (S.w[id]) { if (!e[4]) { e[4] = now; ch = wait = true; } else if (now - e[4] >= STHOLD) { if ((+S.w[id] > 1e12 ? +S.w[id] : e[4]) - e[1] >= STKNOWN) stAdd(e[0], "g"); delete M[id]; ch = true; continue; } else wait = true; }   // maßgeblich ist, wann abgehakt wurde (auch auf einem anderen Gerät), nicht wann dieses Gerät es bemerkt
     else if (e[4]) { e[4] = 0; ch = true; }
     if (e[2]) continue;
     if (S.wl[id]) { if (!e[3]) { e[3] = now; ch = wait = true; } else if (now - e[3] >= STHOLD) { stAdd(e[0], "m"); e[2] = 1; ch = true; } else wait = true; }
