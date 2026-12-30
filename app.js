@@ -149,6 +149,16 @@ const save = () => {
 };
 
 let tab = "start", q = "", sheetFn = null, sheetId = null;
+/* ---------- Große Bildschirme (PC, Mac, iPad) ----------
+   Ab 760 px (iPad hoch) füllen Titel und Personen die ganze Fläche. Ab 1024 px (iPad quer, PC) steht die Navigation links,
+   die Seiten bekommen Spalten, Chat und Abstimmungsrunde liegen neben ihrer Liste. Ab 1280 px ist die Leiste links ausgeschrieben.
+   Am Handy (unter 760 px) liefert jede Seite denselben Aufbau wie bisher. */
+const MQT = matchMedia("(min-width:760px)"), MQW = matchMedia("(min-width:1024px)"), MQX = matchMedia("(min-width:1280px)");
+// LAYOK: Die Gestaltung für große Bildschirme ist wirklich geladen (Marke --lay in style.css). Kommt nach einem Update ausnahmsweise
+// noch eine ältere style.css aus dem Zwischenspeicher, bleibt die App beim Handy-Aufbau mit den Reitern unten, statt ohne Navigation dazustehen.
+const LAYOK = getComputedStyle(document.documentElement).getPropertyValue("--lay").trim() == "2";
+if (!LAYOK) document.head.insertAdjacentHTML("beforeend", "<style>nav.tabs{display:flex!important}main{padding-bottom:calc(96px + env(safe-area-inset-bottom))!important}</style>");
+const wide = () => LAYOK && MQW.matches, tabl = () => LAYOK && MQT.matches;
 let DEPTH = 1, VKEY = null, VN = 0, ALLOFF = false;   // offene Fenster übereinander, siehe open()
 /* ---------- Adressen ---------- */
 const TABPATH = {start:"/", search:"/suche", lists:"/meine", friends:"/freunde", vote:"/abstimmen", movies:"/filme", series:"/serien"};
@@ -671,9 +681,9 @@ const ago = d => d == 0 ? "heute" : d == 1 ? "gestern" : `vor ${d} Tagen`;
 const THN = {auto:"Automatisch (wie dein Gerät)", light:"Hell", dark:"Dunkel"};
 const theme = () => { try { return localStorage.getItem("shemflix_theme") || "auto"; } catch (e) { return "auto"; } };
 const thBtn = () => { const t = theme(); return `<button class="thb" data-theme-next aria-label="Darstellung: ${THN[t]}" title="Darstellung: ${THN[t]}">${ic(t == "auto" ? "auto" : t == "light" ? "sun" : "moon", 20)}</button>`; };
-const NAVL = [["start","Start"],["movies","Filme"],["series","Serien"],["search","Suche"],["lists","Bibliothek"],["friends","Freunde"],["vote","Abstimmen"]];
-const navCur = t => t == tab || (tab == "all" && t == baseTab());
-const head = sub => `<header class="top"><a class="logo" href="/" data-tab="start" aria-label="Shemflix, zur Startseite">shemflix<i></i></a><nav class="topnav" aria-label="Bereiche">${NAVL.map(([k, n]) => `<a href="${TABPATH[k]}" data-tab="${k}"${navCur(k) ? ' aria-current="page" class="a"' : ""}>${n}</a>`).join("")}</nav><div class="hact">${sub || ""}${thBtn()}${ACC ? `<button class="accb" data-acc aria-label="Mein Konto (${esc(ACC.name)})">${av(ACC.name, 36)}</button>` : `<button class="chip" data-auth>Anmelden</button>`}</div></header>`;
+// Kopfzeile. Am PC und iPad quer steht die Navigation links (sideHtml), oben bleiben Suche, Darstellung und Konto.
+const hSearch = () => `<a class="search sbtn hsearch" href="/suche" data-tab="search">${ic("search",20)}<span>Film, Serie oder Person suchen</span></a>`;
+const head = (sub, mid) => `<header class="top"><a class="logo" href="/" data-tab="start" aria-label="Shemflix, zur Startseite">shemflix<i></i></a>${wide() ? mid || hSearch() : ""}<div class="hact">${sub || ""}${thBtn()}${ACC ? `<button class="accb" data-acc aria-label="Mein Konto (${esc(ACC.name)})">${av(ACC.name, 36)}${wide() ? `<span class="accn" aria-hidden="true">${esc(ACC.name)}</span>` : ""}</button>` : `<button class="chip" data-auth>Anmelden</button>`}</div></header>`;
 const credit = "";
 const foot = () => `<footer class="foot"><nav aria-label="Rechtliches"><a href="/datenschutz">Datenschutz</a><a href="https://www.themoviedb.org" target="_blank" rel="noopener">TMDB</a><a href="https://www.justwatch.com/de" target="_blank" rel="noopener">JustWatch</a></nav><p>Filmdaten und Bilder von TMDB. Diese App nutzt die TMDB-API, ist aber nicht von TMDB unterstützt oder zertifiziert. Streaming-Angebote stammen von JustWatch (über TMDB), gelten für das gewählte Land und können sich ändern. Jahresangaben sind immer das ursprüngliche Erscheinungsjahr.</p></footer>`;
 
@@ -715,24 +725,35 @@ function pStart() {
   const skip = new Set(hero ? [hero.id] : []);
   const fr = FEED?.filter(it => it.r >= 4) || [], rvs = ACC ? (FEED || []).filter(it => (it.x || it.l) && !hid(it.f, it.id)) : [];
   const cont = watching().filter(([id]) => !S.st?.[id]);
-  return head(seen ? `<span class="pill">${ic("eye",16)} ${seen} gesehen</span>` : "") +
-   `<h1 class="sr">Shemflix: Filme und Serien gemeinsam entdecken</h1>` +
-   `<a class="search sbtn" href="/suche" data-tab="search">${ic("search",20)}<span>Film, Serie oder Person suchen</span></a>` +
-   (hero ? `<section class="hero" aria-labelledby="hero-t"><div class="bg${COLD && sheetFn ? " skelh" : ""}">${COLD && sheetFn ? "" : hero.b ? `<img src="${IMG}w1280${esc(hero.b)}" srcset="${IMG}w780${esc(hero.b)} 780w, ${IMG}w1280${esc(hero.b)} 1280w" sizes="(min-width:1100px) 1068px, 100vw" alt="" fetchpriority="high" decoding="async">` : art(hero)}</div><div class="in"><p class="tag">${pers ? "Für dich" : "Gerade angesagt"} · ${esc([hero.y, kindName(hero)].filter(Boolean).join(" · "))}${hero.v ? " · " + scoreTxt(hero.v) : ""}</p><h2 id="hero-t"><a class="herol" href="${hrefOf(hero)}" data-open="${hero.id}">${esc(hero.t)}</a></h2><p>${esc(cut(hero.s || "", 200))}</p><div class="btns"><a class="btn" href="${hrefOf(hero)}" data-open="${hero.id}" data-where>${ic("tv",18)} Wo ansehen?</a><button class="btn g" data-wl="${hero.id}" aria-pressed="${!!S.wl[hero.id]}">${ic("book",18)} ${S.wl[hero.id] ? "Gemerkt" : "Merken"}</button></div></div></section>`
-     : ROWS.angesagt?.err ? "" : `<div class="hero skelh" aria-hidden="true"></div>`) +
-   `<section class="cta" aria-labelledby="cta-t"><div><h2 id="cta-t">Finde in 30 Sekunden deinen nächsten Film</h2><p>Wähle Stimmung, verfügbare Zeit und Genre und erhalte drei passende Vorschläge.</p></div><button class="btn big" data-tonight>${ic("dice",20)} Empfehlungen starten</button></section>` +
-   newsHtml() +
-   (cont.length ? `<section aria-labelledby="h-weiter"><div class="sec"><div><h2 id="h-weiter">Weiterschauen</h2><p>Serien, bei denen du mittendrin bist</p></div></div>${rowWrap("weiter", "Weiterschauen", cont.slice(0, 12).map(([id, e]) => tile(S.meta[id], e.e == 0 ? `Weiter mit Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`)).join(""))}</section>` : "") +
-   (pers ? (H.err ? errBox(H.err, "data-retry") : rowSec("fuer-dich", {items:recsRow?.map(r => Object.assign({}, r.m, {why:r.why})), wait:!!RECK, skip, pre:reckChips(), empty:recEmpty(), sub:`Aus deinen ${nR} Bewertungen${nF ? ` und ${nF} ${nF == 1 ? "Liebling" : "Lieblingen"}` : ""}${S.subs?.length && S.onlySubs ? ", deine Abos zuerst" : ""}`}))
-     : rowSec("top-filme", {t:"Beliebte Empfehlungen", sub:nR ? `Persönliche Tipps ab 5 Bewertungen, dir fehlen noch ${5 - nR}` : "Bewerte 5 Titel, dann bekommst du persönliche Empfehlungen", skip})) +
-   aiSection() +
+  const pill = seen ? `<span class="pill">${ic("eye",16)} ${seen} gesehen</span>` : "", h1 = `<h1 class="sr">Shemflix: Filme und Serien gemeinsam entdecken</h1>`;
+  const W = wide(), heroWhy = W && pers && hero ? recs?.find(r => r.m.id == hero.id)?.why || "" : "";   // am PC steht unter dem großen Titel, warum er empfohlen wird
+  const heroH = (hero ? `<section class="hero" aria-labelledby="hero-t"><div class="bg${COLD && sheetFn ? " skelh" : ""}">${COLD && sheetFn ? "" : hero.b ? `<img src="${IMG}w1280${esc(hero.b)}" srcset="${IMG}w780${esc(hero.b)} 780w, ${IMG}w1280${esc(hero.b)} 1280w" sizes="(min-width:1100px) 1068px, 100vw" alt="" fetchpriority="high" decoding="async">` : art(hero)}</div><div class="in"><p class="tag">${pers ? "Für dich" : "Gerade angesagt"} · ${esc([hero.y, kindName(hero)].filter(Boolean).join(" · "))}${hero.v ? " · " + scoreTxt(hero.v) : ""}</p><h2 id="hero-t"><a class="herol" href="${hrefOf(hero)}" data-open="${hero.id}">${esc(hero.t)}</a></h2><p>${esc(cut(hero.s || "", 200))}</p>${heroWhy ? `<p class="hwhy">${ic("heart",14)} ${esc(heroWhy)}</p>` : ""}<div class="btns"><a class="btn" href="${hrefOf(hero)}" data-open="${hero.id}" data-where>${ic("tv",18)} Wo ansehen?</a><button class="btn g" data-wl="${hero.id}" aria-pressed="${!!S.wl[hero.id]}">${ic("book",18)} ${S.wl[hero.id] ? "Gemerkt" : "Merken"}</button></div></div></section>`
+     : ROWS.angesagt?.err ? "" : `<div class="hero skelh" aria-hidden="true"></div>`);
+  const ctaH = `<section class="cta" aria-labelledby="cta-t"><div><h2 id="cta-t">Finde in 30 Sekunden deinen nächsten Film</h2><p>Wähle Stimmung, verfügbare Zeit und Genre und erhalte drei passende Vorschläge.</p></div><button class="btn big" data-tonight>${ic("dice",20)} Empfehlungen starten</button></section>`;
+  const newsH = newsHtml();
+  const contH = (cont.length ? `<section aria-labelledby="h-weiter"><div class="sec"><div><h2 id="h-weiter">Weiterschauen</h2><p>Serien, bei denen du mittendrin bist</p></div></div>${rowWrap("weiter", "Weiterschauen", cont.slice(0, 12).map(([id, e]) => tile(S.meta[id], e.e == 0 ? `Weiter mit Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`)).join(""))}</section>` : "");
+  const persH = (pers ? (H.err ? errBox(H.err, "data-retry") : rowSec("fuer-dich", {items:recsRow?.map(r => Object.assign({}, r.m, {why:r.why})), wait:!!RECK, skip, pre:reckChips(), empty:recEmpty(), sub:`Aus deinen ${nR} Bewertungen${nF ? ` und ${nF} ${nF == 1 ? "Liebling" : "Lieblingen"}` : ""}${S.subs?.length && S.onlySubs ? ", deine Abos zuerst" : ""}`}))
+     : rowSec("top-filme", {t:"Beliebte Empfehlungen", sub:nR ? `Persönliche Tipps ab 5 Bewertungen, dir fehlen noch ${5 - nR}` : "Bewerte 5 Titel, dann bekommst du persönliche Empfehlungen", skip}));
+  const midH = aiSection() +
    oscarRow(skip) +
    rowSec("angesagt", {why:(m, i) => "Platz " + (i + 1), skip}) +
-   rowSec("demnaechst") +
-   `<section aria-labelledby="h-fr"><div class="sec"><h2 id="h-fr">Deine Freunde lieben gerade</h2></div>` + (!ACC ? joinCard() : FEED == null ? skel(4) : fr.length ? rowWrap("fr", "Deine Freunde lieben gerade", fr.map(it => tile(meta(it.id) || it.m, `${esc(it.f)} · ${String(it.r).replace(".", ",")}★${it.t ? " · " + agoT(it.t) : ""}`)).join("")) : `<p class="empty">Noch nichts da. Füge unter „Freunde“ deine Leute hinzu.</p>`) + `</section>` +
-   (rvs.length ? `<section aria-labelledby="h-frv"><div class="sec"><h2 id="h-frv">Neue Kritiken von Freunden</h2></div><div class="list">${rvs.slice(0, RVALL ? 20 : 3).map(rvCard).join("")}</div>${rvs.length > 3 && !RVALL ? `<p style="margin:10px 0 0"><button class="chip" data-rvall>Mehr Kritiken anzeigen</button></p>` : ""}</section>` : "") +
-   rowSec("serien-trend") + homeBanner();
+   rowSec("demnaechst");
+  const frH = `<section aria-labelledby="h-fr"><div class="sec"><h2 id="h-fr">Deine Freunde lieben gerade</h2></div>` + (!ACC ? joinCard() : FEED == null ? skel(4) : fr.length ? rowWrap("fr", "Deine Freunde lieben gerade", fr.map(it => tile(meta(it.id) || it.m, `${esc(it.f)} · ${String(it.r).replace(".", ",")}★${it.t ? " · " + agoT(it.t) : ""}`)).join("")) : `<p class="empty">Noch nichts da. Füge unter „Freunde“ deine Leute hinzu.</p>`) + `</section>`;
+  const rvsH = (rvs.length ? `<section aria-labelledby="h-frv"><div class="sec"><h2 id="h-frv">Neue Kritiken von Freunden</h2></div><div class="list">${rvs.slice(0, RVALL ? 20 : 3).map(rvCard).join("")}</div>${rvs.length > 3 && !RVALL ? `<p style="margin:10px 0 0"><button class="chip" data-rvall>Mehr Kritiken anzeigen</button></p>` : ""}</section>` : "");
+  if (W) {
+    // PC und iPad quer: großer Titel, daneben „Finde in 30 Sekunden“ und was Freunden zuletzt gefiel; „Weiterschauen“ als Karten
+    const frC = `<section class="card frc" aria-labelledby="h-frc"><h2 id="h-frc">Deine Freunde lieben gerade</h2>${!ACC ? `<p class="note">Mit einem Konto siehst du hier, was deinen Freunden zuletzt gefallen hat.</p><div><button class="btn g" data-auth>Kostenloses Konto erstellen</button></div>` : FEED == null ? `<p class="note">Lädt …</p>` : fr.length ? `<div class="list">${fr.slice(0, 4).map(it => { const m = meta(it.id) || it.m; return `<button class="li frci" data-open="${esc(m.id)}"><span class="frp">${poster(m)}</span><span class="m"><b>${esc(m.t)}</b><span>${esc(it.f)} · ${String(it.r).replace(".", ",")}★${it.t ? " · " + agoT(it.t) : ""}</span></span></button>`; }).join("")}</div>` : `<p class="note">Noch nichts da. Füge unter „Freunde“ deine Leute hinzu.</p>`}</section>`;
+    const contW = cont.length ? `<section aria-labelledby="h-weiter"><div class="sec"><div><h2 id="h-weiter">Weiterschauen</h2><p>Serien, bei denen du mittendrin bist</p></div></div><div class="wgrid">${cont.slice(0, 6).map(([id, e]) => contCard(id, e)).join("")}</div></section>` : "";
+    return head(pill) + h1 + `<div class="st1">${heroH}<div class="stside">${ctaH}${frC}</div></div>` + newsH + contW + persH + midH + (!ACC || fr.length > 4 ? frH : "") + rvsH + rowSec("serien-trend") + homeBanner();
+  }
+  return head(pill) +
+   h1 +
+   `<a class="search sbtn" href="/suche" data-tab="search">${ic("search",20)}<span>Film, Serie oder Person suchen</span></a>` +
+   heroH + ctaH + newsH + contH + persH + midH + frH + rvsH + rowSec("serien-trend") + homeBanner();
 }
+// Karte unter „Weiterschauen“ (große Bildschirme): Plakat, Stand, Fortschritt und ein Knopf für die nächste Folge
+const contCard = (id, e) => { const m = S.meta[id], pct = e.tot ? Math.min(100, e.n / e.tot * 100) : null;
+  return `<div class="card wcard"><a class="wl" href="${hrefOf(m)}" data-open="${id}"><span class="wp">${poster(m, "", "64px")}</span><span class="m"><b>${esc(m.t)}</b><span>${e.e == 0 ? `Weiter mit Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`}${e.tot ? ` · ${e.n} von ${e.tot} Folgen` : ""}</span>${pct == null ? "" : `<span class="bar" aria-hidden="true"><i style="width:${pct}%"></i></span>`}</span></a><button class="wok" data-epnext="${id}" aria-label="Nächste Folge von ${esc(m.t)} als gesehen abhaken" title="Nächste Folge gesehen">${ic("check",20)}</button></div>`; };
 function pMovies() {
   return head() + `<div class="phead"><h1>Filme</h1><p class="note">Beliebt, top bewertet und bald im Kino oder Stream</p></div>` +
    `<div class="chips">${CH.filter(c => typeof c[1] == "number").map(c => `<a class="chip" href="/suche" data-genre="${esc(c[0])}">${esc(c[0])}</a>`).join("")}</div>` +
@@ -990,10 +1011,21 @@ async function shareSearch() {
   if (navigator.share && !finePointer()) return navigator.share({title:"Shemflix", url}).catch(() => {});
   try { await navigator.clipboard.writeText(url); toast("Link kopiert"); } catch (e) { toast("Kopieren ging nicht. Die Adresse oben im Browser ist der Link."); }
 }
+let PROVQ = false;
 function pSearch() {
   loadSearch();
   const fc = fCount(), ch = (attr, on, t) => `<button class="chip${on ? " a" : ""}" ${attr} aria-pressed="${!!on}">${t}</button>`;
   const quick = CH.filter(c => typeof c[1] == "number").map(c => genreIdx(c[0]));
+  if (wide()) {
+    // PC und iPad quer: Suchfeld oben in der Kopfzeile, alle Filter dauerhaft links, Treffer rechts
+    if (!PROVS && !PROVQ) { PROVQ = true; loadProvs().then(() => { PROVQ = false; if (tab == "search" && !sheetFn) render(); }); }
+    const on = t => t ? "✓ " : "", art = (attr, o, t) => `<button class="chip${o ? " a" : ""}" ${attr} aria-pressed="${!!o}">${on(o)}${t}</button>`;
+    return head("", `<form role="search" class="search hsearch" onsubmit="return false"><label for="q" class="sr">Film, Serie, Person oder Genre suchen</label>${ic("search",20)}<input id="q" type="search" placeholder="Film, Serie, Person oder Genre" value="${esc(q)}" autocomplete="off" enterkeyhint="search" aria-controls="res"></form>`) +
+     `<h1 class="sr">Suche</h1><div class="sr2"><aside class="card srf" aria-label="Filter"><div class="srfh"><h2>Filter</h2>${fc ? `<button class="chip" data-freset>Zurücksetzen</button>` : ""}</div>` +
+     `<fieldset class="step"><legend>Art</legend><div class="chips">` + art('data-fq="movie"', F.kind == "movie", "Filme") + art('data-fq="tv"', F.kind == "tv", "Serien") + art('data-fq="anime"', F.anime, "Anime") + art('data-fq="subs"', F.subs, "In meinen Abos") +
+       (F.anime ? art('data-fq="season"', F.season, "Aktuelle Season") + art('data-fq="crunchy"', F.prov == CRUNCHY, "Crunchyroll") : "") + `</div></fieldset>` +
+     fPanel() + `</aside><div class="srr"><div id="res" aria-live="polite">${resHtml()}</div></div></div>`;
+  }
   return head() + `<h1 class="sr">Suche</h1><form role="search" class="search" onsubmit="return false"><label for="q" class="sr">Film, Serie, Person oder Genre suchen</label>${ic("search",20)}<input id="q" type="search" placeholder="Film, Serie, Person oder Genre" value="${esc(q)}" autocomplete="off" enterkeyhint="search" aria-controls="res"></form>` +
    `<div class="chips" id="gfchips"><button class="chip fall${FOPEN ? " o" : ""}" data-fopen aria-expanded="${FOPEN}">${ic("filter",16)} Alle Filter${fc ? " · " + fc : ""}</button>` +
      ch('data-fq="movie"', F.kind == "movie", "Filme") + ch('data-fq="tv"', F.kind == "tv", "Serien") + ch('data-fq="anime"', F.anime, "Anime") + ch('data-fq="subs"', F.subs, "In meinen Abos") + ch('data-fq="u120"', F.rt == "u120", "Unter 2 Std.") +
@@ -1032,14 +1064,42 @@ function pLists() {
   const strip = (key, ids, emp) => ids.length ? rowWrap(key, MINE[key].t, ids.slice(0, 20).map(i => tile(S.meta[i], S.r[i] ? stars(S.r[i]) : "")).join("")) : `<p class="empty">${emp}</p>`;
   const sec = (key, n, note) => `<div class="sec"><div><h2>${MINE[key].t}</h2><p${note ? ' aria-live="polite"' : ""}>${note || n + " Titel"}</p></div>${n > 3 ? `<a class="more" href="/liste/${key}" data-all="${key}">Alle anzeigen<span class="sr"> (${MINE[key].t})</span></a>` : ""}</div>`;
   const yr = new Date().getFullYear(), wa = watching().filter(([id]) => S.st?.[id] != "a").sort((a, b) => (S.st?.[a[0]] ? 1 : 0) - (S.st?.[b[0]] ? 1 : 0)), fp = fpList();
+  const waH = (wa.length ? `<div class="sec"><h2>Serien, die du schaust</h2></div>${rowWrap("schaust", "Serien, die du schaust", wa.map(([id, e]) => tile(S.meta[id], (S.st?.[id] ? "Pausiert · " : "") + (e.e == 0 ? `Weiter mit Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`))).join(""))}` : "");
+  const seenNone = allSeen.length ? `<p class="empty">Du hast keinen Titel ${STARTXT[MSTAR]}.</p>` : `<div class="card emptyc"><p style="margin:0">Du hast noch nichts als gesehen markiert. Bewerte ein paar Filme, die du kennst, dann werden deine Empfehlungen persönlich.</p><a class="btn" href="/liste/top-filme" data-all="top-filme">Erste Titel bewerten</a></div>`;
+  const fpH = fp.map(([pid, x]) => `<button class="pav" data-person="${esc(pid)}">${x.p ? `<img src="${IMG}w185${esc(x.p)}" alt="" width="64" height="64" loading="lazy">` : `<span class="pph" aria-hidden="true">${ic("user",26)}</span>`}<b>${esc(x.n)}</b>${fpDept(x.d) ? `<span>${fpDept(x.d)}</span>` : ""}</button>`).join("");
+  const slinvH = (ACC && SLINV.length ? `<div class="list" style="margin-bottom:10px">${SLINV.map(slInvCard).join("")}</div>` : "");
+  const listH = S.lists.map(l => `<button class="card li" data-list="${l.id}"><div style="display:flex">${l.items.slice(0, 3).map(i => S.meta[i]).filter(Boolean).map((m, k) => `<div style="width:44px;margin-left:${k ? -18 : 0}px">${poster(m)}</div>`).join("") || `<div class="av" style="background:var(--card2);color:var(--mute)">${ic("list",20)}</div>`}</div><div class="m"><b>${esc(l.n)}</b><span>${l.items.length} Titel · ${l.pub ? (privOn() ? "nur für dich (Profil privat)" : "öffentlich") : "privat"}</span></div>${ic(l.pub && !privOn() ? "globe" : "lock", 18)}</button>`).join("") + (ACC ? (SL || []).map(slCard).join("") : "");
+  if (wide()) {
+    // PC und iPad quer: links Lieblinge, Gesehen (als Raster), Merkliste und Listen; rechts Jahr, Abos, Personen und Profil
+    const ys = yearStats(yr), nL = S.lists.length + (ACC ? (SL || []).length : 0);
+    const favC = k => { const l = favList(k), ids = favIds(k), t = k == "tv" ? "Meine Lieblingsserien" : "Meine Lieblingsfilme";
+      return `<section class="card favc" aria-label="${t}"><div class="favh"><h2>${ic("heart",18)} ${t}</h2>${l ? `<button class="more" data-list="${l.id}">${ids.length > 5 ? `Alle ${ids.length} ansehen` : "Liste öffnen"}</button>` : ""}</div>${ids.length ? `<div class="favp">${ids.slice(0, 5).map(i => S.meta[i]).filter(Boolean).map(m => `<a href="${hrefOf(m)}" data-open="${m.id}">${poster(m, "", "130px")}<span class="sr">${esc(m.t)}</span></a>`).join("")}</div>` : `<p class="note">${k == "tv" ? "Gib einer Serie ein Herz, dann steht sie hier." : "Gib einem Film ein Herz, dann steht er hier."}</p>`}</section>`; };
+    const prow = (attr, i, t, sub, end = "") => `<button class="li pfr" ${attr}><span class="pic">${ic(i,20)}</span><span class="m"><b>${t}</b><span>${sub}</span></span>${end}</button>`;
+    return head(`<button class="btn" data-newlist>${ic("plus",18)} Liste</button>`) + `<div class="lib2"><div class="libm">` +
+     `<div class="phead libh"><h1>Bibliothek</h1><p class="pills"><span class="pill">${ic("eye",16)} ${allSeen.length} gesehen</span><span class="pill">${ic("book",16)} ${wl.length} gemerkt</span><span class="pill">${ic("list",16)} ${nL} ${nL == 1 ? "Liste" : "Listen"}</span></p></div>` +
+     `<div class="fav2">${favC("movie")}${favC("tv")}</div>` + waH +
+     sec("gesehen", seen.length, allSeen.length ? starNote(seen.length, allSeen.length) : "") + mchips + (seen.length ? `<div class="grid libg">${seen.slice(0, 14).map(i => tile(S.meta[i], S.r[i] ? stars(S.r[i]) : "")).join("")}</div>` : seenNone) +
+     sec("merkliste", wl.length) + strip("merkliste", wl, "Hier landet alles, was du noch schauen willst. Tippe bei einem Titel auf „Merken“. Das geht auch ohne Konto.") +
+     `<div class="sec"><h2>Meine Listen</h2></div>` + slinvH + `<div class="list libl">${listH}<button class="card li newl" data-newlist><span class="av">${ic("plus",20)}</span><span class="m"><b>Neue Liste</b><span>Eigene Sammlung anlegen</span></span></button></div>` +
+     `</div><aside class="libr" aria-label="Dein Jahr, Abos und Profil">` +
+     `<section class="card yrc"><h2>Dein Jahr ${yr}</h2>${ys.any ? `<dl class="dnum"><div><dt>${ys.films == 1 ? "Film" : "Filme"}</dt><dd>${ys.films}</dd></div><div><dt>${ys.series == 1 ? "Serie" : "Serien"}</dt><dd>${ys.series}</dd></div><div><dt>${ys.hours == 1 ? "Stunde" : "Stunden"}</dt><dd>${ys.hours}</dd></div></dl>` : `<p class="note">Sobald du etwas als gesehen markierst, füllt sich dein Jahr.</p>`}<button class="btn g" data-year>${ic("chart",18)} Rückblick ansehen</button></section>` +
+     `<button class="card tonight" data-subs><span>${ic("tv",26)}</span><span><b>Meine Abos</b><span class="note">${S.subs?.length ? S.subs.length + " ausgewählt" : "Noch keine gewählt"}</span></span></button>` +
+     (fp.length ? `<section class="card fpc"><h2>Personen, denen du folgst</h2><div class="pavg">${fpH}</div></section>` : "") +
+     `<section class="card profc"><h2>Mein Profil</h2>` + prow("data-myprof", "user", "Profil ansehen", "Lieblingsfilme und Lieblingsserien, Bewertungen, Genres") +
+       (ACC ? prow(`data-priv role="switch" aria-checked="${!!S.priv}"`, "lock", "Profil privat", S.priv ? "Nur du siehst, was du gesehen und bewertet hast" : "Aus: Freunde sehen, was du gesehen und bewertet hast", `<span class="sw${S.priv ? " on" : ""}"></span>`) : "") +
+       prow("data-import", "upload", "Filme importieren", "Aus deinen Notizen oder anderen Film-Apps wie Letterboxd oder IMDb") +
+       prow("data-export", "arrdn", "Meine Daten exportieren", "Als Tabelle (CSV): Bewertungen, Rezensionen, Listen und Merkliste") +
+       (STANDALONE ? "" : prow("data-home", "phone", "Als App speichern", "Shemflix auf den Home-Bildschirm legen")) + `</section>` +
+     `</aside></div>`;
+  }
   return head(`<button class="btn" data-newlist>${ic("plus",18)} Liste</button>`) + `<h1 class="sr">Bibliothek: deine Filme und Serien</h1>` +
    `<div class="btns" style="margin-top:4px"><button class="card tonight" data-year style="flex:1"><span>${ic("chart",26)}</span><span><b>Dein Jahr ${yr}</b><span class="note">Stunden, Genres, Highlights</span></span></button><button class="card tonight" data-subs style="flex:1"><span>${ic("tv",26)}</span><span><b>Meine Abos</b><span class="note">${S.subs?.length ? S.subs.length + " ausgewählt" : "Noch keine gewählt"}</span></span></button></div>` +
    `<button class="card tonight" data-myprof><span>${ic("user",26)}</span><span><b>Mein Profil</b><span class="note">Lieblingsfilme und Lieblingsserien, Bewertungen, Genres</span></span></button>` +
-   (STANDALONE ? "" : `<button class="card tonight" data-home><span>${ic("phone",26)}</span><span><b>Als App speichern</b><span class="note">Shemflix auf den Home-Bildschirm legen</span></span></button>`) + (wa.length ? `<div class="sec"><h2>Serien, die du schaust</h2></div>${rowWrap("schaust", "Serien, die du schaust", wa.map(([id, e]) => tile(S.meta[id], (S.st?.[id] ? "Pausiert · " : "") + (e.e == 0 ? `Weiter mit Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`))).join(""))}` : "") +
-   sec("gesehen", seen.length, allSeen.length ? starNote(seen.length, allSeen.length) : "") + mchips + (seen.length ? strip("gesehen", seen) : allSeen.length ? `<p class="empty">Du hast keinen Titel ${STARTXT[MSTAR]}.</p>` : `<div class="card emptyc"><p style="margin:0">Du hast noch nichts als gesehen markiert. Bewerte ein paar Filme, die du kennst, dann werden deine Empfehlungen persönlich.</p><a class="btn" href="/liste/top-filme" data-all="top-filme">Erste Titel bewerten</a></div>`) +
+   (STANDALONE ? "" : `<button class="card tonight" data-home><span>${ic("phone",26)}</span><span><b>Als App speichern</b><span class="note">Shemflix auf den Home-Bildschirm legen</span></span></button>`) + waH +
+   sec("gesehen", seen.length, allSeen.length ? starNote(seen.length, allSeen.length) : "") + mchips + (seen.length ? strip("gesehen", seen) : seenNone) +
    sec("merkliste", wl.length) + strip("merkliste", wl, "Hier landet alles, was du noch schauen willst. Tippe bei einem Titel auf „Merken“. Das geht auch ohne Konto.") +
-   (fp.length ? `<div class="sec"><div><h2>Personen, denen du folgst</h2><p>${fp.length == 1 ? "1 Person" : fp.length + " Personen"}</p></div></div>${rowWrap("personen", "Personen, denen du folgst", fp.map(([pid, x]) => `<button class="pav" data-person="${esc(pid)}">${x.p ? `<img src="${IMG}w185${esc(x.p)}" alt="" width="64" height="64" loading="lazy">` : `<span class="pph" aria-hidden="true">${ic("user",26)}</span>`}<b>${esc(x.n)}</b>${fpDept(x.d) ? `<span>${fpDept(x.d)}</span>` : ""}</button>`).join(""), "prow")}` : "") +
-   `<div class="sec"><h2>Meine Listen</h2></div>` + (ACC && SLINV.length ? `<div class="list" style="margin-bottom:10px">${SLINV.map(slInvCard).join("")}</div>` : "") + `<div class="list">${S.lists.map(l => `<button class="card li" data-list="${l.id}"><div style="display:flex">${l.items.slice(0, 3).map(i => S.meta[i]).filter(Boolean).map((m, k) => `<div style="width:44px;margin-left:${k ? -18 : 0}px">${poster(m)}</div>`).join("") || `<div class="av" style="background:var(--card2);color:var(--mute)">${ic("list",20)}</div>`}</div><div class="m"><b>${esc(l.n)}</b><span>${l.items.length} Titel · ${l.pub ? (privOn() ? "nur für dich (Profil privat)" : "öffentlich") : "privat"}</span></div>${ic(l.pub && !privOn() ? "globe" : "lock", 18)}</button>`).join("")}${ACC ? (SL || []).map(slCard).join("") : ""}</div>` +
+   (fp.length ? `<div class="sec"><div><h2>Personen, denen du folgst</h2><p>${fp.length == 1 ? "1 Person" : fp.length + " Personen"}</p></div></div>${rowWrap("personen", "Personen, denen du folgst", fpH, "prow")}` : "") +
+   `<div class="sec"><h2>Meine Listen</h2></div>` + slinvH + `<div class="list">${listH}</div>` +
    `<div style="margin-top:22px"></div>` + `<button class="card tonight" data-import><span>${ic("upload",26)}</span><span><b>Filme importieren</b><span class="note">Aus deinen Notizen oder anderen Film-Apps wie Letterboxd oder IMDb</span></span></button>` +
    `<p class="note expl"><button class="lk" data-export>Meine Daten exportieren</button><span>Als Tabelle (CSV): Bewertungen, Rezensionen, Listen und Merkliste.</span></p>`;
 }
@@ -1064,8 +1124,9 @@ const pinBtn = (k, name) => { const on = !!pinT(k); return `<button class="pinb$
 const chatTime = t => { if (!t) return ""; const d = new Date(t), day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(), n = Math.round((day(new Date()) - day(d)) / 864e5);
   return `<time datetime="${d.toISOString()}">${n <= 0 ? d.toLocaleTimeString("de-DE", {hour:"2-digit", minute:"2-digit"}) : n == 1 ? "Gestern" : n < 7 ? d.toLocaleDateString("de-DE", {weekday:"short"}) : d.toLocaleDateString("de-DE", {day:"2-digit", month:"2-digit", ...(n > 300 ? {year:"2-digit"} : {})})}</time>`; };
 const rowTop = (name, t) => `<span class="top"><b>${esc(name)}</b>${chatTime(t)}</span>`;
-const grpRow = c => `<div class="li frow"><button class="li" data-chat="${esc(c.id)}">${chatAv(c)}<span class="m">${rowTop(chatName(c), lastT(c))}<span>${esc(lastTxt(c.last))}</span></span></button>${pinBtn("g:" + c.id, chatName(c))}</div>`;
-const frRow = f => { const l = FEED?.find(it => it.f == f), dm = dmOf(f); return `<div class="li frow"><button class="li" data-dm="${esc(f)}">${av(f)}<span class="m">${rowTop(f, lastT(dm))}<span>${dm?.last ? esc(dmTxt(dm.last)) : l ? "Zuletzt geliebt: " + esc(l.m.t) + " · " + l.r + "★" : "Tippen zum Schreiben"}</span></span></button>${pinBtn("f:" + f, f)}</div>`; };
+const rowCur = c => wide() && c && sheetFn == dChat && CHATOPEN == c.id ? " cur" : "";
+const grpRow = c => `<div class="li frow${rowCur(c)}"><button class="li" data-chat="${esc(c.id)}">${chatAv(c)}<span class="m">${rowTop(chatName(c), lastT(c))}<span>${esc(lastTxt(c.last))}</span></span></button>${pinBtn("g:" + c.id, chatName(c))}</div>`;
+const frRow = f => { const l = FEED?.find(it => it.f == f), dm = dmOf(f); return `<div class="li frow${rowCur(dm)}"><button class="li" data-dm="${esc(f)}">${av(f)}<span class="m">${rowTop(f, lastT(dm))}<span>${dm?.last ? esc(dmTxt(dm.last)) : l ? "Zuletzt geliebt: " + esc(l.m.t) + " · " + l.r + "★" : "Tippen zum Schreiben"}</span></span></button>${pinBtn("f:" + f, f)}</div>`; };
 // Einzelchat: Der Name steht schon in der Zeile, deshalb nur bei eigenen Nachrichten „Du:“ davor
 const dmTxt = l => l.sys || l.film ? lastTxt(l) : (l.f == ACC?.name ? "Du: " : "") + l.x;
 /* Viele Freunde: Die Seite zeigt zuerst nur die Angepinnten und die letzten Chats, der Rest klappt auf. Ab acht Einträgen gibt es oben ein Suchfeld. */
@@ -1093,17 +1154,28 @@ function pFriends() {
   if (!ACC) return head() + `<h1 class="sr">Freunde</h1><div class="sec"><h2>Freunde</h2></div>` + joinCard() + credit;
   const inc = REQ.incoming || [], sent = REQ.sent || [];
   const askPush = !PUSHON && "Notification" in window && Notification.permission == "default" && (STANDALONE || !IOS);
-  return head() + `<h1 class="sr">Freunde</h1>` + (askPush ? `<div style="margin-bottom:6px">${pushRow()}</div>` : "") +
-   (inc.length ? `<div class="sec"><h2>Freundschaftsanfragen</h2><p>${inc.length}</p></div><div class="list">${inc.map(f => `<div class="card reqc"><div class="li">${av(f)}<div class="m"><b>${esc(f)}</b><span>möchte mit dir befreundet sein</span></div></div><div class="reqb"><button class="btn" data-accept="${esc(f)}">${ic("check",18)} Annehmen</button><button class="btn g" data-decline="${esc(f)}">Ablehnen</button></div></div>`).join("")}</div>` : "") +
-   (GINV.length ? `<div class="sec"><h2>Gruppeneinladungen</h2><p>${GINV.length}</p></div><div class="list">${GINV.map(g => { const more = g.members.filter(m => m != g.by); return `<div class="card reqc"><div class="li">${chatAv(g)}<div class="m"><b>${esc(g.n)}</b><span>${esc(g.by)} lädt dich ein${more.length ? " · dabei: " + esc(more.slice(0, 3).join(", ")) + (more.length > 3 ? " und weitere" : "") : ""}</span></div></div><div class="reqb"><button class="btn" data-ginv="${esc(g.id)}" data-yes="1">${ic("check",18)} Beitreten</button><button class="btn g" data-ginv="${esc(g.id)}">Ablehnen</button></div></div>`; }).join("")}</div>` : "") +
-   (frSearch() ? `<label class="search frq" for="frq">${ic("search",20)}<span class="sr">Freund oder Gruppe suchen</span><input id="frq" type="search" placeholder="Freund oder Gruppe suchen" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search" value="${esc(FRQ)}"><button type="button" class="frqx" id="frqx" data-frqx aria-label="Suche leeren"${FRQ ? "" : " hidden"}>${ic("x",18)}</button></label>` : "") +
-   `<div id="frbody">${frBody()}</div>
-   <div class="card addf end" id="addf">
+  const pushH = (askPush ? `<div style="margin-bottom:6px">${pushRow()}</div>` : "");
+  const incH = (inc.length ? `<div class="sec"><h2>Freundschaftsanfragen</h2><p>${inc.length}</p></div><div class="list">${inc.map(f => `<div class="card reqc"><div class="li">${av(f)}<div class="m"><b>${esc(f)}</b><span>möchte mit dir befreundet sein</span></div></div><div class="reqb"><button class="btn" data-accept="${esc(f)}">${ic("check",18)} Annehmen</button><button class="btn g" data-decline="${esc(f)}">Ablehnen</button></div></div>`).join("")}</div>` : "");
+  const ginvH = (GINV.length ? `<div class="sec"><h2>Gruppeneinladungen</h2><p>${GINV.length}</p></div><div class="list">${GINV.map(g => { const more = g.members.filter(m => m != g.by); return `<div class="card reqc"><div class="li">${chatAv(g)}<div class="m"><b>${esc(g.n)}</b><span>${esc(g.by)} lädt dich ein${more.length ? " · dabei: " + esc(more.slice(0, 3).join(", ")) + (more.length > 3 ? " und weitere" : "") : ""}</span></div></div><div class="reqb"><button class="btn" data-ginv="${esc(g.id)}" data-yes="1">${ic("check",18)} Beitreten</button><button class="btn g" data-ginv="${esc(g.id)}">Ablehnen</button></div></div>`; }).join("")}</div>` : "");
+  const frqH = (frSearch() ? `<label class="search frq" for="frq">${ic("search",20)}<span class="sr">Freund oder Gruppe suchen</span><input id="frq" type="search" placeholder="Freund oder Gruppe suchen" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search" value="${esc(FRQ)}"><button type="button" class="frqx" id="frqx" data-frqx aria-label="Suche leeren"${FRQ ? "" : " hidden"}>${ic("x",18)}</button></label>` : "");
+  const addH = `<div class="card addf end" id="addf">
     <div><h3 id="af-h">Freund hinzufügen</h3>${FRIENDS && !FRIENDS.length ? `<p class="note">Gib den Benutzernamen deines Freundes ein. Sobald er die Anfrage annimmt, seid ihr befreundet.</p>` : ""}</div>
     <form id="af" aria-labelledby="af-h"><label class="search" for="afn">${ic("user",20)}<span class="sr">Benutzername deines Freundes</span><input id="afn" placeholder="Benutzername" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="send" maxlength="20"></label><button class="btn">${ic("send",18)} Anfrage senden</button></form>
     ${sent.length ? `<div class="addf-w"><p class="note">Wartet auf Antwort</p><div class="chips">${sent.map(f => `<button class="chip" data-cancelreq="${esc(f)}" aria-label="Anfrage an ${esc(f)} zurückziehen">${esc(f)} ${ic("x",12)}</button>`).join("")}</div></div>` : ""}
     <p class="note addf-me">Dein Benutzername zum Weitergeben: <b>${esc(ACC.name)}</b></p>
-   </div>` +
+   </div>`;
+  if (wide()) {
+    // PC und iPad quer: links die Liste (scrollt für sich), rechts der Chat. Ist keiner offen, stehen dort Anfragen, Einladungen und „Freund hinzufügen“.
+    const open = sheetFn == dChat;
+    return head() + `<h1 class="sr">Freunde</h1><div class="md2"><div class="mdl" aria-label="Gruppen und Freunde">${frqH}<div id="frbody">${frBody()}</div></div>` +
+     `<div class="mdr"${open ? " inert" : ""}>${pushH}${incH}${ginvH}${inc.length || GINV.length ? "" : `<div class="card mdhint">${ic("chat",26)}<div><b>Wähle links einen Chat</b><p class="note">Tippe auf eine Gruppe oder einen Freund, dann öffnet sich der Chat hier daneben.</p></div></div>`}${addH}</div></div>`;
+  }
+  return head() + `<h1 class="sr">Freunde</h1>` + pushH +
+   incH +
+   ginvH +
+   frqH +
+   `<div id="frbody">${frBody()}</div>
+   ` + addH +
    credit;
 }
 
@@ -1247,30 +1319,80 @@ function dFilm(id) {
     ...(dirs.length ? [[tv ? "Idee" : "Regie", dirs.join(", "), dirHtml]] : []),
     ...(OSCN[id] ? [["Auszeichnungen", oscTxt(OSCN[id]) + " gewonnen"]] : AWD[id]?.nom ? [["Auszeichnungen", `Für ${oscTxt(AWD[id].nom)} nominiert`]] : []),
   ];
-  return navBtns() + `<div class="dh"><div class="bg">${m.b ? `<img src="${IMG}w780${esc(m.b)}" alt="" fetchpriority="high">` : art(m)}</div><div style="width:110px;flex:none;z-index:1">${poster(m, "", "110px")}</div><div class="tx"><h2>${esc(title)}</h2>${soon ? `<p class="soonb">Noch nicht veröffentlicht${date ? " · ab " + fmtDate(date) : ""}</p>` : ""}${OSCN[id] ? `<p class="osc oscb">${ic("award",14)}${OSCN[id] > 1 ? OSCN[id] + " Oscars gewonnen" : "Oscar-Gewinner"}</p>` : ""}${sea ? `<p class="seab">${ic("layers",14)}${sea}</p>` : tv && !d ? `<p class="seab ld" aria-hidden="true">&nbsp;</p>` : ""}<p class="tag">${[m.y || date.slice(0, 4), kindName(m), len, fsk ? "FSK " + fsk : ""].filter(Boolean).map(esc).join(" · ")}</p><p class="tag">${esc(gen.join(", "))}</p></div></div>
-  <div class="db">
-  <div class="btns">${soon ? "" : `<button class="btn${S.w[id] ? " on" : ""}" data-w="${id}" aria-pressed="${!!S.w[id]}">${ic(S.w[id] ? "check" : "eye", 18)} ${S.w[id] ? "Gesehen" : "Als gesehen abhaken"}</button>`}<button class="btn g${S.wl[id] ? " on" : ""}" data-wl="${id}" aria-pressed="${!!S.wl[id]}">${ic("book",18)} ${S.wl[id] ? "Gemerkt" : "Merken"}</button><button class="btn g" data-towhere>${ic("tv",18)} Wo ansehen?</button></div>
-  ${recCard(id)}
-  ${S.w[id] && !soon ? `<div class="seenrow"><label for="wd">Gesehen am</label><input type="date" class="field" id="wd" data-id="${id}" value="${isoDay(S.w[id])}" max="${isoDay(Date.now())}"><button class="chip" data-again="${id}">${ic("refresh",14)} Erneut angesehen</button>${(S.wn?.[id] || 1) > 1 ? `<span class="note" aria-live="polite">${S.wn[id]}× gesehen</span>` : ""}</div>` : ""}
-  ${soon ? "" : `<div><h3 id="rate-h">Deine Bewertung</h3><div class="raterow"><div class="rate" role="group" aria-labelledby="rate-h">${[1,2,3,4,5].map(n => `<button data-rate="${id}" data-n="${n}" class="${r >= n ? "f" : r >= n - .5 ? "h" : ""}" aria-label="${n} ${n == 1 ? "Stern" : "Sterne"}" aria-pressed="${r >= n - .5}">★</button>`).join("")}</div><button class="favb${fav ? " on" : ""}" data-fav="${id}" aria-pressed="${fav}">${ic("heart",18)} ${kindOf(id) == "tv" ? (fav ? "Lieblingsserie" : "Als Lieblingsserie") : (fav ? "Lieblingsfilm" : "Als Lieblingsfilm")}</button></div><p class="note" aria-live="polite">${r ? String(r).replace(".", ",") + " von 5 Sternen · nochmal tippen für halbe Sterne" : "Tippe auf einen Stern"}</p>
-   ${r || S.w[id] ? `<label class="sr" for="rvx">Kurzreaktion</label><textarea class="field rvx" id="rvx" data-id="${id}" rows="2" maxlength="${RVMAX}" placeholder="Kurzreaktion für deine Freunde (optional)">${esc(rw.x)}</textarea>
+  const hBadge = `${soon ? `<p class="soonb">Noch nicht veröffentlicht${date ? " · ab " + fmtDate(date) : ""}</p>` : ""}${OSCN[id] ? `<p class="osc oscb">${ic("award",14)}${OSCN[id] > 1 ? OSCN[id] + " Oscars gewonnen" : "Oscar-Gewinner"}</p>` : ""}${sea ? `<p class="seab">${ic("layers",14)}${sea}</p>` : tv && !d ? `<p class="seab ld" aria-hidden="true">&nbsp;</p>` : ""}`;
+  const hBtns = `<div class="btns">${soon ? "" : `<button class="btn${S.w[id] ? " on" : ""}" data-w="${id}" aria-pressed="${!!S.w[id]}">${ic(S.w[id] ? "check" : "eye", 18)} ${S.w[id] ? "Gesehen" : "Als gesehen abhaken"}</button>`}<button class="btn g${S.wl[id] ? " on" : ""}" data-wl="${id}" aria-pressed="${!!S.wl[id]}">${ic("book",18)} ${S.wl[id] ? "Gemerkt" : "Merken"}</button><button class="btn g" data-towhere>${ic("tv",18)} Wo ansehen?</button></div>`;
+  const hRec = recCard(id);
+  const hSeen = S.w[id] && !soon ? `<div class="seenrow"><label for="wd">Gesehen am</label><input type="date" class="field" id="wd" data-id="${id}" value="${isoDay(S.w[id])}" max="${isoDay(Date.now())}"><button class="chip" data-again="${id}">${ic("refresh",14)} Erneut angesehen</button>${(S.wn?.[id] || 1) > 1 ? `<span class="note" aria-live="polite">${S.wn[id]}× gesehen</span>` : ""}</div>` : "";
+  const hStars = `<div class="raterow"><div class="rate" role="group" aria-labelledby="rate-h">${[1,2,3,4,5].map(n => `<button data-rate="${id}" data-n="${n}" class="${r >= n ? "f" : r >= n - .5 ? "h" : ""}" aria-label="${n} ${n == 1 ? "Stern" : "Sterne"}" aria-pressed="${r >= n - .5}">★</button>`).join("")}</div><button class="favb${fav ? " on" : ""}" data-fav="${id}" aria-pressed="${fav}">${ic("heart",18)} ${kindOf(id) == "tv" ? (fav ? "Lieblingsserie" : "Als Lieblingsserie") : (fav ? "Lieblingsfilm" : "Als Lieblingsfilm")}</button></div><p class="note" aria-live="polite">${r ? String(r).replace(".", ",") + " von 5 Sternen · nochmal tippen für halbe Sterne" : "Tippe auf einen Stern"}</p>`;
+  const hRv = r || S.w[id] ? `<label class="sr" for="rvx">Kurzreaktion</label><textarea class="field rvx" id="rvx" data-id="${id}" rows="2" maxlength="${RVMAX}" placeholder="Kurzreaktion für deine Freunde (optional)">${esc(rw.x)}</textarea>
     <div class="rvbar"><button class="chip" data-rvlong="${id}" aria-expanded="${longOpen}">${longOpen ? "Rezension einklappen" : rw.l ? "Ausführliche Rezension bearbeiten" : "Ausführliche Rezension schreiben"}</button><span class="rvend"><span class="note" id="rvc" aria-hidden="true">${rw.x.length} / ${RVMAX}</span><button class="rvok${RVOK == id ? " ok" : ""}" id="rvok" data-rvok="${id}" aria-label="Rezension speichern" title="Speichern"${rw.x || rw.l ? "" : " hidden"}><span>${ic("check",16)}</span></button></span></div>
     ${longOpen ? `<label class="sr" for="rvl">Ausführliche Rezension</label><textarea class="field rvx" id="rvl" data-id="${id}" rows="6" maxlength="${RVLMAX}" placeholder="Deine ausführliche Rezension (optional)">${esc(rw.l)}</textarea>` : ""}
-    <label class="chkl" id="rvspl"${rw.x || rw.l ? "" : " hidden"}><input type="checkbox" id="rvsp" data-id="${id}"${rw.sp ? " checked" : ""}> Enthält Spoiler <span class="note">(Freunde müssen den Text erst aufklappen)</span></label>${rw.e ? `<p class="note" style="margin:4px 0 0">Zuletzt bearbeitet am ${fmtDate(isoDay(rw.e))}</p>` : ""}${rw.x || rw.l ? soRow(ACC?.name, id) : ""}` : ""}</div>`}
-  ${tr ? `<div class="trailer" id="tr">${TRON == id ? `<iframe src="https://www.youtube-nocookie.com/embed/${tr.key}?autoplay=1&playsinline=1" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen title="Trailer: ${esc(title)}"></iframe>` : `<button class="btn g" data-trailer="${id}">${ic("play",18)} Trailer ansehen${tr.iso_639_1 == "de" ? "" : " (Englisch)"}</button>`}</div>` : ""}
-  ${tv && d?.seasons && !soon ? progressHtml(id, d) : ""}
-  <div><h3>Worum geht's?</h3><p style="margin:0">${d ? esc(d.overview || "Für diesen Titel gibt es noch keine Inhaltsangabe.") : "Lädt …"}${d?._en ? ' <span class="note">(nur auf Englisch verfügbar)</span>' : ""}</p></div>
-  ${sc.length ? `<div><h3>Bewertungen</h3><dl class="scores" style="grid-template-columns:repeat(${Math.min(sc.length, 4)},minmax(0,1fr))">${sc.map(s => `<div><dt>${s[0]}</dt><dd><b>${esc(s[1])}</b> <span class="sr">${s[2]}</span><span>${s[3] ? esc(s[3]) : ""}</span></dd></div>`).join("")}</dl></div>` : ""}
-  ${d ? `<div><h3>Fakten</h3><dl class="facts">${facts.map(f => `<div${f[2] ? ' class="pf"' : ""}><dt>${f[0]}</dt><dd>${f[2] || esc(f[1])}</dd></div>`).join("")}</dl></div>` : ""}
-  ${cast.length ? `<div><h3>Besetzung</h3><ul class="cast">${cast.map(c => `<li><button class="castb" data-person="${c.id}"><b>${esc(c.name)}</b>${c.character ? `<span>${esc(c.character)}</span>` : ""}</button></li>`).join("")}</ul></div>` : ""}
-  <div id="where" tabindex="-1"><div class="sec" style="margin:0 0 4px"><h3>Wo ansehen?</h3><label class="ccsel"><span class="sr">Land für Streaming-Angebote</span><select id="cc">${CCS.map(c => `<option value="${c[0]}"${c[0] == cc ? " selected" : ""}>${c[1]}</option>`).join("")}</select></label></div>
+    <label class="chkl" id="rvspl"${rw.x || rw.l ? "" : " hidden"}><input type="checkbox" id="rvsp" data-id="${id}"${rw.sp ? " checked" : ""}> Enthält Spoiler <span class="note">(Freunde müssen den Text erst aufklappen)</span></label>${rw.e ? `<p class="note" style="margin:4px 0 0">Zuletzt bearbeitet am ${fmtDate(isoDay(rw.e))}</p>` : ""}${rw.x || rw.l ? soRow(ACC?.name, id) : ""}` : "";
+  const hFrame = tr ? `<iframe src="https://www.youtube-nocookie.com/embed/${tr.key}?autoplay=1&playsinline=1" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen title="Trailer: ${esc(title)}"></iframe>` : "";
+  const hTrail = tr ? `<div class="trailer" id="tr">${TRON == id ? hFrame : `<button class="btn g" data-trailer="${id}">${ic("play",18)} Trailer ansehen${tr.iso_639_1 == "de" ? "" : " (Englisch)"}</button>`}</div>` : "";
+  const hProg = tv && d?.seasons && !soon ? progressHtml(id, d) : "";
+  const hPlot = `<div><h3>Worum geht's?</h3><p style="margin:0">${d ? esc(d.overview || "Für diesen Titel gibt es noch keine Inhaltsangabe.") : "Lädt …"}${d?._en ? ' <span class="note">(nur auf Englisch verfügbar)</span>' : ""}</p></div>`;
+  const hScores = sc.length ? `<div><h3>Bewertungen</h3><dl class="scores" style="grid-template-columns:repeat(${Math.min(sc.length, 4)},minmax(0,1fr))">${sc.map(s => `<div><dt>${s[0]}</dt><dd><b>${esc(s[1])}</b> <span class="sr">${s[2]}</span><span>${s[3] ? esc(s[3]) : ""}</span></dd></div>`).join("")}</dl></div>` : "";
+  const factsH = fs => d ? `<div><h3>Fakten</h3><dl class="facts">${fs.map(f => `<div${f[2] ? ' class="pf"' : ""}><dt>${f[0]}</dt><dd>${f[2] || esc(f[1])}</dd></div>`).join("")}</dl></div>` : "";
+  const hCast = cast.length ? `<div><h3>Besetzung</h3><ul class="cast">${cast.map(c => `<li><button class="castb" data-person="${c.id}"><b>${esc(c.name)}</b>${c.character ? `<span>${esc(c.character)}</span>` : ""}</button></li>`).join("")}</ul></div>` : "";
+  const hWhere = `<div id="where" tabindex="-1"><div class="sec" style="margin:0 0 4px"><h3>Wo ansehen?</h3><label class="ccsel"><span class="sr">Land für Streaming-Angebote</span><select id="cc">${CCS.map(c => `<option value="${c[0]}"${c[0] == cc ? " selected" : ""}>${c[1]}</option>`).join("")}</select></label></div>
    ${d ? (pv ? prov(pv.flatrate, "Im Abo") + prov(pv.free || pv.ads, "Kostenlos") + prov(pv.rent, "Leihen") + prov(pv.buy, "Kaufen") : `<p class="note">${soon ? "Noch nicht verfügbar, weil der Titel noch nicht erschienen ist." : "Gerade bei keinem Anbieter in " + ccName(cc) + "."}</p>`) : `<p class="note">Lädt …</p>`}
-   <p class="note" style="margin:8px 0 0">Angebote für ${ccName(cc)} laut <a href="${esc(pv?.link || "https://www.justwatch.com")}" target="_blank" rel="noopener">JustWatch</a>. Sie können sich ändern und regional abweichen.</p></div>
-  ${sim.length ? `<div><h3>Ähnliche Titel</h3>${rowWrap("sim", "Ähnliche Titel", sim.map(x => tile(x)).join(""))}</div>` : ""}
-  ${fr.length ? `<div><h3>Freunde</h3>${fr.map(x => `<div class="li" style="align-items:flex-start">${av(x.f, 32)}<div class="m">${esc(x.f)} ${x.r ? stars(x.r) : ""} <span>${agoT(x.t)}</span>${hid(x.f, id) ? "" : rvHtml(x.f + id, x, id) + (x.x || x.l ? soRow(x.f, id) : "")}</div></div>`).join("")}</div>` : ""}
-  <div><h3>In Listen</h3><div class="chips" style="padding-top:0;flex-wrap:wrap">${S.lists.filter(l => !favKind(l) || favKind(l) == kindOf(id) || l.items.includes(id)).map(l => `<button class="chip${inL.includes(l) ? " a" : ""}" data-tl="${l.id}" data-f="${id}" aria-pressed="${inL.includes(l)}">${inL.includes(l) ? "✓ " : "+ "}${esc(l.n)}</button>`).join("")}${(SL || []).map(l => { const on = l.items.some(x => x.m.id == id); return `<button class="chip${on ? " a" : ""}" data-sltl="${esc(l.id)}" data-f="${id}" aria-pressed="${on}">${on ? "✓ " : "+ "}${esc(l.n)} ${ic("users",14)}<span class="sr"> (gemeinsame Liste)</span></button>`; }).join("")}</div></div>
-  <div><h3>An Freunde schicken</h3>${!ACC ? `<p class="note">Mit einem Konto kannst du Filme in eure Chats schicken. <button class="chip" data-auth>Konto erstellen</button></p>` : CHATL?.length ? `<div class="chips" style="padding-top:0;flex-wrap:wrap">${CHATL.map(c => `<button class="chip" data-share="${id}" data-c="${esc(c.id)}">${ic("send",14)} ${esc(chatName(c))}</button>`).join("")}</div>` : `<p class="note">Starte zuerst unter „Freunde“ einen Chat.</p>`}</div>
-  <p class="note">Daten von TMDB${rat.length ? ", IMDb, Rotten Tomatoes und Metacritic über OMDb" : ""}. Jahr = ursprüngliches Erscheinungsjahr.</p>
+   <p class="note" style="margin:8px 0 0">Angebote für ${ccName(cc)} laut <a href="${esc(pv?.link || "https://www.justwatch.com")}" target="_blank" rel="noopener">JustWatch</a>. Sie können sich ändern und regional abweichen.</p></div>`;
+  const hSim = sim.length ? `<div><h3>Ähnliche Titel</h3>${rowWrap("sim", "Ähnliche Titel", sim.map(x => tile(x)).join(""))}</div>` : "";
+  const hFr = fr.length ? `<div><h3>Freunde</h3>${fr.map(x => `<div class="li" style="align-items:flex-start">${av(x.f, 32)}<div class="m">${esc(x.f)} ${x.r ? stars(x.r) : ""} <span>${agoT(x.t)}</span>${hid(x.f, id) ? "" : rvHtml(x.f + id, x, id) + (x.x || x.l ? soRow(x.f, id) : "")}</div></div>`).join("")}</div>` : "";
+  const hLists = `<div><h3>In Listen</h3><div class="chips" style="padding-top:0;flex-wrap:wrap">${S.lists.filter(l => !favKind(l) || favKind(l) == kindOf(id) || l.items.includes(id)).map(l => `<button class="chip${inL.includes(l) ? " a" : ""}" data-tl="${l.id}" data-f="${id}" aria-pressed="${inL.includes(l)}">${inL.includes(l) ? "✓ " : "+ "}${esc(l.n)}</button>`).join("")}${(SL || []).map(l => { const on = l.items.some(x => x.m.id == id); return `<button class="chip${on ? " a" : ""}" data-sltl="${esc(l.id)}" data-f="${id}" aria-pressed="${on}">${on ? "✓ " : "+ "}${esc(l.n)} ${ic("users",14)}<span class="sr"> (gemeinsame Liste)</span></button>`; }).join("")}</div></div>`;
+  const hSend = `<div><h3>An Freunde schicken</h3>${!ACC ? `<p class="note">Mit einem Konto kannst du Filme in eure Chats schicken. <button class="chip" data-auth>Konto erstellen</button></p>` : CHATL?.length ? `<div class="chips" style="padding-top:0;flex-wrap:wrap">${CHATL.map(c => `<button class="chip" data-share="${id}" data-c="${esc(c.id)}">${ic("send",14)} ${esc(chatName(c))}</button>`).join("")}</div>` : `<p class="note">Starte zuerst unter „Freunde“ einen Chat.</p>`}</div>`;
+  const hSrc = `<p class="note">Daten von TMDB${rat.length ? ", IMDb, Rotten Tomatoes und Metacritic über OMDb" : ""}. Jahr = ursprüngliches Erscheinungsjahr.</p>`;
+  if (tabl()) {
+    /* iPad, PC und Mac: Der Titel füllt die ganze Fläche. Oben eine Karte mit Plakat, Knöpfen und Sternen,
+       darunter links Inhalt, Trailer, Regie, Besetzung und ähnliche Titel, rechts Anbieter, Bewertungen, Freunde, Listen und Fakten. */
+    const dirC = dirP.filter(c => c.id).slice(0, 3);
+    const eyb = [kindName(m), m.y || date.slice(0, 4)].filter(Boolean).map(esc).join(" · "), line = [len, fsk ? "FSK " + fsk : "", gen.join(", ")].filter(Boolean).map(esc).join(" · ");
+    const trW = tr ? `<div class="trailer tw" id="tr">${TRON == id ? hFrame : `<button class="trb" data-trailer="${id}">${m.b ? `<img src="${IMG}w780${esc(m.b)}" alt="" loading="lazy">` : ""}<span class="trp">${ic("play",26)}</span><span class="trl">Trailer ansehen${tr.iso_639_1 == "de" ? "" : " (Englisch)"}</span></button>`}</div>` : "";
+    const dirW = dirC.length ? `<div class="dirc"><h3>${tv ? "Idee" : "Regie"}</h3>${dirC.map(c => { const fol = !!S.fp?.[c.id]; return `<div class="dirp"><button class="dirb" data-person="${c.id}" data-as="dir">${c.profile_path ? `<img src="${IMG}w185${esc(c.profile_path)}" alt="" width="56" height="56" loading="lazy">` : `<span class="pph" aria-hidden="true">${ic("user",22)}</span>`}<span class="m"><b>${esc(c.name)}</b><span>Alle Titel ansehen</span></span></button>${tv && !fol ? "" : `<button class="chip${fol ? " a" : ""}" data-follow="${c.id}" data-n="${esc(c.name)}" data-pp="${esc(c.profile_path || "")}" data-dep="Directing" aria-pressed="${fol}">${fol ? "✓ Du folgst" : "+ Folgen"}</button>`}</div>`; }).join("")}</div>` : "";
+    const castW = cast.length ? `<div><h3>Besetzung</h3><div class="pavg">${cast.map(c => `<button class="pav" data-person="${c.id}">${c.profile_path ? `<img src="${IMG}w185${esc(c.profile_path)}" alt="" width="64" height="64" loading="lazy">` : `<span class="pph" aria-hidden="true">${ic("user",26)}</span>`}<b>${esc(c.name)}</b>${c.character ? `<span>${esc(c.character)}</span>` : ""}</button>`).join("")}</div></div>` : "";
+    return navBtns() + `<div class="tp"><div class="th"><div class="thbg" aria-hidden="true">${m.b ? `<img src="${IMG}w1280${esc(m.b)}" alt="" fetchpriority="high">` : art(m)}</div><div class="thp">${poster(m, "", "216px")}</div>
+  <div class="thx"><p class="eyb">${eyb}</p><h2>${esc(title)}</h2>${hBadge}${line ? `<p class="tag">${line}</p>` : ""}
+  ${hBtns}
+  ${soon ? "" : `<div class="thr"><h3 id="rate-h" class="sr">Deine Bewertung</h3>${hStars}</div>`}</div></div>
+  <div class="tb"><div class="tbl">
+  ${hRec}
+  ${hSeen}
+  ${!soon && (r || S.w[id]) ? `<div class="trv"><h3>Deine Rezension</h3>${hRv}</div>` : ""}
+  ${hPlot}
+  ${trW || dirW ? `<div class="trow${trW && dirW ? "" : " one"}">${trW}${dirW}</div>` : ""}
+  ${hProg}
+  ${castW}
+  ${hSim}
+  </div><div class="tbr">
+  ${hWhere}
+  ${hScores}
+  ${hFr}
+  ${hSend}
+  ${hLists}
+  ${factsH(dirC.length ? facts.filter(f => !f[2]) : facts)}
+  ${hSrc}
+  </div></div></div>`;
+  }
+  return navBtns() + `<div class="dh"><div class="bg">${m.b ? `<img src="${IMG}w780${esc(m.b)}" alt="" fetchpriority="high">` : art(m)}</div><div style="width:110px;flex:none;z-index:1">${poster(m, "", "110px")}</div><div class="tx"><h2>${esc(title)}</h2>${hBadge}<p class="tag">${[m.y || date.slice(0, 4), kindName(m), len, fsk ? "FSK " + fsk : ""].filter(Boolean).map(esc).join(" · ")}</p><p class="tag">${esc(gen.join(", "))}</p></div></div>
+  <div class="db">
+  ${hBtns}
+  ${hRec}
+  ${hSeen}
+  ${soon ? "" : `<div><h3 id="rate-h">Deine Bewertung</h3>${hStars}
+   ${hRv}</div>`}
+  ${hTrail}
+  ${hProg}
+  ${hPlot}
+  ${hScores}
+  ${factsH(facts)}
+  ${hCast}
+  ${hWhere}
+  ${hSim}
+  ${hFr}
+  ${hLists}
+  ${hSend}
+  ${hSrc}
   </div>`;
 }
 function chatBody(c) {
@@ -1296,10 +1418,11 @@ const chatHead = c => `<button data-close aria-label="Zurück" style="width:44px
 function dChat() {
   const c = CHAT;
   if (!c) return `<div class="db"><p class="empty">Lädt …</p></div>`;
-  return `<div class="chathead" id="chhead">${chatHead(c)}</div>
+  const side = MQX.matches && !c.dm && sheetKind() == "md", main = `<div class="chathead" id="chhead">${chatHead(c)}</div>
   <div id="chatbody">${chatBody(c)}</div>
   <div class="chfoot"><div id="chfind" class="chfind" hidden><div class="search">${ic("search",18)}<input id="chq" type="text" placeholder="Film oder Serie suchen und schicken" autocomplete="off" enterkeyhint="search"><button type="button" data-chfind aria-label="Schließen">${ic("x",18)}</button></div><div id="chres" class="list"></div></div><div id="chemo" class="chemo" hidden></div>
   <form class="compose" id="cf"><button type="button" class="cfind" data-chfind aria-label="Film suchen und schicken">${ic("clap",22)}</button><div class="cin"><input id="cm" placeholder="Nachricht schreiben …" autocomplete="off" maxlength="1000"><button type="button" class="cemo" data-chemo aria-label="Emojis" aria-expanded="false" aria-controls="chemo">${ic("smile",22)}</button></div><button class="btn" aria-label="Senden">${ic("send",18)}</button></form></div>`;
+  return side ? `<div class="ch3"><div class="chm">${main}</div><aside class="chs" id="chside" aria-label="Gruppen-Info">${ginfoBody()}</aside></div>` : main;
 }
 /* ---------- Emojis im Chat: eigene Auswahl, damit es auf jedem Gerät geht (auch ohne Emoji-Taste) ---------- */
 const EMO = [
@@ -1381,8 +1504,11 @@ function chSearch() {
   }, 250);
 }
 async function openChat(id, fromRoute) {
-  CHAT = CHATL?.find(c => c.id == id && c.msgs) || null;
+  if (wide() && !fromRoute && tab != "friends" && ACC) goTab("friends", true);   // am PC liegt der Chat neben der Freundesliste
+  CHAT = CHATL?.find(c => c.id == id && c.msgs) || null; CHATOPEN = id;
+  if (wide()) { NCPICK = []; GEDIT = false; }   // die Gruppen-Info steht dort gleich daneben
   open(dChat, null, null, fromRoute);
+  if (wide()) render();
   // Wer schnell den Chat wechselt, darf nicht die späte Antwort des vorigen sehen: Nur der zuletzt geöffnete (POLLN) darf anzeigen und nachladen.
   const my = ++POLLN;
   const load = async first => { try { const {chat} = await srv("chat", {id}); if (my != POLLN || SENDING[id] && CHAT) return; const same = JSON.stringify(CHAT) == JSON.stringify(chat); CHAT = chat; if (sheetFn == dChat && !same) { const p = $("pane"), atEnd = first || p.scrollTop + p.clientHeight > p.scrollHeight - 80; refreshSheet(); if (atEnd) p.scrollTop = 1e6; } } catch (e) { if (my == POLLN && (first || !e.net)) toast(e.message); } };
@@ -1490,11 +1616,14 @@ let GEDIT = false;
 function dGroupInfo() {
   const c = CHAT;
   if (!c) return `<div class="db"><p class="empty">Lädt …</p></div>`;
-  const me = ACC.name, own = c.owner == me, inv = Object.entries(c.inv || {}), fr = new Set(FRIENDS || []), sent = REQ.sent || [];
+  return `<div style="display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)"><button data-backchat aria-label="Zurück zum Chat" style="width:44px;height:44px;display:grid;place-items:center;margin-left:-6px">${ic("back")}</button><b>Gruppen-Info</b></div>
+  ` + ginfoBody();
+}
+function ginfoBody() {
+  const c = CHAT, me = ACC.name, own = c.owner == me, inv = Object.entries(c.inv || {}), fr = new Set(FRIENDS || []), sent = REQ.sent || [];
   const others = (FRIENDS || []).filter(f => !c.members.includes(f) && !(c.inv || {})[f]);
   const row = (n, sub, act) => { const tap = fr.has(n); return `<div class="card li gmem">${tap ? `<button class="gm" data-prof="${esc(n)}" aria-label="Profil von ${esc(n)} öffnen">` : `<div class="gm">`}${av(n)}<span class="m"><b>${n == me ? "Du" : esc(n)}</b><span>${sub}</span></span>${tap ? "</button>" : "</div>"}${act || ""}</div>`; };
-  return `<div style="display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)"><button data-backchat aria-label="Zurück zum Chat" style="width:44px;height:44px;display:grid;place-items:center;margin-left:-6px">${ic("back")}</button><b>Gruppen-Info</b></div>
-  <div class="db">
+  return `<div class="db">
   <div class="ginfo-h">${chatAv(c, 88)}<h2>${esc(c.n)}</h2><p class="note" style="margin:0">Gruppe${c.owner ? " · erstellt von " + (own ? "dir" : esc(c.owner)) : ""}</p>${own ? `<button class="chip" data-gedit aria-expanded="${GEDIT}">${GEDIT ? "Bearbeiten schließen" : "Name und Bild ändern"}</button>` : ""}</div>
   ${own && GEDIT ? `<div class="card" style="display:grid;gap:12px;padding:16px">${imgPicker(NCIMG)}<label class="sr" for="egn">Gruppenname</label><input class="field" id="egn" value="${esc(NCNAME)}" placeholder="Gruppenname" autocomplete="off" maxlength="60"><div class="btns"><button class="btn" data-savegrp>Speichern</button></div></div>` : ""}
   <div><h3>Mitglieder</h3><div class="list">${c.members.map(n => row(n, n == c.owner ? "Hat die Gruppe erstellt" : n == me || fr.has(n) ? "" : sent.includes(n) ? "Freundschaftsanfrage gesendet" : "Noch nicht mit dir befreundet",
@@ -1883,7 +2012,7 @@ function stepEp(id, dir) {
   const last = ss[ss.length - 1];
   e.done = e.s == last.season_number && e.e >= last.episode_count && !d.next_episode_to_air;
   if (dir == 0 && ss[idx() + 1]) { e.s = ss[idx() + 1].season_number; e.e = 0; }
-  e.t = Date.now(); keep(id); S.ep[id] = e;
+  e.t = Date.now(); e.tot = ss.reduce((a, x) => a + x.episode_count, 0); keep(id); S.ep[id] = e;
   if (S.st?.[id]) delete S.st[id];   // wer weiterschaut, hat nicht mehr pausiert oder abgebrochen
   if (e.n == 1 && !S.w[id]) toast("Viel Spaß mit der Serie!");
   if (e.done && !S.w[id]) { S.w[id] = Date.now(); toast("Serie komplett geschaut. Wie fandest du sie?"); }
@@ -2096,12 +2225,21 @@ function pVote() {
     return head() + h1 + app + `<div class="card joinc"><h3>${web ? "Noch keine App? Mach hier mit" : inv ? "Du wurdest zu einer Runde eingeladen" : "So funktioniert es"}</h3>${inv ? `<p class="note" style="margin:0">Melde dich an oder erstelle ein kostenloses Konto, dann bist du sofort dabei.</p>` : ""}${inv ? VOTEINV : VOTEHOW}<div><button class="btn${web ? " g" : ""}" data-auth>${inv ? "Anmelden und mitmachen" : "Kostenloses Konto erstellen"}</button></div></div>` + credit;
   }
   const rs = ROOMS || [], open = rs.filter(r => r.phase != "done"), done = rs.filter(r => r.phase == "done");
-  const item = r => `<button class="card li" data-room="${r.id}">${r.winner?.p ? poster(r.winner) : av(r.n, 40)}<div class="m"><b>${esc(r.n)}</b><span>${esc(roomState(r))} · ${r.members.length == 1 ? "nur du" : r.members.length + " dabei"}</span></div>${r.todo ? `<span class="pilltag">Du bist dran</span>` : ""}</button>`;
-  return head() + h1 +
-   `<div class="card addf"><div><h3 id="nr-h">Neue Runde</h3>${rs.length ? "" : `<p class="note">Gib der Runde einen Namen, danach bekommst du einen Code und einen Link für die anderen.</p>`}</div>
+  const item = r => `<button class="card li${wide() && sheetFn == dRoom && sheetId == r.id ? " cur" : ""}" data-room="${r.id}">${r.winner?.p ? poster(r.winner) : av(r.n, 40)}<div class="m"><b>${esc(r.n)}</b><span>${esc(roomState(r))} · ${r.members.length == 1 ? "nur du" : r.members.length + " dabei"}</span></div>${r.todo ? `<span class="pilltag">Du bist dran</span>` : ""}</button>`;
+  const formsH = `<div class="card addf"><div><h3 id="nr-h">Neue Runde</h3>${rs.length ? "" : `<p class="note">Gib der Runde einen Namen, danach bekommst du einen Code und einen Link für die anderen.</p>`}</div>
     <form id="nrf" aria-labelledby="nr-h"><label class="search" for="nrn">${ic("vote",20)}<span class="sr">Name der Runde</span><input id="nrn" placeholder="Name, z. B. Samstagabend" autocomplete="off" maxlength="40" enterkeyhint="go"></label><button class="btn">${ic("plus",18)} Runde erstellen</button></form></div>
     <div class="card addf"><h3 id="rc-h">Mit Code beitreten</h3>
-    <form id="rcf" class="rcf" aria-labelledby="rc-h"><label class="search" for="rci"><span class="sr">Code der Runde</span><input id="rci" placeholder="z. B. K7M 4QP" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go"></label><button class="btn">Beitreten</button></form></div>` +
+    <form id="rcf" class="rcf" aria-labelledby="rc-h"><label class="search" for="rci"><span class="sr">Code der Runde</span><input id="rci" placeholder="z. B. K7M 4QP" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go"></label><button class="btn">Beitreten</button></form></div>`;
+  if (wide()) {
+    // PC und iPad quer: links neue Runde, Code und die Runden; rechts die geöffnete Runde, sonst die Zahlen
+    const cur = sheetFn == dRoom;
+    return head() + `<h1 class="sr">Gemeinsam abstimmen</h1><div class="md2"><div class="mdl" aria-label="Runden"><div class="sec"><div><h2>Gemeinsam abstimmen</h2><p>Der Film für heute Abend, ohne lange Diskussion</p></div></div>` + formsH +
+     (ROOMS == null ? skelList() : (open.length ? `<div class="sec"><h2>Laufende Runden</h2></div><div class="list">${open.map(item).join("")}</div>` : "") + (done.length ? `<div class="sec"><h2>Entschieden</h2></div><div class="list">${done.map(item).join("")}</div>` : "")) +
+     `</div><div class="mdr"${cur ? " inert" : ""}>` + (ROOMS == null ? "" : (rs.length ? `<div class="card mdhint">${ic("vote",26)}<div><b>Wähle links eine Runde</b><p class="note">Sie öffnet sich hier daneben. Oder erstelle links eine neue.</p></div></div>` : "") + statHtml() +
+      (rs.length ? "" : `<div class="sec"><h2>So funktioniert es</h2></div><div class="card">${VOTEHOW}</div>`)) + `</div></div>`;
+  }
+  return head() + h1 +
+   formsH +
    (ROOMS == null ? skelList() : (open.length ? `<div class="sec"><h2>Laufende Runden</h2></div><div class="list">${open.map(item).join("")}</div>` : "") +
     (done.length ? `<div class="sec"><h2>Entschieden</h2></div><div class="list">${done.map(item).join("")}</div>` : "") + statHtml() +
     (rs.length ? "" : `<div class="sec"><h2>So funktioniert es</h2></div><div class="card">${VOTEHOW}</div>`)) + credit;
@@ -2133,7 +2271,9 @@ const skelList = () => `<div class="list" aria-hidden="true">${[1, 2].map(() => 
 async function openRoom(id, fromRoute) {
   if (!ACC) { pendRoom(id); tab = "vote"; if (location.pathname != "/abstimmen") history.replaceState(null, "", "/abstimmen"); return render(); }
   if (ROOM?.id != id) { ROOM = null; RLINK = false; } RBUSY = "";
+  if (wide() && !fromRoute && tab != "vote") goTab("vote", true);   // am PC liegt die Runde neben der Liste der Runden
   open(dRoom, id, "/abstimmen/" + id, fromRoute);
+  if (wide()) render();
   const my = ++POLLN;
   const load = async first => {
     try {
@@ -2645,6 +2785,41 @@ function aiSection() {
    : `<div class="card" style="display:grid;gap:10px"><span class="note">Eine KI schaut sich an, was du gesehen und bewertet hast, und schlägt dir passende Filme und Serien mit persönlicher Begründung vor.${Object.keys(S.r).length < 3 ? " Tipp: Bewerte vorher ein paar Titel." : ""}</span>${AIR.err ? `<span style="color:var(--acc)">${esc(AIR.err)}</span>` : ""}<div><button class="btn" data-ai="go">Tipps holen</button></div></div>`);
 }
 
+/* ---------- Leiste links (PC, Mac, iPad quer) ----------
+   Die fünf Reiter sind dieselben wie am Handy (dort unten) und stehen in derselben Leiste; ab 1024 px rückt sie nach links.
+   Dazu kommen dort das Logo, „Filme“ und „Serien“ sowie die angepinnten Chats. */
+let SIDEHTML = "", CHATOPEN = null;
+function sideSync() {
+  const nav = document.querySelector("nav.tabs"), has = !!$("sbx"); if (!nav || has == wide()) return;
+  if (has) { nav.querySelector(".sbl")?.remove(); $("sbx").remove(); SIDEHTML = ""; return; }   // am Handy und iPad hoch bleibt die Reiterleiste, wie sie war
+  nav.insertAdjacentHTML("afterbegin", `<a class="sbl" href="/" data-tab="start" aria-label="Shemflix, zur Startseite"><span>shemflix</span><b>s</b><i></i></a>`);
+  nav.insertAdjacentHTML("beforeend", `<aside class="sbx" id="sbx" aria-label="Entdecken und angepinnte Chats"></aside>`);
+}
+function sideHtml() {
+  if (!wide()) return "";
+  const lk = (k, n, i) => `<a href="${TABPATH[k]}" data-tab="${k}"${tab == k ? ' class="a" aria-current="page"' : ""}>${ic(i)}<span>${n}</span></a>`;
+  const pins = !ACC ? [] : Object.keys(S.pin || {}).sort((a, b) => pinT(a) - pinT(b)).map(k => {
+    const on = c => c && sheetFn == dChat && CHATOPEN == c.id ? " a" : "";
+    if (k[0] == "f") { const f = k.slice(2), dm = dmOf(f); return FRIENDS?.includes(f) ? `<button class="sbp${on(dm)}" data-dm="${esc(f)}">${av(f, 32)}<span class="m"><b>${esc(f)}</b><span>${dm?.last ? esc(dmTxt(dm.last)) : "Tippen zum Schreiben"}</span></span></button>` : ""; }
+    const c = (CHATL || []).find(c => !c.dm && c.id == k.slice(2)); return c ? `<button class="sbp${on(c)}" data-chat="${esc(c.id)}">${chatAv(c, 32)}<span class="m"><b>${esc(chatName(c))}</b><span>${esc(lastTxt(c.last))}</span></span></button>` : "";
+  }).filter(Boolean);
+  return `<p class="sbh">Entdecken</p>${lk("movies", "Filme", "clap")}${lk("series", "Serien", "tv")}` + (pins.length ? `<p class="sbh">Angepinnt</p>${pins.join("")}` : "");
+}
+/* Fenster auf großen Bildschirmen:
+   „pg“ = Titel und Personen füllen die Fläche neben der Leiste wie eine eigene Seite (ab 760 px, darunter bleibt das Fenster von unten).
+   „md“ = Chat (Reiter Freunde) und Abstimmungsrunde (Reiter Abstimmen) liegen rechts neben ihrer Liste, die Liste bleibt bedienbar (ab 1024 px).
+   Alles andere bleibt ein Fenster in der Mitte. */
+const sheetKind = () => !sheetFn ? "" : wide() && (sheetFn == dChat && tab == "friends" || sheetFn == dRoom && tab == "vote") ? "md" : tabl() && (isTitle(sheetId) || sheetFn == dPerson) ? "pg" : "";
+function shellSync() {
+  const k = sheetKind(), sh = $("sheet"), side = !!k && wide();
+  sh.classList.toggle("pg", k == "pg"); sh.classList.toggle("md", k == "md");
+  $("app").inert = !!sheetFn && k != "md";
+  document.querySelector("nav.tabs").inert = !!sheetFn && !side;   // die Leiste links bleibt neben Seiten-Fenstern bedienbar
+  $("pane").setAttribute("aria-modal", side ? "false" : "true");
+}
+// Seiten mit Liste links und Inhalt rechts (Freunde, Abstimmen): Die Spalten scrollen einzeln, die Seite selbst steht still.
+const twoPane = () => wide() && !!ACC && (tab == "friends" || tab == "vote");
+
 /* ---------- Rendern ---------- */
 const TABS = [["start","Start","home"],["search","Suche","search"],["lists","Bibliothek","list"],["friends","Freunde","chat"],["vote","Abstimmen","vote"]];
 const PAGES = {start:pStart, search:pSearch, lists:pLists, friends:pFriends, vote:pVote, movies:pMovies, series:pSeries, all:pAll};
@@ -2752,20 +2927,22 @@ function renderPage() {
   const key = tab + "|" + (tab == "all" ? LISTK : ""), rows = key == PAGEKEY ? [...$("app").querySelectorAll(".row,.chips")].map(r => r.scrollLeft) : null;
   PAGEKEY = key;
   const fsel = rows && $("app").contains(document.activeElement) ? selOf(document.activeElement) : null;   // Tastatur-Fokus merken
+  $("app").classList.toggle("two", twoPane());
   paint($("app"), PAGES[tab]() + foot(), !rows);
   if (fsel && !sheetFn && !$("app").contains(document.activeElement)) { try { $("app").querySelector(fsel)?.focus({preventScroll:true}); } catch (e) {} }
   if (rows?.some(Boolean)) { const now = $("app").querySelectorAll(".row,.chips"); if (now.length == rows.length) now.forEach((r, i) => { if (rows[i]) r.scrollLeft = rows[i]; }); }
   if (keep && $("q") && $("q") != keep) { $("q").replaceWith(keep); if (f) keep.focus({preventScroll:true}); }
   if (keepA && $(aid) && $(aid) != keepA) { $(aid).replaceWith(keepA); if (fa) keepA.focus({preventScroll:true}); }
-  const bt = baseTab();
+  const bt = wide() && (tab == "movies" || tab == "series") ? "" : baseTab();   // links haben Filme und Serien einen eigenen Eintrag
   const th = TABS.map(t => `<a href="${TABPATH[t[0]]}" data-tab="${t[0]}"${t[0] == bt ? ' class="a" aria-current="page"' : ""}>${ic(t[2])}<span>${t[1]}</span>${t[0] == "friends" && (REQ.incoming?.length || 0) + GINV.length ? `<i class="badge" aria-label="${(REQ.incoming?.length || 0) + GINV.length} offene Anfragen und Einladungen">${(REQ.incoming?.length || 0) + GINV.length}</i>` : ""}${t[0] == "lists" && ACC && SLINV.length ? `<i class="badge" aria-label="${SLINV.length} ${SLINV.length == 1 ? "Einladung" : "Einladungen"} zu gemeinsamen Listen">${SLINV.length}</i>` : ""}${t[0] == "vote" && ROOMS?.some(r => r.todo) ? `<i class="badge" aria-label="${ROOMS.filter(r => r.todo).length} Runden warten auf dich">${ROOMS.filter(r => r.todo).length}</i>` : ""}</a>`).join("");
   if (th != TABHTML) $("tabs").innerHTML = TABHTML = th;
+  sideSync(); const sx = sideHtml(); if (sx != SIDEHTML && $("sbx")) paint($("sbx"), SIDEHTML = sx);
   if (f && $("q") && document.activeElement != $("q")) { const e = $("q"); e.focus({preventScroll:true}); e.setSelectionRange(e.value.length, e.value.length); }
   if (!sheetFn) { const T = tab == "all" ? [((LD[LISTK] || MINE[LISTK])?.t || "Liste") + " - Shemflix", LD[LISTK]?.sub] : TITLES[tab] || TITLES.start; setMeta(T[0], T[1]); }
   if (scrollY != y) scrollTo(0, y);
   if (AFTER && !DONOR) AFTER();
 }
-const refreshSheet = () => { if (sheetFn == dChat && CHAT && $("chatbody")) { paint($("chatbody"), chatBody(CHAT)); const h = $("chhead"), n = chatHead(CHAT); if (h && h.dataset.v != n) { const fo = h.contains(document.activeElement) ? selOf(document.activeElement) : null; h.innerHTML = n; h.dataset.v = n; if (fo) h.querySelector(fo)?.focus({preventScroll:true}); } return; } if (sheetFn) { const p = $("pane"), t = p.scrollTop, a = document.activeElement, sel = p.contains(a) ? selOf(a) : null, ty = sel && /^(TEXTAREA|INPUT)$/.test(a.tagName) && typeof a.selectionStart == "number" ? [a.value, a.selectionStart, a.selectionEnd] : null; paint(p, sheetFn()); p.scrollTop = t; const h = p.querySelector("h1,h2")?.textContent.trim(); if (h) p.setAttribute("aria-label", h);
+const refreshSheet = () => { if (sheetFn == dChat && CHAT && $("chatbody")) { if (!!$("chside") != (MQX.matches && !CHAT.dm && sheetKind() == "md")) { $("pane").innerHTML = dChat(); return; } paint($("chatbody"), chatBody(CHAT)); if ($("chside")) paint($("chside"), ginfoBody()); const h = $("chhead"), n = chatHead(CHAT); if (h && h.dataset.v != n) { const fo = h.contains(document.activeElement) ? selOf(document.activeElement) : null; h.innerHTML = n; h.dataset.v = n; if (fo) h.querySelector(fo)?.focus({preventScroll:true}); } return; } if (sheetFn) { const p = $("pane"), t = p.scrollTop, a = document.activeElement, sel = p.contains(a) ? selOf(a) : null, ty = sel && /^(TEXTAREA|INPUT)$/.test(a.tagName) && typeof a.selectionStart == "number" ? [a.value, a.selectionStart, a.selectionEnd] : null; paint(p, sheetFn()); p.scrollTop = t; const h = p.querySelector("h1,h2")?.textContent.trim(); if (h) p.setAttribute("aria-label", h);
   // Wer gerade tippt, behält Text und Schreibmarke, auch wenn währenddessen Daten nachkommen und das Fenster neu gezeichnet wird.
   if (sel && !p.contains(document.activeElement)) { const n = p.querySelector(sel); n?.focus({preventScroll:true}); if (n && ty) try { if (n.value != ty[0]) n.value = ty[0]; n.setSelectionRange(ty[1], ty[2]); } catch {} } } };
 // Fenster öffnen: eigener Eintrag im Browser-Verlauf (Zurück schließt es), Fokus ins Fenster, Rest der Seite gesperrt.
@@ -2776,7 +2953,7 @@ const selOf = el => { if (!el || el == document.body || !el.closest) return null
    VIEWS merkt je Eintrag, was zu sehen war und wie weit gescrollt. Nach einem Neuladen ist es leer, dann zählt die Adresse. */
 const VIEWS = new Map(), PREV = new Map();   // PREV: welcher Eintrag liegt darunter
 const isTitle = id => /^[mt]\d+$/.test(id || "");
-const snap = () => ({fn:sheetFn, id:sheetId, n:DEPTH, y:$("pane").scrollTop, person:PERSON, prof:PROF, th:TH, chat:sheetFn == dChat ? CHAT?.id : null});
+const snap = () => ({fn:sheetFn, id:sheetId, n:DEPTH, y:$("pane").scrollTop, person:PERSON, prof:PROF, th:TH, chat:sheetFn == dChat ? CHAT?.id : null, tab, lk:LISTK});
 const keepView = () => { if (sheetFn && VKEY) VIEWS.set(VKEY, snap()); };
 // up: eigener Schritt über dem offenen Fenster. Von Titeln und Personen aus gilt das immer, damit z. B. „Konto erstellen“ dorthin zurückführt.
 function open(fn, id, path, fromRoute, up) {
@@ -2791,11 +2968,10 @@ function open(fn, id, path, fromRoute, up) {
     else if (!push && PREV.has(st.k)) PREV.set(k, PREV.get(st.k));
   }
   VKEY = history.state.k; DEPTH = history.state.n || 1;
-  $("app").inert = true; document.querySelector("nav.tabs").inert = true;
   _open(fn, id);
   const p = $("pane"); p.setAttribute("aria-label", p.querySelector("h1,h2")?.textContent.trim() || "Fenster"); p.focus({preventScroll:true});
 }
-function _open(fn, id) { if (FLING) unfling(); TRON = null; clearTimeout(closeT); $("sheet").classList.remove("closing"); const full = fn == dChat, sh = $("sheet"); if (full != sh.classList.contains("full")) { sh.classList.toggle("full", full); $("pane").style.animation = "none"; $("pane").offsetHeight; $("pane").style.animation = ""; } sheetFn = fn; sheetId = id || null;
+function _open(fn, id) { if (FLING) unfling(); TRON = null; clearTimeout(closeT); $("sheet").classList.remove("closing"); const full = fn == dChat, sh = $("sheet"); if (full != sh.classList.contains("full")) { sh.classList.toggle("full", full); $("pane").style.animation = "none"; $("pane").offsetHeight; $("pane").style.animation = ""; } sheetFn = fn; sheetId = id || null; shellSync();
   // Lag die vorige Ansicht beim Wischen schon darunter, wandert sie samt geladenen Bildern nach oben (sonst flackert es)
   if (UNDER?.k == VKEY && UNDER.k) { $("pane").replaceChildren(...UNDER.el.childNodes); paint($("pane"), fn()); } else $("pane").innerHTML = fn();
   unUnder();
@@ -2831,9 +3007,9 @@ function doClose(quiet) {   // quiet: Der Aufrufer zeichnet gleich selbst
   COLD = false;
   const sh = $("sheet"); if (!sh.classList.contains("o")) return quiet || render();
   clearTimeout(closeT);
-  if (FLING) { sh.classList.remove("o", "full", "closing"); unfling(); return quiet || render(); }   // schon aus dem Bild gewischt: keine zweite Bewegung
+  if (FLING) { sh.classList.remove("o", "full", "closing", "pg", "md"); unfling(); return quiet || render(); }   // schon aus dem Bild gewischt: keine zweite Bewegung
   sh.classList.add("closing");
-  closeT = setTimeout(() => { sh.classList.remove("o", "full", "closing"); }, 170);
+  closeT = setTimeout(() => { sh.classList.remove("o", "full", "closing", "pg", "md"); }, 170);
   if (!quiet) render();
 }
 const keep = id => { const m = meta(id); if (m) remember(m); };
@@ -2842,6 +3018,7 @@ const upd = () => { save(); render(); refreshSheet(); };
 // Tab wechseln (mit eigener Adresse)
 function goTab(t, quiet) {
   if (!PAGES[t] || t == "all") t = "start";
+  if (sheetFn && wide()) keepView();   // neben einem offenen Titel oder Chat gewechselt: „Zurück“ findet ihn wieder
   doClose(true); tab = t;
   if (!atPath()) history.pushState(null, "", curPath());
   if (t == "friends") loadSocial();
@@ -2861,6 +3038,8 @@ function showDetail(id, fromRoute) {
 // Vorige Ansicht wieder zeigen, so wie sie verlassen wurde
 function showView(v) {
   PERSON = v.person; PROF = v.prof; TH = v.th;
+  // Am PC kann man neben einem offenen Titel oder Chat den Reiter wechseln: „Zurück“ holt dann auch den Reiter von damals wieder
+  if (wide() && v.tab && PAGES[v.tab] && (v.tab != tab || v.tab == "all" && v.lk != LISTK)) { tab = v.tab; LISTK = v.lk; render(); }
   const y = () => { $("pane").scrollTop = v.y; };
   if (v.chat) return openChat(v.chat, true);
   if (v.fn == dRoom) { openRoom(v.id, true); return y(); }
@@ -2889,6 +3068,11 @@ function route() {
   syncSearchUrl();
 }
 addEventListener("popstate", route);
+// Wechselt die Breite über eine der Grenzen (Fenster ziehen, iPad drehen), wird alles für die neue Breite neu aufgebaut
+for (const m of [MQT, MQW, MQX]) m.addEventListener("change", () => {
+  if (sheetFn) { shellSync(); const p = $("pane"), y = p.scrollTop, t = $("cm")?.value; paint(p, sheetFn()); p.scrollTop = y; if (t && $("cm")) $("cm").value = t; }
+  PAGEKEY = ""; renderPage();
+});
 document.addEventListener("click", e => {
   const b = e.target.closest("button,a[data-open],a[data-tab],a[data-all],a[data-genre],[data-close],[data-closeall]"); if (!b) return; const d = b.dataset;
   if (b.tagName == "A") { if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return; e.preventDefault(); }
@@ -2942,6 +3126,8 @@ document.addEventListener("click", e => {
   if (d.vote) { const i = +d.vote, cur = CHAT.msgs[i].v?.[ACC.name], v = cur == +d.v ? 0 : +d.v; CHAT.msgs[i].v = {...CHAT.msgs[i].v, [ACC.name]:v}; if (!v) delete CHAT.msgs[i].v[ACC.name]; refreshSheet(); srv("vote", {id:CHAT.id, i, v}).then(r => chatSet(r.chat)).catch(e => toast(e.message)); return; }
   if (d.trailer) { TRON = d.trailer; return refreshSheet(); }
   if (d.ep) return stepEp(d.ep, d.d == "season" ? "season" : +d.d);
+  // „Weiterschauen“ am PC: nächste Folge abhaken, ohne den Titel zu öffnen (die Staffeln werden dafür einmal geholt)
+  if (d.epnext) { const id = d.epnext; b.disabled = true; Promise.resolve(DET[id] && !DET[id]._err ? 0 : loadDetail(id)).then(() => { const was = S.ep[id]?.n || 0; if (DET[id]?.seasons) stepEp(id, 1); const e = S.ep[id]; if (e && e.n > was) { if (!e.done) toast(`Staffel ${e.s}, Folge ${e.e} abgehakt`, () => stepEp(id, -1)); } else { toast(DET[id]?.seasons ? "Du bist auf dem neuesten Stand. Eine weitere Folge gibt es noch nicht." : "Das hat gerade nicht geklappt. Bitte versuch es noch einmal."); render(); } }); return; }
   if (d.sst) { const id = d.id; S.st = S.st || {}; if (S.st[id] == d.sst) delete S.st[id]; else S.st[id] = d.sst; return upd(); }
   if (d.sropen) { SROPEN = SROPEN == d.sropen ? null : d.sropen; return refreshSheet(); }
   if (d.srate) { const id = d.srate, n = +d.n; keep(id); S.sr = S.sr || {}; const o = S.sr[id] = S.sr[id] || {}, c = o[d.s] || 0, v = c == n ? n - .5 : c == n - .5 ? 0 : n; if (v) o[d.s] = v; else delete o[d.s]; if (!Object.keys(o).length) delete S.sr[id]; return upd(); }
@@ -2993,7 +3179,11 @@ document.addEventListener("click", e => {
   if ("frqx" in d) { e.preventDefault(); FRQ = ""; render(); $("frq")?.focus(); return; }
   if ("frall" in d) { FRALL = !FRALL; return render(); }
   if ("grall" in d) { GRALL = !GRALL; return render(); }
-  if ("toaddf" in d) { $("addf")?.scrollIntoView({block:"center", behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); $("afn")?.focus({preventScroll:true}); return; }
+  if ("toaddf" in d) {
+    const go = () => { $("addf")?.scrollIntoView({block:"center", behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); $("afn")?.focus({preventScroll:true}); };
+    if (sheetFn && sheetKind() == "md") { close(); setTimeout(go, 260); } else go();   // am PC liegt das Feld unter dem offenen Chat: erst den Chat schließen
+    return;
+  }
   if (d.pin) { const on = !pinT(d.pin); S.pin = {...(S.pin || {})}; if (on) S.pin[d.pin] = Date.now(); else delete S.pin[d.pin]; save(); render(); toast(on ? `${d.n} ist oben angepinnt` : `${d.n} ist nicht mehr angepinnt`); return; }
   if (d.dm) { srv("dm", {name:d.dm}).then(r => { if (!CHATL?.some(c => c.id == r.chat.id)) CHATL = [r.chat, ...(CHATL || [])]; openChat(r.chat.id); }).catch(e => toast(e.message)); return; }
   if ("avdel" in d) { srv("setAvatar", {img:""}).then(() => { AVV = String(Date.now()); try { localStorage.setItem("shemflix_avv", AVV); } catch (e) {} AVOFF.add(ACC.name); toast("Profilbild entfernt"); refreshSheet(); render(); }).catch(e => toast(e.message)); return; }
@@ -3021,7 +3211,7 @@ document.addEventListener("click", e => {
   if ("priv" in d) {
     if (!ACC || PRIVBUSY) return;
     if (!synced) return toast("Einen Moment, dein Konto wird noch geladen.");
-    const was = !!S.priv, set = v => { if (v) S.priv = 1; else delete S.priv; keepBase(); try { localStorage.setItem("kinoabend2", JSON.stringify(S)); } catch (e) {} PROF = ownProfile(); refreshSheet(); };
+    const was = !!S.priv, set = v => { if (v) S.priv = 1; else delete S.priv; keepBase(); try { localStorage.setItem("kinoabend2", JSON.stringify(S)); } catch (e) {} PROF = ownProfile(); refreshSheet(); if (!sheetFn) render(); };
     PRIVBUSY = true; set(!was); clearTimeout(putT);
     putNow().then(() => toast(was ? "Freunde sehen dein Profil wieder" : "Dein Profil ist jetzt privat")).catch(() => { set(was); toast("Das hat nicht geklappt. Bitte prüfe deine Verbindung und versuch es noch einmal."); }).finally(() => { PRIVBUSY = false; });
     return;
@@ -3032,7 +3222,9 @@ document.addEventListener("click", e => {
   if ("newchat" in d) { if (!FRIENDS?.length) return toast("Füge zuerst Freunde hinzu"); NCIMG = ""; NCNAME = ""; NCPICK = []; open(dNewChat); return; }
   if (d.pick) { NCPICK = tog(NCPICK, d.pick); if ($("ncn")) NCNAME = $("ncn").value; if ($("egn")) NCNAME = $("egn").value; if ($("nl")) NLNAME = $("nl").value; return refreshSheet(); }
   if ("mkchat" in d) { if (!NCPICK.length) return toast("Wähle mindestens einen Freund aus"); const k = NCPICK.length; srv("newChat", {n:$("ncn").value, members:NCPICK, img:NCIMG}).then(r => { CHATL = [r.chat, ...(CHATL || [])]; NCIMG = ""; NCNAME = ""; NCPICK = []; openChat(r.chat.id); toast(k == 1 ? "Gruppe erstellt, Einladung ist verschickt" : "Gruppe erstellt, Einladungen sind verschickt"); }).catch(e => toast(e.message)); return; }
-  if ("ginfo" in d || "editgrp" in d) { if (!CHAT || CHAT.dm) return; NCIMG = CHAT.img || ""; NCNAME = CHAT.n; NCPICK = []; GEDIT = false; clearInterval(pollT); open(dGroupInfo); const gid = CHAT.id; srv("chat", {id:gid}).then(r => { if (sheetFn == dGroupInfo && CHAT?.id == gid && JSON.stringify(r.chat) != JSON.stringify(CHAT)) { CHAT = r.chat; refreshSheet(); } }).catch(() => {}); return; }
+  if ("ginfo" in d || "editgrp" in d) { if (!CHAT || CHAT.dm) return;
+    if ($("chside")) { if ("editgrp" in d && !GEDIT) { GEDIT = true; NCIMG = CHAT.img || ""; NCNAME = CHAT.n; refreshSheet(); } $("chside").scrollTop = 0; return; }   // am PC steht die Gruppen-Info schon neben dem Chat
+    NCIMG = CHAT.img || ""; NCNAME = CHAT.n; NCPICK = []; GEDIT = false; clearInterval(pollT); open(dGroupInfo); const gid = CHAT.id; srv("chat", {id:gid}).then(r => { if (sheetFn == dGroupInfo && CHAT?.id == gid && JSON.stringify(r.chat) != JSON.stringify(CHAT)) { CHAT = r.chat; refreshSheet(); } }).catch(() => {}); return; }
   if ("backchat" in d) return openChat(CHAT.id);
   if ("gedit" in d) { GEDIT = !GEDIT; if (GEDIT) { NCIMG = CHAT.img || ""; NCNAME = CHAT.n; } return refreshSheet(); }
   if ("savegrp" in d) { srv("updateChat", {id:CHAT.id, n:$("egn").value, img:NCIMG}).then(r => { CHAT = r.chat; GEDIT = false; const l = S.lists.find(l => l.id == "grp_" + r.chat.id); if (l) { groupList(r.chat); save(); } toast("Gespeichert"); loadSocial(); }).catch(e => toast(e.message)); return; }
@@ -3103,7 +3295,7 @@ document.addEventListener("click", e => {
   if (d.recun) return recUn(d.recun);
   if ("recreset" in d) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich alles zurücksetzen?"; return; } return recReset(); }
   if (d.follow) {
-    const p = d.follow, P = PERSON && PERSON.id == p ? PERSON : null, old = S.fp?.[p]; S.fp = S.fp || {};
+    const p = d.follow, P = PERSON && PERSON.id == p ? PERSON : d.n ? {name:d.n, profile_path:d.pp || "", known_for_department:d.dep || ""} : null, old = S.fp?.[p]; S.fp = S.fp || {};
     if (old) { delete S.fp[p]; toast("Du folgst " + old.n + " nicht mehr", () => { S.fp[p] = old; H.recsDirty = true; upd(); }); }
     else {
       if (!P) return;
@@ -3362,7 +3554,7 @@ navigator.serviceWorker?.addEventListener("message", e => { if (e.data?.open) op
       if (!e.cancelable) { g = null; return; }   // der Browser scrollt schon selbst
       if (dx * dx + dy * dy < 64) return;
       if (g.side && dx > Math.abs(dy) * 1.2 && !(g.row?.scrollLeft > 2)) { g.dir = "x"; if (!g.full && DEPTH > 1) under(); }
-      else if (!g.full && g.top && dy > Math.abs(dx)) g.dir = "y";
+      else if (!g.full && g.top && dy > Math.abs(dx) && !sheetKind()) g.dir = "y";   // nach unten wegziehen nur bei Fenstern, nicht bei ganzen Seiten
       else { g = null; return; }
       g.x = t.clientX; g.y = t.clientY; g.t = e.timeStamp; pane.style.transition = "none";
     }
@@ -3429,7 +3621,7 @@ navigator.serviceWorker?.addEventListener("message", e => { if (e.data?.open) op
   document.addEventListener("touchstart", e => {
     if (anim) settle(anim.to);   // läuft noch ein Übergang: sofort fertig machen, dann geht das nächste Wischen direkt los
     s = null;
-    if (sheetFn || e.touches.length != 1 || innerWidth >= 900) return;
+    if (sheetFn || e.touches.length != 1 || wide()) return;
     const t = e.touches[0];
     if (t.clientX < 24 || t.clientX > innerWidth - 24 || e.target.closest?.("nav.tabs,.sheet,.toast,input,textarea,select")) return;
     const sc = e.target.closest?.(".row,.chips");
