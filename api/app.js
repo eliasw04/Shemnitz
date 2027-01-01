@@ -975,7 +975,7 @@ const A = {
     for (const r of await Promise.all(roomIds.map(roomLoad))) if (r && r.members.includes(u)) await roomDrop(r, u);
     cmds.push(["DEL", "rooms:" + u]);
     const day = new Date().toISOString().slice(0, 10);
-    cmds.push(["DEL", "friends:" + u, "req:" + u, "sent:" + u, "chats:" + u, "ginv:" + u, "so:" + u, "rstat:" + u, "block:" + u, "blockedby:" + u, "slists:" + u, "linv:" + u, "state:" + u, "push:" + u, "avatar:" + u, "ai:" + u, `ailimit:${u}:${day}`, `implimit:${u}:${day}`],
+    cmds.push(["DEL", "friends:" + u, "req:" + u, "sent:" + u, "chats:" + u, "ginv:" + u, "so:" + u, "rstat:" + u, "block:" + u, "blockedby:" + u, "slists:" + u, "linv:" + u, "state:" + u, "push:" + u, "avatar:" + u, "ai:" + u, "aih:" + u, `ailimit:${u}:${day}`, `implimit:${u}:${day}`],
       // Der Name wird sofort wieder frei (Elias' Wunsch). Eine frühere Sperre ("gone:") wird mit aufgeräumt.
       ["SREM", "users", u], ["DEL", "user:" + u, "gone:" + u]);
     await redis(...cmds);
