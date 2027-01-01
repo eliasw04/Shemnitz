@@ -3162,7 +3162,7 @@ async function aiAsk(body) {
 }
 function aiTake(A, j) {
   if (!j?.items?.length || j.t <= (A.data?.t || 0)) return false;   // nichts Neueres (auch wenn eine ältere Antwort später eintrifft)
-  A.data = j; A.err = ""; j.items.forEach(x => { DETmeta(x.m); if (!REC[x.m.id]) REC[x.m.id] = {why:x.why, ai:1}; });
+  A.data = j; A.err = ""; j.items.forEach(x => { DETmeta(x.m); if (!REC[x.m.id] || REC[x.m.id].ai) REC[x.m.id] = {why:x.why, ai:1}; });
   return true;
 }
 // Ein Abruf dauert 20 bis 40 Sekunden. Wer die App dabei schließt, verliert nichts: Der Server rechnet zu Ende und speichert die Tipps.

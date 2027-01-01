@@ -73,6 +73,7 @@ function profile(s, feed, hist) {
   if (hist.length) lines.push("Schon vorgeschlagen (nicht noch einmal nennen):\n" + hist.map(h => h.t).join("; "));
   return lines.join("\n\n");
 }
+const bornOf = async u => (await getJSON("user:" + u))?.created;   // wann das Konto angelegt wurde
 const label = m => m.t + (m.y ? ` (${m.y})` : "") + (m.k == "tv" ? " [Serie]" : "");
 
 async function resolve(p) {
@@ -108,7 +109,7 @@ export default async function handler(req, res) {
     // Gespeicherte Tipps: nur nachsehen (cachedOnly) oder „Tipps holen“, obwohl schon welche da sind. Beides kostet nichts.
     const cached = await getJSON("ai:" + u);
     if (b.cachedOnly || (cached?.out?.items?.length && !b.fresh)) return res.status(200).json(cached?.out || { items: null });
-    const s = (await getJSON("state:" + u)) || {};
+    const [s, born] = [(await getJSON("state:" + u)) || {}, await bornOf(u)];
 
     // Freunde-Favoriten als Zusatzinfo
     const fr = (await one("SMEMBERS", "friends:" + u)) || [];
@@ -146,15 +147,18 @@ export default async function handler(req, res) {
     const old = new Set(hist.map(h => h.i).filter(Boolean)), seen = new Set();
     const got = await Promise.all(data.picks.slice(0, 14).map(async p => ({ p, m: await resolve(p).catch(() => null) })));
     const uniq = got.filter(({ m }) => m && !known.has(m.id) && !old.has(m.id) && !seen.has(m.id) && seen.add(m.id)).map(({ p, m }) => ({ m, why: String(p.reason).slice(0, 400) }));
+    // Der Abruf dauert bis zu einer Minute: Wurde das Konto inzwischen gelöscht (oder der Name neu vergeben), wird nichts mehr gespeichert
+    if (await bornOf(u) !== born) throw new Fail("Dieses Konto gibt es nicht mehr.", 401);
     // Alles Genannte merken, auch was wegfiel (schon gesehen, nicht gefunden): Sonst nennt die KI es beim nächsten Mal wieder
     const names = new Set(), next = [...got.map(({ p, m }) => m ? { i: m.id, t: label(m) } : { i: "", t: label({ t: String(p.title).slice(0, 120), y: p.year, k: p.type }) }), ...hist]
       .filter(h => !names.has(h.i || h.t) && names.add(h.i || h.t)).slice(0, HIST_MAX);
     // (ist TMDB gerade gar nicht erreichbar, zählt nichts als vorgeschlagen)
-    if (got.some(x => x.m)) await one("SET", "aih:" + u, JSON.stringify(next), "EX", HIST_D * 86400);
-    if (!uniq.length) throw new Fail("Diesmal war nichts Neues dabei. Bitte nochmal versuchen.", 502);
+    const remember = got.some(x => x.m) ? [["SET", "aih:" + u, JSON.stringify(next), "EX", HIST_D * 86400]] : [];
+    if (!uniq.length) { if (remember.length) await redis(...remember); throw new Fail("Diesmal war nichts Neues dabei. Bitte nochmal versuchen.", 502); }
 
     const out = { intro: String(data.intro || "").slice(0, 300), items: uniq, t: Date.now() };
-    await one("SET", "ai:" + u, JSON.stringify({ out }), "EX", CACHE_D * 86400);
+    // Tipps und Merkliste in einer Anfrage: Schlägt das Speichern fehl, gilt auch nichts als vorgeschlagen
+    await redis(["SET", "ai:" + u, JSON.stringify({ out }), "EX", CACHE_D * 86400], ...remember);
     res.status(200).json(out);
   } catch (e) {
     const known = e instanceof Fail;
