@@ -28,7 +28,7 @@ async function srv(action, data = {}, opt = {}) {
   if (!r.ok) throw new Error(j.error || "Fehler");
   return j;
 }
-function setAcc(a) { ACC = a; synced = false; clearTimeout(putT); putT = null; REV = undefined; setBase(null); FRIENDS = CHATL = FEED = SL = ROOMS = RSTAT = null; SO = {}; BLOCKS = []; ADMIN = false; SLINV = []; try { a ? localStorage.setItem("shemflix_auth", JSON.stringify(a)) : localStorage.removeItem("shemflix_auth"); } catch (e) {} }
+function setAcc(a) { ACC = a; synced = false; clearTimeout(putT); putT = null; REV = undefined; setBase(null); FRIENDS = CHATL = FEED = SL = ROOMS = RSTAT = null; AIR = aiNew(); SO = {}; BLOCKS = []; ADMIN = false; SLINV = []; try { a ? localStorage.setItem("shemflix_auth", JSON.stringify(a)) : localStorage.removeItem("shemflix_auth"); } catch (e) {} }
 const COLS = ["#8a6f55","#6b7254","#a0826d","#5c4636","#9c8463","#7d6b5d","#7f7a5c","#6e5a4a"];
 const col = n => COLS[[...n].reduce((a, c) => a + c.charCodeAt(0), 0) % COLS.length];
 // Profilbild: Anfangsbuchstabe als Hintergrund, eigenes Bild (falls vorhanden) darüber
@@ -117,6 +117,7 @@ async function syncDown() {
 }
 async function loadSocial() {
   if (!ACC) return;
+  aiCheck();
   try {
     const [f, c, fd, rq, sl] = await Promise.all([srv("friends"), srv("chats"), srv("feed"), srv("requests").catch(() => ({incoming:[], sent:[]})), srv("slists").catch(() => null)]);
     FRIENDS = f.friends; BLOCKS = f.blocks || []; ADMIN = !!f.admin; REQ = rq; CHATL = c.chats; GINV = c.invites || []; FEED = fd.items;
@@ -124,7 +125,6 @@ async function loadSocial() {
     for (const k of Object.keys(SO)) if (k.startsWith(ACC.name + "|")) delete SO[k];
     for (const [tg, st] of Object.entries(fd.mine || {})) soPut(ACC.name, tg, st);
     if (sl) slSet(sl);
-    if (!AIR.data) loadAI(false, true);
   } catch (e) { FRIENDS = FRIENDS || []; CHATL = CHATL || []; FEED = FEED || []; }
   renderSoon(); refreshSheet();
 }
@@ -1049,20 +1049,44 @@ function prTail() {
   return h + prSkel(PR.busy ? Math.min(PR.tw - rows.length, 3) : 0) + prMark(3);
 }
 
+// Großer Titel oben („Für dich“): jeden Tag ein anderer. Genommen wird die beste Empfehlung, die dort noch nicht stand; waren alle schon
+// dran, die am längsten zurückliegende. S.hh = {Tag: Titel} merkt sich das im Konto, damit Handy und PC am selben Tag denselben zeigen.
+// Mit dem Umschalter „Filme“ oder „Serien“ gilt die Wahl je Art (Tag + "m" oder "t"), außer der Titel des Tages passt schon.
+let HERO = null;
+const HHMAX = 60;
+function heroPick(recs) {
+  const d = isoDay(Date.now()), key = d + (RECK ? RECK[0] : ""), fits = r => r && r.m.b && (!RECK || r.m.k == RECK) && !recSkip(r.m.id);
+  if (HERO && HERO.d == d && (HERO.key == key || !HERO.key.slice(10)) && fits(HERO.r)) return HERO.r;
+  // Kurz auf den Abgleich mit dem Konto warten: Vielleicht hat ein anderes Gerät den Titel für heute schon gewählt
+  if (ACC && !synced && performance.now() < 4000) { if (!heroPick.t) heroPick.t = setTimeout(renderSoon, Math.max(50, 4050 - performance.now())); return null; }
+  const hh = S.hh || {}, find = id => id && (recs.find(r => r.m.id == id) || RECBEST.get(id)), L = recs.filter(fits);
+  let r = [hh[d], hh[key]].map(find).find(fits);
+  if (!r) {
+    if (!L.length) return recs[0] || null;   // keine Empfehlung mit großem Bild
+    const last = {}; for (const [k, id] of Object.entries(hh)) if (k.slice(0, 10) != d && (last[id] || "") < k) last[id] = k;
+    r = L.find(x => !last[x.m.id]) || [...L].sort((a, b) => last[a.m.id] < last[b.m.id] ? -1 : 1)[0];
+    const keys = Object.keys(hh).sort().slice(-(HHMAX - 1)); S.hh = Object.fromEntries(keys.map(k => [k, hh[k]])); S.hh[key] = r.m.id;
+    setTimeout(save);   // nicht mitten im Zeichnen speichern
+  }
+  HERO = {d, key:hh[d] == r.m.id ? d : key, r};
+  return r;
+}
+
 function pStart() {
   const seen = Object.keys(S.w).length, nR = Object.keys(S.r).length, pers = PERS();
   const recsRow = pers ? recRow() : null, recs = pers ? (recsRow?.length ? recsRow : H.recs) : null, nF = favAll().length;
   if (!pers) loadRow("angesagt");
-  const hero = recs?.find(r => r.m.b)?.m || ROWS.angesagt?.items?.find(m => m.b) || recs?.[0]?.m || ROWS.angesagt?.items?.[0];
+  // Solange die Empfehlungen noch laden, steht oben ein Platzhalter und nicht kurz ein fremder Titel
+  const heroR = recs?.length ? heroPick(recs) : null, heroT = ROWS.angesagt?.items, hero = heroR ? heroR.m : pers && !H.err && (!recs || recs.length) ? null : heroT?.find(m => m.b) || heroT?.[0];
   const skip = new Set(hero ? [hero.id] : []);
   PRSKI = PR.i - (PR.busy ? 1 : 0);
   PRHIDE = new Set(pers ? [...skip, ...(recsRow || []).filter(r => !skip.has(r.m.id)).slice(0, 12).map(r => r.m.id)] : []);
   const fr = FEED?.filter(it => it.r >= 4) || [], rvs = ACC ? (FEED || []).filter(it => (it.x || it.l) && !hid(it.f, it.id)) : [];
   const cont = watching().filter(([id]) => !S.st?.[id]);
   const pill = seen ? `<span class="pill">${ic("eye",16)} ${seen} gesehen</span>` : "", h1 = `<h1 class="sr">Shemflix: Filme und Serien gemeinsam entdecken</h1>`;
-  const W = wide(), heroWhy = W && pers && hero ? recs?.find(r => r.m.id == hero.id)?.why || "" : "";   // am PC steht unter dem großen Titel, warum er empfohlen wird
-  const heroH = (hero ? `<section class="hero" aria-labelledby="hero-t"><div class="bg${COLD && sheetFn ? " skelh" : ""}">${COLD && sheetFn ? "" : hero.b ? `<img src="${IMG}w1280${esc(hero.b)}" srcset="${IMG}w780${esc(hero.b)} 780w, ${IMG}w1280${esc(hero.b)} 1280w" sizes="(min-width:1100px) 1068px, 100vw" alt="" fetchpriority="high" decoding="async">` : art(hero)}</div><div class="in"><p class="tag">${pers ? "Für dich" : "Gerade angesagt"} · ${esc([hero.y, kindName(hero)].filter(Boolean).join(" · "))}${hero.v ? " · " + scoreTxt(hero.v) : ""}</p><h2 id="hero-t"><a class="herol" href="${hrefOf(hero)}" data-open="${hero.id}">${esc(hero.t)}</a></h2><p>${esc(cut(hero.s || "", 200))}</p>${heroWhy ? `<p class="hwhy">${ic("heart",14)} ${esc(heroWhy)}</p>` : ""}<div class="btns"><a class="btn" href="${hrefOf(hero)}" data-open="${hero.id}" data-where>${ic("tv",18)} Wo ansehen?</a><button class="btn g" data-wl="${hero.id}" aria-pressed="${!!S.wl[hero.id]}">${ic("book",18)} ${S.wl[hero.id] ? "Gemerkt" : "Merken"}</button></div></div></section>`
-     : ROWS.angesagt?.err ? "" : `<div class="hero skelh" aria-hidden="true"></div>`);
+  const W = wide(), heroWhy = W && heroR ? heroR.why || "" : "";   // am PC steht unter dem großen Titel, warum er empfohlen wird
+  const heroH = (hero ? `<section class="hero" aria-labelledby="hero-t"><div class="bg${COLD && sheetFn ? " skelh" : ""}">${COLD && sheetFn ? "" : hero.b ? `<img src="${IMG}w1280${esc(hero.b)}" srcset="${IMG}w780${esc(hero.b)} 780w, ${IMG}w1280${esc(hero.b)} 1280w" sizes="(min-width:1100px) 1068px, 100vw" alt="" fetchpriority="high" decoding="async">` : art(hero)}</div><div class="in"><p class="tag">${heroR ? "Für dich" : "Gerade angesagt"} · ${esc([hero.y, kindName(hero)].filter(Boolean).join(" · "))}${hero.v ? " · " + scoreTxt(hero.v) : ""}</p><h2 id="hero-t"><a class="herol" href="${hrefOf(hero)}" data-open="${hero.id}">${esc(hero.t)}</a></h2><p>${esc(cut(hero.s || "", 200))}</p>${heroWhy ? `<p class="hwhy">${ic("heart",14)} ${esc(heroWhy)}</p>` : ""}<div class="btns"><a class="btn" href="${hrefOf(hero)}" data-open="${hero.id}" data-where>${ic("tv",18)} Wo ansehen?</a><button class="btn g" data-wl="${hero.id}" aria-pressed="${!!S.wl[hero.id]}">${ic("book",18)} ${S.wl[hero.id] ? "Gemerkt" : "Merken"}</button></div></div></section>`
+     : ROWS.angesagt?.err && (!pers || H.err) ? "" : `<div class="hero skelh" aria-hidden="true"></div>`);
   const ctaH = `<section class="cta" aria-labelledby="cta-t"><div><h2 id="cta-t">Finde in 30 Sekunden deinen nächsten Film</h2><p>Wähle Stimmung, verfügbare Zeit und Genre und erhalte drei passende Vorschläge.</p></div><button class="btn big" data-tonight>${ic("dice",20)} Empfehlungen starten</button></section>`;
   const newsH = newsHtml();
   const contH = (cont.length ? `<section aria-labelledby="h-weiter"><div class="sec"><div><h2 id="h-weiter">Weiterschauen</h2><p>Serien, bei denen du mittendrin bist</p></div></div>${rowWrap("weiter", "Weiterschauen", cont.slice(0, 12).map(([id, e]) => tile(S.meta[id], e.e == 0 ? `Weiter mit Staffel ${e.s}` : `Staffel ${e.s}, Folge ${e.e}`)).join(""))}</section>` : "");
@@ -3127,25 +3151,70 @@ function dYear() {
 }
 
 /* ---------- KI-Tipps ---------- */
-let AIR = {busy:false, data:null, err:""};
-async function loadAI(fresh, cachedOnly) {
-  if (!ACC) return;
-  if (!cachedOnly) { AIR.busy = true; AIR.err = ""; render(); }
+// ready: Der Server hat schon geantwortet, ob es gespeicherte Tipps gibt. at: wann zuletzt nachgesehen wurde.
+function aiNew() { return {busy:false, data:null, err:"", ready:false, at:0}; }
+let AIR = aiNew();
+async function aiAsk(body) {
+  const r = await fetch("/api/ai", {method:"POST", headers:{"Content-Type":"application/json", Authorization:"Bearer " + ACC.token}, body:JSON.stringify(body)}).catch(() => { throw Object.assign(new Error("Keine Verbindung"), {net:true}); });
+  const j = await r.json().catch(() => ({error:"Die KI ist gerade nicht erreichbar. Bitte später nochmal."}));
+  if (!r.ok) throw new Error(j.error || "Fehler");
+  return j;
+}
+function aiTake(A, j) {
+  if (!j?.items?.length || j.t <= (A.data?.t || 0)) return false;   // nichts Neueres (auch wenn eine ältere Antwort später eintrifft)
+  A.data = j; A.err = ""; j.items.forEach(x => { DETmeta(x.m); if (!REC[x.m.id]) REC[x.m.id] = {why:x.why, ai:1}; });
+  return true;
+}
+// Ein Abruf dauert 20 bis 40 Sekunden. Wer die App dabei schließt, verliert nichts: Der Server rechnet zu Ende und speichert die Tipps.
+// Das Gerät merkt sich den laufenden Abruf, damit beim Öffnen nicht die alten Tipps stehen bleiben, sondern auf die neuen gewartet wird.
+const AIWMAX = 90000;
+const aiWaiting = () => { try { const w = JSON.parse(localStorage.getItem("shemflix_aiw") || "null"); return w && w.u == ACC?.name && Date.now() - w.at < AIWMAX ? w : null; } catch (e) { return null; } };
+const aiMark = w => { try { w ? localStorage.setItem("shemflix_aiw", JSON.stringify(w)) : localStorage.removeItem("shemflix_aiw"); } catch (e) {} };
+async function aiWait(A) {
+  A.busy = true; render();
+  for (let w; A == AIR && (w = aiWaiting());) {
+    await new Promise(r => setTimeout(r, 5000));
+    if (A != AIR) return;
+    const j = await aiAsk({cachedOnly:true}).catch(() => null);
+    if (A != AIR) return;
+    if (j && (j.t || 0) != w.was) { aiTake(A, j); break; }
+  }
+  if (A != AIR) return;
+  if (aiWaiting()) aiMark(null); else { aiMark(null); A.err = "Die neuen Tipps sind nicht angekommen. Bitte nochmal versuchen."; }
+  A.busy = false; A.ready = true; A.at = Date.now(); render();
+}
+// Nachsehen, was gespeichert ist: beim Start und wenn die App wieder nach vorn kommt (vielleicht wurden auf einem anderen Gerät neue geholt). Kostet kein Guthaben.
+async function aiCheck() {
+  const A = AIR;
+  if (!ACC || A.busy || A.asking || (A.ready && Date.now() - A.at < 60000)) return;
+  A.asking = true;
   try {
-    const r = await fetch("/api/ai", {method:"POST", headers:{"Content-Type":"application/json", Authorization:"Bearer " + ACC.token}, body:JSON.stringify({fresh, cachedOnly})});
-    const j = await r.json().catch(() => ({error:"Keine Verbindung"}));
-    if (!r.ok) throw new Error(j.error || "Fehler");
-    if (j.items) { AIR.data = j; j.items.forEach(x => { DETmeta(x.m); if (!REC[x.m.id]) REC[x.m.id] = {why:x.why, ai:1}; }); }
-  } catch (e) { if (!cachedOnly) AIR.err = e.message; }
-  AIR.busy = false; render();
+    const j = await aiAsk({cachedOnly:true}), w = aiWaiting();
+    if (A != AIR) return;
+    const neu = aiTake(A, j), first = !A.ready; A.ready = true; A.at = Date.now();
+    if (A.busy) return;   // inzwischen hat jemand „Neue Tipps“ angetippt, das zeichnet selbst
+    if (w && (j.t || 0) == w.was) { A.asking = false; return aiWait(A); }
+    if (w) aiMark(null);
+    if (neu || first) renderSoon();
+  } catch (e) { if (A == AIR && !A.ready) { A.ready = true; renderSoon(); } }
+  finally { A.asking = false; }
+}
+async function loadAI(fresh) {
+  const A = AIR; if (!ACC || A.busy) return;
+  A.busy = true; A.err = ""; aiMark({u:ACC.name, at:Date.now(), was:A.data?.t || 0}); render();
+  try { aiTake(A, await aiAsk({fresh})); aiMark(null); }
+  catch (e) { if (e.net && navigator.onLine !== false) return aiWait(A); aiMark(null); A.err = e.message; }   // Verbindung mittendrin weg (App im Hintergrund): Der Server arbeitet weiter
+  A.busy = false; A.ready = true; A.at = Date.now(); if (A == AIR) render();
 }
 function aiSection() {
   if (!ACC) return "";
-  const d = AIR.data;
-  return `<div class="sec"><h2>Tipps für dich</h2>${d?.items?.length ? `<button class="chip" data-ai="fresh">Neue Tipps</button>` : ""}</div>` +
+  const d = AIR.data, vis = (d?.items || []).filter(x => !recSkip(x.m.id));
+  const err = AIR.err ? `<p class="errt" role="alert" style="margin:0 0 10px">${ic("info",18)} ${esc(AIR.err)}</p>` : "";
+  return `<div class="sec"><h2>Tipps für dich</h2>${d?.items?.length && !AIR.busy ? `<button class="chip" data-ai="fresh">Neue Tipps</button>` : ""}</div>` +
    (AIR.busy ? `<div class="card"><b>Die KI schaut sich deinen Geschmack an …</b><p class="note" style="margin:4px 0 0">Das dauert etwa 20 bis 40 Sekunden.</p></div>${skel(4)}`
-   : d?.items?.length ? `${d.intro ? `<p class="aiintro">${esc(d.intro)}</p>` : ""}${rowWrap("ki", "Tipps für dich", d.items.filter(x => !recSkip(x.m.id)).map(x => `<button class="tile wide" data-open="${esc(x.m.id)}">${poster(x.m, "", "(min-width:760px) 230px, 200px")}<div class="t">${esc(x.m.t)}</div><div class="why">${esc(x.why)}</div></button>`).join(""))}`
-   : `<div class="card" style="display:grid;gap:10px"><span class="note">Eine KI schaut sich an, was du gesehen und bewertet hast, und schlägt dir passende Filme und Serien mit persönlicher Begründung vor.${Object.keys(S.r).length < 3 ? " Tipp: Bewerte vorher ein paar Titel." : ""}</span>${AIR.err ? `<span style="color:var(--acc)">${esc(AIR.err)}</span>` : ""}<div><button class="btn" data-ai="go">Tipps holen</button></div></div>`);
+   : !AIR.ready && !d ? skel(4)
+   : d?.items?.length ? `${err}${!vis.length ? `<p class="empty">Diese Tipps hast du alle schon gesehen oder ausgeblendet. Mit „Neue Tipps“ holst du die nächsten.</p>` : `${d.intro ? `<p class="aiintro">${esc(d.intro)}</p>` : ""}${rowWrap("ki", "Tipps für dich", vis.map(x => `<button class="tile wide" data-open="${esc(x.m.id)}">${poster(x.m, "", "(min-width:760px) 230px, 200px")}<div class="t">${esc(x.m.t)}</div><div class="why">${esc(x.why)}</div></button>`).join(""))}`}`
+   : `<div class="card" style="display:grid;gap:10px"><span class="note">Eine KI schaut sich an, was du gesehen und bewertet hast, und schlägt dir passende Filme und Serien mit persönlicher Begründung vor.${Object.keys(S.r).length < 3 ? " Tipp: Bewerte vorher ein paar Titel." : ""}</span>${err}<div><button class="btn" data-ai="go">Tipps holen</button></div></div>`);
 }
 
 /* ---------- Leiste links (PC, Mac, iPad quer) ----------
@@ -4058,6 +4127,8 @@ document.addEventListener("visibilitychange", checkUpdate);
 // App geht in den Hintergrund oder wird geschlossen: Offene Änderungen sofort hochladen. Kommt sie wieder nach vorn, Änderungen von anderen Geräten holen.
 document.addEventListener("visibilitychange", () => { if (document.visibilityState == "hidden") { if (putT) putNow(true).catch(() => {}); } else if (ACC && (!synced || Date.now() - SYNCAT > 60000)) syncDown(); });
 addEventListener("pagehide", () => { if (putT) putNow(true).catch(() => {}); });
+// Wieder nach vorn: gespeicherte Tipps nachsehen (vielleicht auf einem anderen Gerät geholt), und ab einem neuen Tag steht oben ein anderer Titel
+document.addEventListener("visibilitychange", () => { if (document.visibilityState != "visible") return; aiCheck(); if (HERO && HERO.d != isoDay(Date.now())) { H.recsDirty = true; renderSoon(); } });
 // Die anonymen Zähler der Auswertung gehen mit, bevor die App in den Hintergrund rückt
 document.addEventListener("visibilitychange", () => { if (document.visibilityState == "hidden") stSend(); });
 addEventListener("pagehide", stSend);
